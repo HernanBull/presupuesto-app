@@ -274,6 +274,8 @@ export default function PublicStore() {
   const [activeSubCategory, setActiveSubCategory] = useState('Todos');
   const [storeCustomCategories, setStoreCustomCategories] = useState([]);
   const [activeOffersCategory, setActiveOffersCategory] = useState('offers'); // 'offers' | 'combos'
+  const [expandedComboProducts, setExpandedComboProducts] = useState({});
+  const [expandedDescriptions, setExpandedDescriptions] = useState({});
 
   // Categoría general personalizada activa (Memoizado para fluidez total)
   const activeCustomCat = useMemo(() => {
@@ -5108,44 +5110,75 @@ export default function PublicStore() {
                           )}
                         </div>
 
-                        {/* Si es combo: Mostrar ahorro del cliente */}
-                        {p.metadata?.is_combo && (p.metadata?.savings_usd > 0 || p.metadata?.savings_percentage > 0) && (
-                          <div className="mb-2 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg flex items-center justify-between text-xs font-black text-emerald-700 dark:text-emerald-400">
-                            <span className="flex items-center gap-1.5">
-                              <Sparkles size={13} className="text-emerald-600 shrink-0" />
-                              ¡Ahorras ${Number(p.metadata.savings_usd || 0).toFixed(2)} ({p.metadata.savings_percentage}% OFF)!
-                            </span>
-                            {p.metadata?.original_sum_price && (
-                              <span className="text-[10px] text-slate-400 line-through font-normal">
-                                Antes: ${Number(p.metadata.original_sum_price).toFixed(2)}
-                              </span>
+                        {/* Si es combo: Mostrar qué productos incluye con sistema de más/expandir */}
+                        {p.metadata?.is_combo && Array.isArray(p.metadata?.combo_items) && p.metadata.combo_items.length > 0 && (() => {
+                          const isExpanded = Boolean(expandedComboProducts[p.id]);
+                          const items = p.metadata.combo_items;
+                          const visibleItems = isExpanded ? items : items.slice(0, 3);
+                          const remainingCount = items.length - 3;
+
+                          return (
+                            <div className="mb-2.5">
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                  Incluye ({items.length} {items.length === 1 ? 'producto' : 'productos'}):
+                                </p>
+                                {items.length > 3 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedComboProducts(prev => ({ ...prev, [p.id]: !prev[p.id] }));
+                                    }}
+                                    className="text-[10px] font-bold text-amber-600 hover:text-amber-700 cursor-pointer"
+                                  >
+                                    {isExpanded ? 'Ver menos' : `+ Ver todos (${items.length})`}
+                                  </button>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {visibleItems.map((ci, ciIdx) => (
+                                  <span key={ci.id || ciIdx} className="text-[10px] font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
+                                    {ci.qty}x {ci.name}
+                                  </span>
+                                ))}
+                                {!isExpanded && remainingCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedComboProducts(prev => ({ ...prev, [p.id]: true }));
+                                    }}
+                                    className="text-[10px] font-black text-amber-600 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded border border-amber-200 cursor-pointer transition-colors"
+                                  >
+                                    +{remainingCount} más...
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        <p className="font-bold text-slate-900 text-[15px] line-clamp-2 mb-1 group-hover:text-amber-600 transition-colors leading-tight">{p.name}</p>
+                        {p.description && (
+                          <div className="mb-3">
+                            <p className={`text-xs text-slate-500 leading-relaxed font-normal ${expandedDescriptions[p.id] ? '' : 'line-clamp-2'}`}>
+                              {p.description}
+                            </p>
+                            {p.description.length > 70 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedDescriptions(prev => ({ ...prev, [p.id]: !prev[p.id] }));
+                                }}
+                                className="text-[10px] font-bold text-amber-600 hover:text-amber-700 mt-0.5 cursor-pointer"
+                              >
+                                {expandedDescriptions[p.id] ? 'Menos' : '... más'}
+                              </button>
                             )}
                           </div>
                         )}
-
-                        {/* Si es combo: Mostrar qué productos incluye */}
-                        {p.metadata?.is_combo && Array.isArray(p.metadata?.combo_items) && p.metadata.combo_items.length > 0 && (
-                          <div className="mb-2">
-                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                              Incluye ({p.metadata.combo_items.length} productos):
-                            </p>
-                            <div className="flex flex-wrap gap-1">
-                              {p.metadata.combo_items.slice(0, 3).map((ci, ciIdx) => (
-                                <span key={ci.id || ciIdx} className="text-[10px] font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
-                                  {ci.qty}x {ci.name}
-                                </span>
-                              ))}
-                              {p.metadata.combo_items.length > 3 && (
-                                <span className="text-[10px] font-black text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                                  +{p.metadata.combo_items.length - 3} más
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )}
-
-                        <p className="font-bold text-slate-900 text-[15px] line-clamp-2 mb-1 group-hover:text-amber-600 transition-colors leading-tight">{p.name}</p>
-                        <p className="text-xs text-slate-500 line-clamp-2 mb-3 leading-relaxed font-normal">{p.description || 'Sin descripción detallada.'}</p>
                         
                         <div className="mt-auto flex items-center justify-between gap-2 flex-wrap">
                            {isUserAllowedToSeePrices ? (
@@ -5168,21 +5201,15 @@ export default function PublicStore() {
                                 <Lock size={12} /> Precio
                               </button>
                             )}
-                            {(p.stock_vitrina || 0) > 0 ? (
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                                (p.stock_vitrina || 0) <= 5 
-                                  ? 'bg-amber-500/10 text-amber-700 border border-amber-500/20' 
-                                  : 'bg-emerald-500/10 text-emerald-700 border border-emerald-500/20'
-                              }`}>
-                                {config?.hide_vitrina_stock_count
-                                  ? 'Disponible en vitrina'
-                                  : ((p.stock_vitrina || 0) <= 5 ? `¡Solo quedan ${p.stock_vitrina}!` : `${p.stock_vitrina} en vitrina`)}
-                              </span>
-                            ) : (
+                            {(p.stock_vitrina || 0) <= 0 ? (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 border border-red-500/20">
                                 Agotado
                               </span>
-                            )}
+                            ) : (p.stock_vitrina || 0) <= 5 ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 border border-amber-500/20">
+                                ¡Solo quedan {p.stock_vitrina}!
+                              </span>
+                            ) : null}
                         </div>
                       </div>
 
