@@ -273,7 +273,7 @@ export default function PublicStore() {
   const [subCategories, setSubCategories] = useState(['Todos']);
   const [activeSubCategory, setActiveSubCategory] = useState('Todos');
   const [storeCustomCategories, setStoreCustomCategories] = useState([]);
-  const [activeOffersCategory, setActiveOffersCategory] = useState('all'); // 'all' | 'flash' | 'combos'
+  const [activeOffersCategory, setActiveOffersCategory] = useState('offers'); // 'offers' | 'combos'
 
   // Categoría general personalizada activa (Memoizado para fluidez total)
   const activeCustomCat = useMemo(() => {
@@ -3502,12 +3502,10 @@ export default function PublicStore() {
     return true;
   });
 
-  // Productos a mostrar según la pestaña seleccionada
-  const offerProducts = activeOffersCategory === 'flash'
-    ? flashOffersList
-    : activeOffersCategory === 'combos'
-      ? comboOffersList
-      : allOffersAndCombos;
+  // Productos a mostrar según la pestaña seleccionada (Ofertas o Combos)
+  const offerProducts = activeOffersCategory === 'combos'
+    ? comboOffersList
+    : flashOffersList;
   let catalogProducts = [...products];
   if (activeMainCategory !== 'Todas') {
     catalogProducts = catalogProducts.filter(p => (p.category || '').trim().toLowerCase() === activeMainCategory.trim().toLowerCase());
@@ -5047,45 +5045,30 @@ export default function PublicStore() {
             </div>
             
             <div className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-6 md:py-10 relative z-10 space-y-6">
-              {/* Barra de Filtro de Categorías en Ofertas: Todas, Ofertas Flash, Combos Promocionales */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+              {/* Selector de Categorías: Ofertas y Combos (Limpio y Minimalista) */}
+              <div className="flex items-center gap-2 pb-1">
                 <button
                   type="button"
-                  onClick={() => setActiveOffersCategory('all')}
-                  className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                    activeOffersCategory === 'all'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 font-black'
+                  onClick={() => setActiveOffersCategory('offers')}
+                  className={`px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                    activeOffersCategory === 'offers'
+                      ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
                       : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <Sparkles size={14} className={activeOffersCategory === 'all' ? 'text-slate-950' : 'text-amber-500'} />
-                  <span>Todas ({allOffersAndCombos.length})</span>
-                </button>
-                
-                <button
-                  type="button"
-                  onClick={() => setActiveOffersCategory('flash')}
-                  className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                    activeOffersCategory === 'flash'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 font-black'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Zap size={14} className={activeOffersCategory === 'flash' ? 'fill-slate-950 text-slate-950' : 'text-amber-500 fill-amber-500'} />
-                  <span>🔥 Ofertas Flash ({flashOffersList.length})</span>
+                  Ofertas ({flashOffersList.length})
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveOffersCategory('combos')}
-                  className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                  className={`px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
                     activeOffersCategory === 'combos'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20 font-black'
+                      ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
                       : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <Package size={14} className={activeOffersCategory === 'combos' ? 'text-slate-950' : 'text-amber-600'} />
-                  <span>🎁 Combos Promocionales ({comboOffersList.length})</span>
+                  Combos ({comboOffersList.length})
                 </button>
               </div>
 
@@ -5203,45 +5186,83 @@ export default function PublicStore() {
                         </div>
                       </div>
 
-                    <div className="w-[100px] h-[100px] md:w-28 md:h-28 rounded-2xl bg-slate-100 overflow-hidden relative flex-shrink-0 border border-slate-200 shadow-sm self-center">
-                      {p.image_url ? (
-                        <img id={`product-img-${p.id}`} src={resolveImageUrl(p.image_url)} alt={p.name} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-400">
-                           <ImageIcon size={24} />
-                        </div>
-                      )}
-                      
-                      <div className="absolute top-1 left-1 bg-amber-500 text-black text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1">
-                        <Tag size={8} className="fill-current" /> {p.metadata?.is_combo ? 'COMBO' : 'OFERTA'}
-                      </div>
-                      
-                      {(p.stock_vitrina || 0) <= 0 && (
-                        <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex items-center justify-center z-10">
-                          <span className="text-white text-[9px] font-bold uppercase tracking-widest bg-red-600/90 px-2 py-1 rounded">Agotado</span>
-                        </div>
-                      )}
-                      
-                      <div className="absolute bottom-[-1px] right-[-1px] z-20">
-                        {isUserAllowedToSeePrices && cart[p.id] > 0 ? (
-                          <div className="flex items-center gap-1 bg-white border-t border-l border-slate-200 rounded-tl-xl p-1 shadow-sm" onClick={(e) => e.stopPropagation()}>
-                            <button onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }} className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"><Minus size={12}/></button>
-                            <span className="text-xs font-bold text-slate-900 min-w-[16px] text-center">{cart[p.id]}</span>
-                            <button onClick={(e) => { e.stopPropagation(); if(!storeClosed) addToCart(p.id, p.step_size); }} style={!storeClosed ? { backgroundColor: primaryColor, color: primaryTextColor } : {}} className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${storeClosed ? 'cursor-not-allowed bg-slate-300' : 'hover:scale-110'}`}><Plus size={12}/></button>
+                    {(() => {
+                      const pImages = (Array.isArray(p.images) && p.images.length > 0)
+                        ? p.images
+                        : (Array.isArray(p.metadata?.images) && p.metadata.images.length > 0)
+                          ? p.metadata.images
+                          : p.image_url ? [p.image_url] : [];
+                      const hasMultipleImages = pImages.length > 1;
+
+                      return (
+                        <div className="w-[104px] h-[104px] md:w-28 md:h-28 relative flex-shrink-0 self-center flex items-center justify-center">
+                          {/* Si hay 3 o más fotos: Tarjeta trasera 3 (Fondo del acordeón) */}
+                          {pImages.length >= 3 && (
+                            <div className="absolute inset-1 rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-200 shadow-2xs transition-all duration-300 transform translate-x-2 -translate-y-2 rotate-6 group-hover:translate-x-3.5 group-hover:-translate-y-3 group-hover:rotate-12 group-hover:scale-95 z-0 opacity-80 pointer-events-none">
+                              <img src={resolveImageUrl(pImages[2])} alt="" className="w-full h-full object-cover" />
+                            </div>
+                          )}
+
+                          {/* Si hay 2 o más fotos: Tarjeta trasera 2 (Medio del acordeón) */}
+                          {hasMultipleImages && (
+                            <div className={`absolute inset-1 rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 shadow-xs transition-all duration-300 transform ${
+                              pImages.length >= 3
+                                ? '-translate-x-1.5 -translate-y-1 -rotate-4 group-hover:-translate-x-3 group-hover:-translate-y-2 group-hover:-rotate-8 group-hover:scale-98 z-[1] opacity-90'
+                                : 'translate-x-2 -translate-y-1.5 rotate-6 group-hover:translate-x-3.5 group-hover:-translate-y-2 group-hover:rotate-12 group-hover:scale-95 z-[1] opacity-85'
+                            } pointer-events-none`}>
+                              <img src={resolveImageUrl(pImages[1])} alt="" className="w-full h-full object-cover" />
+                            </div>
+                          )}
+
+                          {/* Tarjeta Principal del Frente */}
+                          <div className="relative w-full h-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100 z-10 transition-transform duration-300 group-hover:scale-[1.02]">
+                            {pImages[0] || p.image_url ? (
+                              <img id={`product-img-${p.id}`} src={resolveImageUrl(pImages[0] || p.image_url)} alt={p.name} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                <ImageIcon size={24} />
+                              </div>
+                            )}
+
+                            {/* Indicador discreto si hay múltiples fotos */}
+                            {hasMultipleImages && (
+                              <div className="absolute bottom-1.5 left-1.5 bg-black/65 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm z-20 pointer-events-none">
+                                <ImageIcon size={10} />
+                                <span>{pImages.length}</span>
+                              </div>
+                            )}
+
+                            {/* Estado Agotado */}
+                            {(p.stock_vitrina || 0) <= 0 && (
+                              <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex items-center justify-center z-20">
+                                <span className="text-white text-[9px] font-bold uppercase tracking-widest bg-red-600/90 px-2 py-1 rounded">Agotado</span>
+                              </div>
+                            )}
+
+                            {/* Botón flotante de agregar al carrito */}
+                            <div className="absolute bottom-[-1px] right-[-1px] z-30">
+                              {isUserAllowedToSeePrices && cart[p.id] > 0 ? (
+                                <div className="flex items-center gap-1 bg-white border-t border-l border-slate-200 rounded-tl-xl p-1 shadow-sm" onClick={(e) => e.stopPropagation()}>
+                                  <button onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }} className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"><Minus size={12}/></button>
+                                  <span className="text-xs font-bold text-slate-900 min-w-[16px] text-center">{cart[p.id]}</span>
+                                  <button onClick={(e) => { e.stopPropagation(); if(!storeClosed) addToCart(p.id, p.step_size); }} style={!storeClosed ? { backgroundColor: primaryColor, color: primaryTextColor } : {}} className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${storeClosed ? 'cursor-not-allowed bg-slate-300' : 'hover:scale-110'}`}><Plus size={12}/></button>
+                                </div>
+                              ) : (
+                                isUserAllowedToSeePrices && (p.stock_vitrina || 0) > 0 && (
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); if(storeClosed) return; addToCart(p.id, p.step_size || 1); }}
+                                    style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                                    className="w-8 h-8 rounded-tl-xl border-t border-l flex items-center justify-center transition-all active:scale-95 shadow-sm cursor-pointer"
+                                  >
+                                    <Plus size={16} />
+                                  </button>
+                                )
+                              )}
+                            </div>
                           </div>
-                        ) : (
-                          isUserAllowedToSeePrices && (p.stock_vitrina || 0) > 0 && (
-                            <button 
-                              onClick={(e) => { e.stopPropagation(); if(storeClosed) return; addToCart(p.id, p.step_size || 1); }}
-                              style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                              className="w-8 h-8 rounded-tl-xl border-t border-l flex items-center justify-center transition-all active:scale-95 shadow-sm cursor-pointer"
-                            >
-                              <Plus size={16} />
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
                 )) : (
