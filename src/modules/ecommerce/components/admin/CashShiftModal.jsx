@@ -312,8 +312,12 @@ export default function CashShiftModal({
   const expectedUsd = initialUsd + shiftTotals.cashUsd + totalInUsd - totalOutUsd;
   const expectedVes = initialVes + shiftTotals.cashVes + totalInVes - totalOutVes;
 
-  // Apertura de nuevo turno
+  // Apertura de nuevo turno (Solo Administrador)
   const handleOpenShift = async () => {
+    if (isCashier) {
+      toast.error('Acceso restringido: Solo administradores pueden abrir turnos de caja.');
+      return;
+    }
     let finalRegisterName = isCashier ? activeRegisterName : openRegisterName;
 
     if (!isCashier && isCreatingNewRegInline) {
@@ -650,8 +654,21 @@ export default function CashShiftModal({
           {/* TAB 1: RESUMEN DE CAJA / ESTADO */}
           {activeTab === 'status' && (
             <>
-              {/* Si la caja está cerrada, mostrar tarjeta de Apertura */}
+              {/* Si la caja está cerrada, mostrar aviso para Cajero o formulario de Apertura para Admin */}
               {!isOpenShift && (
+                isCashier ? (
+                  <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-500/30 text-center space-y-1.5 mb-2">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center mx-auto">
+                      <Lock size={18} />
+                    </div>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                      Caja Cerrada — Apertura Restringida
+                    </h4>
+                    <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 max-w-md mx-auto">
+                      Como personal de caja no puedes crear ni abrir turnos ni cajas maestras. Solicita la apertura a un administrador para operar.
+                    </p>
+                  </div>
+                ) : (
                 <div className="p-5 rounded-2xl bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/80 dark:border-orange-500/30 space-y-3.5 mb-2">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-black uppercase tracking-wider text-orange-900 dark:text-orange-300 flex items-center gap-2">
@@ -792,7 +809,7 @@ export default function CashShiftModal({
                     <span>Iniciar Turno de Caja Ahora</span>
                   </button>
                 </div>
-              )}
+              ))}
 
               {/* RESUMEN ADMINISTRATIVO PRINCIPAL DE LA CAJA */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 dark:bg-zinc-950/60 border border-slate-200/80 dark:border-white/10 space-y-4">

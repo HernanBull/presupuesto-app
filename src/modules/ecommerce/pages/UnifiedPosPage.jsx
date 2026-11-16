@@ -1926,14 +1926,14 @@ export default function UnifiedPosPage() {
                     >
                       <Printer size={15} /> Imprimir Corte X
                     </button>
-                  ) : (
+                  ) : !isCashier ? (
                     <button 
                       onClick={() => setIsOpenShiftModalOpen(true)}
                       className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl transition-all shadow-xs cursor-pointer flex items-center gap-2 self-start sm:self-auto"
                     >
                       <Plus size={15} /> Abrir Nuevo Turno
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
 
@@ -2031,74 +2031,157 @@ export default function UnifiedPosPage() {
 
             </div>
 
-            {/* 4 Cols: Acciones Rápidas de Caja */}
+            {/* 4 Cols: Acciones Rápidas de Caja (SuperAdmin) o Resumen Seguro (Cajero) */}
             <div className="lg:col-span-4 bg-white dark:bg-zinc-900 rounded-[2rem] border border-slate-200/80 dark:border-white/10 shadow-sm p-6 space-y-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    Operaciones de Caja
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Registra ingresos extraordinarios, retiros de dinero para compras y ejecuta el arqueo ciego final.
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <button 
-                    onClick={() => { setMovCurrency('USD'); setIsEntryModalOpen(true); }}
-                    disabled={activeShift.status !== 'ABIERTO'}
-                    className="w-full py-3 px-4 rounded-xl border border-emerald-200 text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 text-xs font-extrabold transition-all text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-2">
-                      <ArrowUpRight size={16} className="text-emerald-600" />
-                      <span>+ Entrada de Dinero</span>
+              {isCashier ? (
+                // Vista Cajero: Resumen Informativo Seguro (Solo Lectura)
+                <div className="space-y-4 flex-1 flex flex-col justify-between">
+                  <div className="space-y-3.5">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-orange-600 font-extrabold text-[11px] uppercase tracking-wider mb-1">
+                        <ShieldCheck size={14} />
+                        <span>Terminal Protegida</span>
+                      </div>
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                        Resumen de Caja
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Monitoreo en tiempo real de los fondos y actividad de tu turno.
+                      </p>
                     </div>
-                    <span className="text-[10px] bg-white px-2 py-0.5 rounded-md font-bold text-emerald-700">Fondo</span>
-                  </button>
 
-                  <button 
-                    onClick={() => { setMovCurrency('USD'); setIsExitModalOpen(true); }}
-                    disabled={activeShift.status !== 'ABIERTO'}
-                    className="w-full py-3 px-4 rounded-xl border border-red-200 text-red-700 bg-red-50/70 hover:bg-red-100 text-xs font-extrabold transition-all text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-2">
-                      <ArrowDownRight size={16} className="text-red-600" />
-                      <span>- Retiro / Egreso</span>
+                    {/* Resumen rápido de fondos para el cajero */}
+                    <div className="space-y-2 pt-1">
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5 flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 block uppercase">Efectivo Gaveta ($)</span>
+                          <span className="text-base font-black text-slate-900 dark:text-white">
+                            ${((activeShift?.initialCashUsd || 0) + (activeShift?.cashSalesUsd || 0) + shiftMovements.filter(m => m.type === 'ENTRY' && m.currency === 'USD').reduce((a,m)=>a+m.amount,0) - shiftMovements.filter(m => m.type === 'EXIT' && m.currency === 'USD').reduce((a,m)=>a+m.amount,0)).toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center font-black text-xs">
+                          $
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5 flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 block uppercase">Efectivo Gaveta (Bs)</span>
+                          <span className="text-base font-black text-slate-900 dark:text-white">
+                            {((activeShift?.initialCashVes || 0) + (activeShift?.cashSalesVes || 0) + shiftMovements.filter(m => m.type === 'ENTRY' && m.currency === 'VES').reduce((a,m)=>a+m.amount,0) - shiftMovements.filter(m => m.type === 'EXIT' && m.currency === 'VES').reduce((a,m)=>a+m.amount,0)).toFixed(2)} Bs
+                          </span>
+                        </div>
+                        <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950/40 text-blue-600 flex items-center justify-center font-black text-xs">
+                          Bs
+                        </div>
+                      </div>
                     </div>
-                    <span className="text-[10px] bg-white px-2 py-0.5 rounded-md font-bold text-red-700">Gasto</span>
-                  </button>
-                </div>
 
-                <div className="p-4 rounded-2xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/60 dark:border-orange-500/20 space-y-2">
-                  <h4 className="text-xs font-extrabold text-orange-950 dark:text-orange-400">
-                    Arqueo Ciego de Cierre Z
-                  </h4>
-                  <p className="text-[11px] text-orange-900/80 dark:text-orange-300 leading-relaxed">
-                    Al cerrar turno, el cajero declara el dinero en mano sin ver el teórico del sistema. El sistema calcula diferencias y emite el informe fiscal/térmico.
-                  </p>
-                </div>
-              </div>
+                    <div className="p-3.5 rounded-2xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/60 dark:border-orange-500/20 space-y-1">
+                      <p className="text-[11px] text-orange-950 dark:text-orange-300 font-bold flex items-center gap-1.5">
+                        <Lock size={12} className="shrink-0 text-orange-600" />
+                        <span>Seguridad de Terminal Activa</span>
+                      </p>
+                      <p className="text-[10px] text-orange-900/80 dark:text-orange-300/80 leading-relaxed">
+                        Las aperturas de turno, retiros y acceso a la Caja Maestra son gestionados exclusivamente por la administración.
+                      </p>
+                    </div>
+                  </div>
 
-              {/* Botón Finalizar Turno */}
-              {activeShift.status === 'ABIERTO' ? (
-                <button 
-                  onClick={() => {
-                    setBlindCashUsd('');
-                    setBlindCashVes('');
-                    setBlindSubmitted(false);
-                    setIsCierreZModalOpen(true);
-                  }}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition-all text-center shadow-lg shadow-slate-900/10 active:scale-98 cursor-pointer mt-4"
-                >
-                  Finalizar Turno (Cierre Z)
-                </button>
+                  {/* Estado / Botón Cierre para Cajero */}
+                  <div className="pt-2">
+                    {activeShift.status === 'ABIERTO' ? (
+                      <button 
+                        onClick={() => {
+                          setBlindCashUsd('');
+                          setBlindCashVes('');
+                          setBlindSubmitted(false);
+                          setIsCierreZModalOpen(true);
+                        }}
+                        className="w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition-all text-center shadow-lg shadow-slate-900/10 active:scale-98 cursor-pointer"
+                      >
+                        Finalizar Turno (Cierre Z)
+                      </button>
+                    ) : (
+                      <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-zinc-800/80 border border-slate-200 dark:border-white/10 text-center">
+                        <span className="text-xs font-black text-slate-700 dark:text-slate-300 block">Caja Cerrada</span>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Solicite a un administrador la apertura de un nuevo turno para operar.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : (
-                <button 
-                  onClick={() => setIsOpenShiftModalOpen(true)}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-all text-center shadow-lg shadow-emerald-600/10 active:scale-98 cursor-pointer mt-4"
-                >
-                  Abrir Nuevo Turno de Caja
-                </button>
+                // Vista SuperAdmin / Dueño (Operaciones Completas de Caja)
+                <>
+                  <div className="space-y-4">
+                    <div>
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                        Operaciones de Caja
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Registra ingresos extraordinarios, retiros de dinero para compras y ejecuta el arqueo ciego final.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5 pt-2">
+                      <button 
+                        onClick={() => { setMovCurrency('USD'); setIsEntryModalOpen(true); }}
+                        disabled={activeShift.status !== 'ABIERTO'}
+                        className="w-full py-3 px-4 rounded-xl border border-emerald-200 text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 text-xs font-extrabold transition-all text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ArrowUpRight size={16} className="text-emerald-600" />
+                          <span>+ Entrada de Dinero</span>
+                        </div>
+                        <span className="text-[10px] bg-white px-2 py-0.5 rounded-md font-bold text-emerald-700">Fondo</span>
+                      </button>
+
+                      <button 
+                        onClick={() => { setMovCurrency('USD'); setIsExitModalOpen(true); }}
+                        disabled={activeShift.status !== 'ABIERTO'}
+                        className="w-full py-3 px-4 rounded-xl border border-red-200 text-red-700 bg-red-50/70 hover:bg-red-100 text-xs font-extrabold transition-all text-left flex items-center justify-between cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <ArrowDownRight size={16} className="text-red-600" />
+                          <span>- Retiro / Egreso</span>
+                        </div>
+                        <span className="text-[10px] bg-white px-2 py-0.5 rounded-md font-bold text-red-700">Gasto</span>
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-orange-50/70 dark:bg-orange-500/10 border border-orange-200/60 dark:border-orange-500/20 space-y-2">
+                      <h4 className="text-xs font-extrabold text-orange-950 dark:text-orange-400">
+                        Arqueo Ciego de Cierre Z
+                      </h4>
+                      <p className="text-[11px] text-orange-900/80 dark:text-orange-300 leading-relaxed">
+                        Al cerrar turno, el cajero declara el dinero en mano sin ver el teórico del sistema. El sistema calcula diferencias y emite el informe fiscal/térmico.
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeShift.status === 'ABIERTO' ? (
+                    <button 
+                      onClick={() => {
+                        setBlindCashUsd('');
+                        setBlindCashVes('');
+                        setBlindSubmitted(false);
+                        setIsCierreZModalOpen(true);
+                      }}
+                      className="w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition-all text-center shadow-lg shadow-slate-900/10 active:scale-98 cursor-pointer mt-4"
+                    >
+                      Finalizar Turno (Cierre Z)
+                    </button>
+                  ) : (
+                    <button 
+                      onClick={() => setIsOpenShiftModalOpen(true)}
+                      className="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-all text-center shadow-lg shadow-emerald-600/10 active:scale-98 cursor-pointer mt-4"
+                    >
+                      Abrir Nuevo Turno de Caja
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
@@ -3759,9 +3842,9 @@ export default function UnifiedPosPage() {
       )}
 
       {/* ========================================================
-          MODAL 9: APERTURA DE NUEVO TURNO
+          MODAL 9: APERTURA DE NUEVO TURNO (SOLO SUPERADMIN / DUEÑO)
           ======================================================== */}
-      {isOpenShiftModalOpen && (
+      {!isCashier && isOpenShiftModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-[2.5rem] shadow-2xl border border-slate-200 dark:border-white/10 p-6 space-y-4 animate-in zoom-in-95">
             <div className="flex items-center justify-between">

@@ -462,14 +462,14 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           {/* Rutas Principales de Operación (Acceso directo sin bloqueo por PIN) */}
           <Route path="dashboard" element={<EcommerceDashboard />} />
           <Route path="pos" element={<UnifiedPosPage />} />
-          <Route path="cash-master" element={<MerchantCashMasterView />} />
-          <Route path="caja-maestra" element={<MerchantCashMasterView />} />
-          <Route path="shifts" element={<Navigate to="/cash-master" replace />} />
+          <Route path="shifts" element={<Navigate to="/pos?view=shifts" replace />} />
           <Route path="credits" element={<UnifiedPosPage />} />
           <Route path="setup" element={<OnboardingChecklistPage />} />
           <Route path="puesta-en-marcha" element={<OnboardingChecklistPage />} />
           {/* Rutas Protegidas por PIN Administrativo (Seguridad y Acceso) */}
           <Route element={<AdminGuard />}>
+            <Route path="cash-master" element={<MerchantCashMasterView />} />
+            <Route path="caja-maestra" element={<MerchantCashMasterView />} />
             <Route path="store-profile" element={<StoreProfileManager />} />
             <Route path="analytics" element={<AnalyticsManager />} />
           </Route>
