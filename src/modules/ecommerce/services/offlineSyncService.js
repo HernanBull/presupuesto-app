@@ -34,7 +34,35 @@ export class AxonOfflineDatabase extends Dexie {
   }
 }
 
-export const offlineDb = new AxonOfflineDatabase();
+// Singleton lazy — se instancia solo cuando se necesita (evita "Illegal constructor" en SSR o contextos sin IndexedDB)
+let _offlineDbInstance = null;
+
+const getOfflineDb = () => {
+  if (!_offlineDbInstance) {
+    try {
+      _offlineDbInstance = new AxonOfflineDatabase();
+    } catch (e) {
+      console.warn('[AxonPOS] IndexedDB no disponible en este contexto:', e.message);
+      // Devolver un mock seguro para que el código no explote
+      _offlineDbInstance = {
+        cash_shifts: { put: async () => {}, get: async () => null, where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
+        users: { put: async () => {}, get: async () => null, toArray: async () => [] },
+        cash_registers: { put: async () => {}, get: async () => null, toArray: async () => [] },
+        offline_sales_queue: { put: async () => {}, get: async () => null, where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
+        hardware_settings: { put: async () => {}, get: async () => null },
+        audit_logs: { put: async () => {} }
+      };
+    }
+  }
+  return _offlineDbInstance;
+};
+
+// Proxy para acceso transparente: offlineDb.cash_shifts.put(...) sigue funcionando igual
+export const offlineDb = new Proxy({}, {
+  get(_, prop) {
+    return getOfflineDb()[prop];
+  }
+});
 
 // 2. Estado de red y listeners
 class OfflineSyncManager {

@@ -3,7 +3,7 @@ import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { supabase } from '../../supabaseClient';
 import * as OTPAuth from 'otpauth';
 import { QRCodeSVG } from 'qrcode.react';
-import { AlertCircle, LogOut } from 'lucide-react';
+import { AlertCircle, LogOut, RefreshCw } from 'lucide-react';
 import EcommerceLayout from './EcommerceLayout';
 import EcommerceDashboard from './pages/EcommerceDashboard';
 import ProductsManager from './pages/ProductsManager';
@@ -47,6 +47,47 @@ import MerchantCashMasterView from './pages/MerchantCashMasterView';
 import FiscalSalesBookPage from './pages/FiscalSalesBookPage';
 import { checkMerchantPlanStatus } from './services/planSecurityService';
 import MerchantPlanExpiredView from './components/MerchantPlanExpiredView';
+
+// ErrorBoundary para rutas críticas (POS, Picking) — evita pantalla en blanco ante errores fatales
+class PosErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, info) {
+    console.error('[AxonPOS ErrorBoundary]', error, info);
+  }
+  handleReload() {
+    // Limpiar keys de sesión problemáticas y recargar
+    ['axon_cashier_mode', 'axon_picker_mode', 'axon_active_shift', 'axonpos_active_user_role'].forEach(k => localStorage.removeItem(k));
+    window.location.reload();
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white p-8 text-center">
+          <AlertCircle size={48} className="text-orange-500 mb-4" />
+          <h2 className="text-xl font-black mb-2">Algo no salió como esperábamos</h2>
+          <p className="text-sm text-slate-400 mb-2">Ocurrió un error al cargar esta sección.</p>
+          <p className="text-xs text-slate-500 font-mono bg-slate-800 rounded px-3 py-2 mb-6 max-w-sm break-all">
+            {this.state.error?.message || 'Error desconocido'}
+          </p>
+          <button
+            onClick={() => this.handleReload()}
+            className="inline-flex items-center gap-2 px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-black rounded-xl transition-colors"
+          >
+            <RefreshCw size={16} />
+            Recargar Página
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const MerchantGuard = () => {
   const isMerchantLogged = localStorage.getItem('activeWorkspace');
@@ -453,15 +494,15 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       
-      <Route path="picking" element={<OrderPreparation />} />
-      <Route path="picker" element={<OrderPreparation />} />
+      <Route path="picking" element={<PosErrorBoundary><OrderPreparation /></PosErrorBoundary>} />
+      <Route path="picker" element={<PosErrorBoundary><OrderPreparation /></PosErrorBoundary>} />
       
       {/* Rutas protegidas exclusivamente para comerciantes */}
       <Route element={<MerchantGuard />}>
         <Route element={<EcommerceLayout theme={theme} toggleTheme={toggleTheme} />}>
           {/* Rutas Principales de Operación (Acceso directo sin bloqueo por PIN) */}
           <Route path="dashboard" element={<EcommerceDashboard />} />
-          <Route path="pos" element={<UnifiedPosPage />} />
+          <Route path="pos" element={<PosErrorBoundary><UnifiedPosPage /></PosErrorBoundary>} />
           <Route path="shifts" element={<Navigate to="/pos?view=shifts" replace />} />
           <Route path="credits" element={<UnifiedPosPage />} />
           <Route path="setup" element={<OnboardingChecklistPage />} />

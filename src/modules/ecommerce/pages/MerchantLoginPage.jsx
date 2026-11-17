@@ -221,6 +221,17 @@ export default function MerchantLoginPage() {
       localStorage.removeItem('ecommerce_current_customer');
       localStorage.removeItem('ecommerce_user');
 
+      // SEGURIDAD: Limpiar completamente cualquier sesión de cajero o picker activa
+      // Esto previene la pantalla en blanco en /pos causada por keys huérfanas
+      localStorage.removeItem('axon_cashier_mode');
+      localStorage.removeItem('axon_picker_mode');
+      localStorage.removeItem('axon_active_shift');
+      localStorage.removeItem('axon_active_picker');
+      localStorage.removeItem('axonpos_active_user_role');
+      localStorage.removeItem('axonpos_active_user_name');
+      localStorage.removeItem('axonpos_active_user_id');
+      sessionStorage.removeItem('axon_active_picker');
+
       toast.success(`¡Bienvenido de nuevo, ${ws.name || 'Comerciante'}!`, { icon: '👋' });
 
       // Entrar directamente al Inicio (Dashboard) del comercio

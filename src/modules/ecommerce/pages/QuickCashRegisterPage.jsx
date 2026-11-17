@@ -92,8 +92,9 @@ export default function QuickCashRegisterPage() {
         }
 
         // 3. Obtener el personal configurado para esta tienda
+        // Solo CASHIER y MASTER pueden acceder a la caja — los pickers tienen su propio acceso en /picking
         const users = await authService.getUsers(targetWs);
-        const activeUsers = users.filter(u => u.isActive);
+        const activeUsers = users.filter(u => u.isActive && (u.role === 'CASHIER' || u.role === 'MASTER' || u.isMaster));
         setStaffList(activeUsers);
 
         // Preseleccionar si solo hay uno
@@ -108,9 +109,11 @@ export default function QuickCashRegisterPage() {
         // Fallback seguro para no bloquear la pantalla
         const fallbackWs = localStorage.getItem('activeWorkspace') || 'default_workspace';
         const fallbackUsers = await authService.getUsers(fallbackWs).catch(() => []);
-        if (fallbackUsers.length > 0) {
-          setStaffList(fallbackUsers);
-          setSelectedStaff(fallbackUsers[0]);
+        // Solo cajeros y master en la pantalla de caja
+        const cashierOnly = fallbackUsers.filter(u => u.role === 'CASHIER' || u.role === 'MASTER' || u.isMaster);
+        if (cashierOnly.length > 0) {
+          setStaffList(cashierOnly);
+          setSelectedStaff(cashierOnly[0]);
         }
       } finally {
         setLoading(false);
@@ -142,6 +145,14 @@ export default function QuickCashRegisterPage() {
       return;
     }
 
+    // SEGURIDAD: Los empacadores (PICKER) no pueden acceder a la caja.
+    // Deben usar /picking con su propio PIN.
+    if (selectedStaff.role === 'PICKER') {
+      toast.error('Los empacadores no tienen acceso a la caja. Ve a /picking.');
+      setPinInput('');
+      return;
+    }
+
     // Verificar si es Master PIN o el PIN del usuario
     const masterPin = localStorage.getItem('axon_master_pin') || '1234';
     const isMaster = selectedStaff.role === 'MASTER' || selectedStaff.isMaster;
@@ -161,11 +172,17 @@ export default function QuickCashRegisterPage() {
   };
 
   const proceedToFloatStep = () => {
+    // Limpiar cualquier sesión previa de picker para evitar contaminación cruzada
+    localStorage.removeItem('axon_picker_mode');
+    localStorage.removeItem('axon_active_picker');
+    sessionStorage.removeItem('axon_active_picker');
+
     setPinVerified(true);
     authService.saveCurrentUser(selectedStaff);
+    const isMasterUser = selectedStaff.role === 'MASTER' || selectedStaff.isMaster;
     localStorage.setItem('axonpos_active_user_role', selectedStaff.role || 'CASHIER');
     localStorage.setItem('axonpos_active_user_name', selectedStaff.fullName || 'Cajero');
-    localStorage.setItem('axon_cashier_mode', selectedStaff.role === 'MASTER' ? 'false' : 'true');
+    localStorage.setItem('axon_cashier_mode', isMasterUser ? 'false' : 'true');
     toast.success(`Identidad verificada: ${selectedStaff.fullName}`);
     setStep(2);
   };

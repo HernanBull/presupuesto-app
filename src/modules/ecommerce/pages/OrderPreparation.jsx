@@ -675,6 +675,10 @@ export default function OrderPreparation() {
           pinCode: foundInWs.pin_code || foundInWs.pinCode,
           role: foundInWs.role || 'PICKER'
         };
+        // SEGURIDAD: Limpiar cualquier sesión de cajero activa para evitar contaminación cruzada
+        localStorage.removeItem('axon_cashier_mode');
+        localStorage.removeItem('axon_active_shift');
+        localStorage.removeItem('axonpos_active_user_role');
         sessionStorage.setItem('axon_active_picker', JSON.stringify(matchedWorker));
         localStorage.setItem('axon_active_picker', JSON.stringify(matchedWorker));
         localStorage.setItem('axon_picker_mode', 'true');
@@ -712,6 +716,10 @@ export default function OrderPreparation() {
         pinCode: found.pinCode || found.pin_code,
         role: found.role || 'PICKER'
       };
+      // SEGURIDAD: Limpiar cualquier sesión de cajero activa para evitar contaminación cruzada
+      localStorage.removeItem('axon_cashier_mode');
+      localStorage.removeItem('axon_active_shift');
+      localStorage.removeItem('axonpos_active_user_role');
       sessionStorage.setItem('axon_active_picker', JSON.stringify(matched));
       localStorage.setItem('axon_active_picker', JSON.stringify(matched));
       localStorage.setItem('axon_picker_mode', 'true');
