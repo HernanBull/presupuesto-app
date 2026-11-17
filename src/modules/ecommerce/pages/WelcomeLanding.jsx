@@ -258,10 +258,6 @@ export default function WelcomeLanding() {
                   <span>Empieza a ganar</span>
                   <ArrowRight size={16} />
                 </button>
-                <div className="pt-3 border-t border-zinc-100 flex items-center gap-2.5">
-                  <img src="/enminutos-logo.png" alt="En Minutos" className="w-6 h-6 rounded-full shadow-xs object-cover" />
-                  <span className="text-[11px] text-zinc-600 font-semibold">Red oficial con En Minutos</span>
-                </div>
               </div>
             </div>
 
@@ -336,78 +332,6 @@ export default function WelcomeLanding() {
         </div>
       </section>
 
-      {/* 3. SECCIÓN LOGÍSTICA: EN MINUTOS (TARJETA CENTRADA - TEMA BLANCO Y NARANJA) */}
-      <section className="py-12 sm:py-16 bg-gradient-to-b from-white via-orange-50/25 to-white relative overflow-hidden border-b border-orange-100/70">
-        <div className="absolute inset-0 bg-[radial-gradient(#f97316_1px,transparent_1px)] [background-size:24px_24px] opacity-10 pointer-events-none" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full bg-orange-400/10 blur-3xl pointer-events-none" />
-
-        <div className="max-w-md mx-auto px-4 sm:px-6 relative z-10 flex justify-center">
-          <div className="w-full bg-white p-6 sm:p-8 rounded-3xl border border-orange-200/90 shadow-xl shadow-orange-500/5 relative hover:border-orange-300 transition-all">
-            
-            {/* Cabecera con Logo Insignia Oficial En Minutos */}
-            <div className="flex items-center gap-3.5 pb-6 border-b border-orange-100/80">
-              <img 
-                src="/enminutos-logo.png" 
-                alt="Logo Oficial En Minutos" 
-                className="w-13 h-13 sm:w-14 sm:h-14 rounded-full shadow-md object-cover ring-2 ring-orange-500/25 shrink-0" 
-              />
-              <div className="flex flex-col text-left leading-tight">
-                <span className="text-base sm:text-lg font-black text-zinc-950 tracking-wide">Delivery En Minutos</span>
-                <a 
-                  href="https://www.instagram.com/enminutos.ve" 
-                  target="_blank" 
-                  rel="noopener noreferrer" 
-                  className="text-xs text-orange-600 font-bold hover:underline inline-flex items-center gap-1 mt-0.5 hover:text-orange-700 transition-colors"
-                >
-                  <span>@enminutos.ve</span>
-                  <ExternalLink size={11} />
-                </a>
-              </div>
-            </div>
-
-            {/* 3 Puntos Clave de la Alianza */}
-            <div className="py-6 space-y-4">
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200/70 flex items-center justify-center text-orange-600 shrink-0 mt-0.5 shadow-2xs">
-                  <Truck size={18} />
-                </div>
-                <div className="text-left">
-                  <h4 className="text-sm font-bold text-zinc-900">Flota Urbana de Motorizados</h4>
-                  <p className="text-xs text-zinc-500 leading-relaxed">Riders equipados y listos para recoger de inmediato en el comercio y llevar a tu destino.</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200/70 flex items-center justify-center text-orange-600 shrink-0 mt-0.5 shadow-2xs">
-                  <Clock size={18} />
-                </div>
-                <div className="text-left">
-                  <h4 className="text-sm font-bold text-zinc-900">Despachos Express sin Demora</h4>
-                  <p className="text-xs text-zinc-500 leading-relaxed">Algoritmo inteligente para optimizar rutas de entrega en tu localidad.</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200/70 flex items-center justify-center text-orange-600 shrink-0 mt-0.5 shadow-2xs">
-                  <ShieldCheck size={18} />
-                </div>
-                <div className="text-left">
-                  <h4 className="text-sm font-bold text-zinc-900">Sello de Calidad y Confianza</h4>
-                  <p className="text-xs text-zinc-500 leading-relaxed">"Tu tiempo es oro, nosotros lo cuidamos". Aliados oficiales del comercio regional.</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Footer de Tarjeta Centrado en Naranja */}
-            <div className="pt-4 border-t border-orange-100/80 flex items-center justify-center text-xs">
-              <span className="text-xs sm:text-sm text-orange-600 font-black tracking-wide">
-                AxonMarket 🤝 En Minutos
-              </span>
-            </div>
-
-          </div>
-        </div>
-      </section>
 
       {/* 4. FOOTER PROFESIONAL AXONMARKET */}
       <footer className="bg-white text-zinc-600 text-xs pt-16 pb-12 mt-auto border-t border-zinc-200">

@@ -3981,19 +3981,6 @@ export default function PublicStore() {
                     @{slug}
                   </p>
 
-                  {/* Rating y Badge EM (Botón Calificar ocultado temporalmente por solicitud) */}
-                  {config?.has_enminutos_alliance && (
-                    <div className="flex items-center gap-2 mt-2 flex-wrap">
-                      <div className="inline-flex items-center gap-1.5 bg-slate-950 text-white px-3 py-1 rounded-full shadow-2xs">
-                        <div className="flex items-center font-black tracking-tighter text-xs">
-                          <span className="text-red-500">E</span>
-                          <span className="text-red-500">M</span>
-                          <Zap size={11} className="fill-yellow-400 text-yellow-400 ml-0.5" />
-                        </div>
-                        <span className="text-[10px] font-black tracking-wide">en minutos</span>
-                      </div>
-                    </div>
-                  )}
 
                   {/* Slogan Destacado Comercial (Separado de la Información de la tienda) */}
                   {config?.storeSlogan ? (
