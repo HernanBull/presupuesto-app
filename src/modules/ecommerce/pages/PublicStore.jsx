@@ -521,9 +521,24 @@ export default function PublicStore() {
 
     setLoadingStoreOrders(true);
     try {
-      let ordersList = [];
+      const orderMap = new Map();
+
+      // 1. Leer pedidos guardados localmente en este dispositivo para esta tienda
+      let localOrders = [];
+      try {
+        const localStr = (wsId && localStorage.getItem(`orders_${wsId}`)) || localStorage.getItem('orders_default') || localStorage.getItem('lastPlacedOrder');
+        if (localStr) {
+          const parsed = JSON.parse(localStr);
+          localOrders = Array.isArray(parsed) ? parsed.filter(Boolean) : (parsed ? [parsed] : []);
+        }
+      } catch (e) {}
+
+      localOrders.forEach(o => {
+        if (o && o.id) orderMap.set(String(o.id), o);
+      });
+
+      // 2. Consultar pedidos en Supabase por correo del cliente (si inició sesión)
       if (wsId && custEmail) {
-        // Consultar únicamente por customer_email (ecommerce_orders_v2 no tiene customer_phone)
         const { data, error } = await supabase
           .from('ecommerce_orders_v2')
           .select('*')
@@ -532,24 +547,33 @@ export default function PublicStore() {
           .order('date', { ascending: false });
 
         if (!error && Array.isArray(data)) {
-          ordersList = data;
-        } else if (error) {
-          console.warn('[PublicStore] Error consultando pedidos en Supabase:', error);
+          data.forEach(o => {
+            if (o && o.id) orderMap.set(String(o.id), o);
+          });
         }
       }
 
-      // Si no hay pedidos en BD o para respaldo de compra reciente en esta sesión
-      if (ordersList.length === 0) {
-        try {
-          const localStr = localStorage.getItem(`orders_${wsId}`) || localStorage.getItem('lastPlacedOrder');
-          if (localStr) {
-            const parsed = JSON.parse(localStr);
-            ordersList = Array.isArray(parsed) ? parsed : [parsed];
-          }
-        } catch (e) {}
+      // 3. Sincronizar estado vivo en Supabase de cualquier pedido local por ID (incluso sin sesión)
+      const localIds = localOrders.map(o => o?.id).filter(Boolean);
+      if (wsId && localIds.length > 0) {
+        const { data: syncedByIds } = await supabase
+          .from('ecommerce_orders_v2')
+          .select('*')
+          .eq('workspace_id', wsId)
+          .in('id', localIds);
+
+        if (Array.isArray(syncedByIds)) {
+          syncedByIds.forEach(o => {
+            if (o && o.id) orderMap.set(String(o.id), o);
+          });
+        }
       }
 
-      const mapped = ordersList.map(order => ({
+      const mergedList = Array.from(orderMap.values()).sort(
+        (a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()
+      );
+
+      const mapped = mergedList.map(order => ({
         ...order,
         dateFormatted: order.date ? new Date(order.date).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' }) : 'Reciente',
         itemsParsed: typeof order.items === 'string' ? (() => { try { return JSON.parse(order.items); } catch(e){ return []; } })() : (order.items || []),
@@ -568,12 +592,12 @@ export default function PublicStore() {
     fetchCustomerStoreOrders();
   }, [fetchCustomerStoreOrders, currentPage]);
 
-  // Suscripción Realtime para actualizar pedidos de la vitrina instantáneamente
+  // Suscripción Realtime para actualizar pedidos del cliente en la vitrina instantáneamente
   useEffect(() => {
-    const custEmail = currentCustomer?.email;
-    if (!custEmail) return;
+    const wsId = workspaceId || config?.workspace_id || config?.id;
+    if (!wsId) return;
 
-    const channelName = `storefront_orders_${custEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const channelName = `storefront_orders_ws_${wsId}`;
     const ordersChannel = supabase
       .channel(channelName)
       .on(
@@ -582,7 +606,7 @@ export default function PublicStore() {
           event: '*',
           schema: 'public',
           table: 'ecommerce_orders_v2',
-          filter: `customer_email=eq.${custEmail}`
+          filter: `workspace_id=eq.${wsId}`
         },
         () => {
           fetchCustomerStoreOrders();
@@ -593,7 +617,7 @@ export default function PublicStore() {
     return () => {
       supabase.removeChannel(ordersChannel);
     };
-  }, [currentCustomer?.email, fetchCustomerStoreOrders]);
+  }, [workspaceId, config?.workspace_id, config?.id, fetchCustomerStoreOrders]);
 
   const activeStoreOrdersCount = useMemo(() => {
     return customerStoreOrders.filter(o => o.status !== 'Completado' && o.status !== 'Cancelado' && o.status !== 'Entregado').length;
@@ -3509,10 +3533,13 @@ export default function PublicStore() {
     ? comboOffersList
     : flashOffersList;
   let catalogProducts = [...products];
-  if (activeMainCategory !== 'Todas') {
+  if (activeMainCategory === '__OFERTAS__') {
+    const offerIds = new Set(allOffersAndCombos.map(o => o.id));
+    catalogProducts = catalogProducts.filter(p => offerIds.has(p.id));
+  } else if (activeMainCategory !== 'Todas') {
     catalogProducts = catalogProducts.filter(p => (p.category || '').trim().toLowerCase() === activeMainCategory.trim().toLowerCase());
   }
-  if (activeSubCategory !== 'Todos') {
+  if (activeMainCategory !== '__OFERTAS__' && activeSubCategory !== 'Todos') {
     catalogProducts = catalogProducts.filter(p => (p.subcategory || 'General').trim().toLowerCase() === activeSubCategory.trim().toLowerCase());
   }
 
@@ -3530,6 +3557,10 @@ export default function PublicStore() {
     if (sortBy === 'priceAsc') return priceA - priceB;
     if (sortBy === 'priceDesc') return priceB - priceA;
     if (sortBy === 'nameAsc') return a.name.localeCompare(b.name);
+    // Mostrar Ofertas Flash & Combos destacados primero en el catálogo
+    const aOffer = Boolean(a.is_offer || a.metadata?.is_combo) ? 1 : 0;
+    const bOffer = Boolean(b.is_offer || b.metadata?.is_combo) ? 1 : 0;
+    if (aOffer !== bOffer) return bOffer - aOffer;
     return new Date(b.created_at || 0) - new Date(a.created_at || 0);
   });
   const totalCartItems = Object.values(cart).reduce((a,b)=>a+b,0);
@@ -4973,327 +5004,7 @@ export default function PublicStore() {
           </div>
         )}
 
-        {/* OFERTAS */}
-        {currentPage === 'offers' && (
-          <div className="flex-1 flex flex-col w-full bg-slate-50 min-h-screen pb-28 relative">
-            {/* 1. Imagen de Banner de Ancho Completo (Edge-to-Edge sin bordes blancos) */}
-            {resolvedOffersBannerUrl && (
-              <div className="w-full relative overflow-hidden bg-slate-900 border-b border-slate-200/80">
-                <div className="w-full h-64 sm:h-80 md:h-96 relative group">
-                  <img 
-                    src={resolveImageUrl(resolvedOffersBannerUrl)} 
-                    alt="Banner de Ofertas" 
-                    className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.02]" 
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* 2. Bloque de Textos, Ticket y Botón de Edición (Debajo de la Imagen) */}
-            <div className="py-5 sm:py-7 px-4 sm:px-6 border-b border-slate-200/80 bg-white shadow-2xs">
-               <div className="w-full max-w-[1400px] mx-auto flex flex-col justify-center">
-                 <div className="flex items-center justify-between gap-3 mb-2.5 flex-wrap">
-                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold w-max bg-amber-500/10 text-amber-700 border border-amber-500/20 shadow-2xs">
-                     <Tag size={12} className="text-amber-600" />
-                     <span>Promociones y Descuentos</span>
-                   </div>
-                   {isMerchantOwner && (
-                     <button
-                       type="button"
-                       onClick={openOffersCustomizer}
-                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-white hover:bg-slate-50 text-slate-900 shadow-sm hover:scale-105 active:scale-95 transition-all cursor-pointer border border-slate-200"
-                       title="Editar Título, Subtítulo, Colores e Imagen de Ofertas"
-                     >
-                       <Pen size={12} style={{ color: primaryColor }} />
-                       <span>Editar Sección</span>
-                     </button>
-                   )}
-                 </div>
-                 <h1 
-                   className={`${headingWeight} text-3xl md:text-5xl tracking-tight font-extrabold`}
-                   style={{ color: resolvedOffersTitleColor }}
-                 >
-                   {renderFormattedText(texts?.offersTitle || 'Ofertas Flash')}
-                 </h1>
-                 <p 
-                   className="text-sm md:text-base mt-1.5 max-w-2xl leading-relaxed font-medium"
-                   style={{ color: resolvedOffersSubtitleColor }}
-                 >
-                   {renderFormattedText(texts?.offersSubtitle || 'Aprovecha los mejores precios y promociones exclusivas de la tienda.')}
-                 </p>
-               </div>
-            </div>
-            
-            <div className="max-w-[1400px] mx-auto w-full px-4 md:px-8 py-6 md:py-10 relative z-10 space-y-6">
-              {/* Selector de Categorías: Ofertas y Combos (Limpio y Minimalista) */}
-              <div className="flex items-center gap-2 pb-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveOffersCategory('offers')}
-                  className={`px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                    activeOffersCategory === 'offers'
-                      ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  Ofertas ({flashOffersList.length})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveOffersCategory('combos')}
-                  className={`px-5 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                    activeOffersCategory === 'combos'
-                      ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  Combos ({comboOffersList.length})
-                </button>
-              </div>
-
-              <div className="flex flex-col md:grid md:grid-cols-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-3 gap-3.5">
-                {offerProducts.length > 0 ? offerProducts.map((p, i) => (
-                  <div 
-                    key={p.id}
-                    id={`product-card-${p.id}`}
-                    onClick={() => { if ((p.stock_vitrina || 0) > 0) openProductModal(p); }}
-                    className={`group relative flex flex-col bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs hover:border-amber-400 hover:shadow-md transition-all duration-300 animate-in fade-in slide-in-from-bottom-4 ${(p.stock_vitrina || 0) <= 0 ? 'opacity-50 grayscale cursor-not-allowed' : 'cursor-pointer'}`}
-                  >
-                    {/* Imagen de Portada / Banner de Oferta (Completamente limpia para lucir la foto sin badges ni textos que la tapen) */}
-                    {p.metadata?.offer_banner_url && (
-                      <div className="w-full h-36 sm:h-44 relative overflow-hidden bg-slate-100 shrink-0">
-                        <img 
-                          src={resolveImageUrl(p.metadata.offer_banner_url)} 
-                          alt={p.name} 
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                        />
-                      </div>
-                    )}
-
-                    <div className="p-4 flex justify-between gap-3 flex-1">
-                      <div className="flex-1 flex flex-col pt-1">
-                        {/* Precios especiales, Badges y Contador pasados hacia abajo para NO tapar la foto del comerciante */}
-                        <div className="flex items-center gap-1.5 mb-2 flex-wrap">
-                          <span className="text-[10px] font-black text-amber-900 bg-amber-100/90 border border-amber-300 px-2 py-0.5 rounded-md shadow-2xs">
-                            {p.metadata?.combo_badge || p.metadata?.offer_badge || (p.metadata?.is_combo ? '🎁 COMBO ESPECIAL' : '🔥 OFERTA FLASH')}
-                          </span>
-                          {p.metadata?.offer_end_date && (
-                            <FlashOfferCountdown endDate={p.metadata.offer_end_date} compact />
-                          )}
-                          {p.metadata?.offer_limit_qty && (
-                            <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded-md">
-                              Máx. {p.metadata.offer_limit_qty} {p.unit_type || p.unit || 'und'}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Si es combo: Mostrar qué productos incluye con sistema de más/expandir */}
-                        {p.metadata?.is_combo && Array.isArray(p.metadata?.combo_items) && p.metadata.combo_items.length > 0 && (() => {
-                          const isExpanded = Boolean(expandedComboProducts[p.id]);
-                          const items = p.metadata.combo_items;
-                          const visibleItems = isExpanded ? items : items.slice(0, 3);
-                          const remainingCount = items.length - 3;
-
-                          return (
-                            <div className="mb-2.5">
-                              <div className="flex items-center justify-between gap-1 mb-1">
-                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                                  Incluye ({items.length} {items.length === 1 ? 'producto' : 'productos'}):
-                                </p>
-                                {items.length > 3 && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setExpandedComboProducts(prev => ({ ...prev, [p.id]: !prev[p.id] }));
-                                    }}
-                                    className="text-[10px] font-bold text-amber-600 hover:text-amber-700 cursor-pointer"
-                                  >
-                                    {isExpanded ? 'Ver menos' : `+ Ver todos (${items.length})`}
-                                  </button>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap gap-1">
-                                {visibleItems.map((ci, ciIdx) => (
-                                  <span key={ci.id || ciIdx} className="text-[10px] font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">
-                                    {ci.qty}x {ci.name}
-                                  </span>
-                                ))}
-                                {!isExpanded && remainingCount > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setExpandedComboProducts(prev => ({ ...prev, [p.id]: true }));
-                                    }}
-                                    className="text-[10px] font-black text-amber-600 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded border border-amber-200 cursor-pointer transition-colors"
-                                  >
-                                    +{remainingCount} más...
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })()}
-
-                        <p className="font-bold text-slate-900 text-[15px] line-clamp-2 mb-1 group-hover:text-amber-600 transition-colors leading-tight">{p.name}</p>
-                        {p.description && (
-                          <div className="mb-3">
-                            <p className={`text-xs text-slate-500 leading-relaxed font-normal ${expandedDescriptions[p.id] ? '' : 'line-clamp-2'}`}>
-                              {p.description}
-                            </p>
-                            {p.description.length > 70 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setExpandedDescriptions(prev => ({ ...prev, [p.id]: !prev[p.id] }));
-                                }}
-                                className="text-[10px] font-bold text-amber-600 hover:text-amber-700 mt-0.5 cursor-pointer"
-                              >
-                                {expandedDescriptions[p.id] ? 'Menos' : '... más'}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        
-                        <div className="mt-auto flex items-center justify-between gap-2 flex-wrap">
-                           {isUserAllowedToSeePrices ? (
-                              <div className="flex items-center gap-2">
-                                <p className="font-black text-base text-amber-600">
-                                  ${Number(p.discount_price || p.price).toFixed(2)}
-                                  <span className="text-xs font-semibold text-slate-500 ml-1">/ {p.unit_type || p.unit || (p.metadata?.is_combo ? 'combo' : 'und')}</span>
-                                </p>
-                                {(p.metadata?.original_sum_price || (p.is_offer && p.price > (p.discount_price || p.price))) && (
-                                  <p className="text-xs text-slate-400 line-through">
-                                    ${Number(p.metadata?.original_sum_price || p.price).toFixed(2)}
-                                  </p>
-                                )}
-                              </div>
-                            ) : (
-                              <button 
-                                onClick={(e) => { e.stopPropagation(); setShowAuthModal(true); }}
-                                className="text-[10px] font-bold uppercase tracking-widest text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-full transition-colors border border-slate-200 inline-flex items-center gap-1.5"
-                              >
-                                <Lock size={12} /> Precio
-                              </button>
-                            )}
-                            {(p.stock_vitrina || 0) <= 0 ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 border border-red-500/20">
-                                Agotado
-                              </span>
-                            ) : (p.stock_vitrina || 0) <= 5 ? (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 border border-amber-500/20">
-                                ¡Solo quedan {p.stock_vitrina}!
-                              </span>
-                            ) : null}
-                        </div>
-                      </div>
-
-                    {(() => {
-                      const pImages = (Array.isArray(p.images) && p.images.length > 0)
-                        ? p.images
-                        : (Array.isArray(p.metadata?.images) && p.metadata.images.length > 0)
-                          ? p.metadata.images
-                          : p.image_url ? [p.image_url] : [];
-                      const hasMultipleImages = pImages.length > 1;
-
-                      return (
-                        <div className="w-[104px] h-[104px] md:w-28 md:h-28 relative flex-shrink-0 self-center flex items-center justify-center">
-                          {/* Si hay 3 o más fotos: Tarjeta trasera 3 (Fondo del acordeón) */}
-                          {pImages.length >= 3 && (
-                            <div className="absolute inset-1 rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-200 shadow-2xs transition-all duration-300 transform translate-x-2 -translate-y-2 rotate-6 group-hover:translate-x-3.5 group-hover:-translate-y-3 group-hover:rotate-12 group-hover:scale-95 z-0 opacity-80 pointer-events-none">
-                              <img src={resolveImageUrl(pImages[2])} alt="" className="w-full h-full object-cover" />
-                            </div>
-                          )}
-
-                          {/* Si hay 2 o más fotos: Tarjeta trasera 2 (Medio del acordeón) */}
-                          {hasMultipleImages && (
-                            <div className={`absolute inset-1 rounded-2xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 shadow-xs transition-all duration-300 transform ${
-                              pImages.length >= 3
-                                ? '-translate-x-1.5 -translate-y-1 -rotate-4 group-hover:-translate-x-3 group-hover:-translate-y-2 group-hover:-rotate-8 group-hover:scale-98 z-[1] opacity-90'
-                                : 'translate-x-2 -translate-y-1.5 rotate-6 group-hover:translate-x-3.5 group-hover:-translate-y-2 group-hover:rotate-12 group-hover:scale-95 z-[1] opacity-85'
-                            } pointer-events-none`}>
-                              <img src={resolveImageUrl(pImages[1])} alt="" className="w-full h-full object-cover" />
-                            </div>
-                          )}
-
-                          {/* Tarjeta Principal del Frente */}
-                          <div className="relative w-full h-full rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100 z-10 transition-transform duration-300 group-hover:scale-[1.02]">
-                            {pImages[0] || p.image_url ? (
-                              <img id={`product-img-${p.id}`} src={resolveImageUrl(pImages[0] || p.image_url)} alt={p.name} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                <ImageIcon size={24} />
-                              </div>
-                            )}
-
-                            {/* Indicador discreto si hay múltiples fotos */}
-                            {hasMultipleImages && (
-                              <div className="absolute bottom-1.5 left-1.5 bg-black/65 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm z-20 pointer-events-none">
-                                <ImageIcon size={10} />
-                                <span>{pImages.length}</span>
-                              </div>
-                            )}
-
-                            {/* Estado Agotado */}
-                            {(p.stock_vitrina || 0) <= 0 && (
-                              <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex items-center justify-center z-20">
-                                <span className="text-white text-[9px] font-bold uppercase tracking-widest bg-red-600/90 px-2 py-1 rounded">Agotado</span>
-                              </div>
-                            )}
-
-                            {/* Botón flotante de agregar al carrito */}
-                            <div className="absolute bottom-[-1px] right-[-1px] z-30">
-                              {isUserAllowedToSeePrices && cart[p.id] > 0 ? (
-                                <div className="flex items-center gap-1 bg-white border-t border-l border-slate-200 rounded-tl-xl p-1 shadow-sm" onClick={(e) => e.stopPropagation()}>
-                                  <button onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }} className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"><Minus size={12}/></button>
-                                  <span className="text-xs font-bold text-slate-900 min-w-[16px] text-center">{cart[p.id]}</span>
-                                  <button onClick={(e) => { e.stopPropagation(); if(!storeClosed) addToCart(p.id, p.step_size); }} style={!storeClosed ? { backgroundColor: primaryColor, color: primaryTextColor } : {}} className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors cursor-pointer ${storeClosed ? 'cursor-not-allowed bg-slate-300' : 'hover:scale-110'}`}><Plus size={12}/></button>
-                                </div>
-                              ) : (
-                                isUserAllowedToSeePrices && (p.stock_vitrina || 0) > 0 && (
-                                  <button 
-                                    onClick={(e) => { e.stopPropagation(); if(storeClosed) return; addToCart(p.id, p.step_size || 1); }}
-                                    style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                                    className="w-8 h-8 rounded-tl-xl border-t border-l flex items-center justify-center transition-all active:scale-95 shadow-sm cursor-pointer"
-                                  >
-                                    <Plus size={16} />
-                                  </button>
-                                )
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-                )) : (
-                  <div className="col-span-full py-20 md:py-28 flex flex-col items-center justify-center text-center px-4">
-                    <div className="w-20 h-20 rounded-3xl bg-amber-500/10 text-amber-600 flex items-center justify-center mb-5 shadow-xs border border-amber-500/20">
-                      <Tag size={40} className="stroke-[1.8]" />
-                    </div>
-                    <h3 className="text-2xl font-black text-slate-900 mb-2">No hay promociones vigentes</h3>
-                    <p className="text-slate-600 text-sm md:text-base max-w-md leading-relaxed mb-6">
-                      En este momento no contamos con ofertas activas. Te invitamos a revisar nuestro catálogo de productos o a volver más tarde.
-                    </p>
-                    <button 
-                      onClick={() => setCurrentPage('products')}
-                      className="px-8 py-3.5 rounded-2xl text-sm font-bold tracking-wide transition-all bg-slate-900 hover:bg-slate-800 text-white shadow-md shadow-slate-900/15 active:scale-95 flex items-center gap-2 cursor-pointer"
-                    >
-                      <ShoppingBag size={18} />
-                      <span>Ir a Productos</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* PRODUCTOS - VISTA 2 COLUMNAS ESTILO POS KIOSCO Y APP MODERNA */}
+        {/* CATÁLOGO DE PRODUCTOS Y OFERTAS FLASH */}
         {currentPage === 'products' && (() => {
           return (
             <div className="flex-1 flex flex-col w-full bg-slate-50 min-h-screen pb-20">
@@ -5411,6 +5122,35 @@ export default function PublicStore() {
                          }
                        }}
                      >
+                       {/* Botón Destacado de Ofertas Flash directo dentro del Catálogo */}
+                       {allOffersAndCombos.length > 0 && (
+                         <button
+                           type="button"
+                           onClick={() => {
+                             if (activeMainCategory === '__OFERTAS__') {
+                               setActiveMainCategory('Todas');
+                             } else {
+                               setActiveMainCategory('__OFERTAS__');
+                             }
+                             setActiveSubCategory('Todos');
+                           }}
+                           className={`group flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 transition-all cursor-pointer select-none ${
+                             activeMainCategory === '__OFERTAS__'
+                               ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white border-orange-500 shadow-sm scale-102'
+                               : 'bg-amber-50 hover:bg-amber-100/80 text-amber-800 border-amber-300/80'
+                           }`}
+                         >
+                           <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                             activeMainCategory === '__OFERTAS__' ? 'bg-white/20 text-white' : 'bg-amber-500 text-white'
+                           }`}>
+                             <Tag size={18} className="stroke-[2.5]" />
+                           </div>
+                           <span className="font-extrabold whitespace-nowrap text-xs md:text-sm">
+                             Ofertas Flash ({allOffersAndCombos.length})
+                           </span>
+                         </button>
+                       )}
+
                        {/* Categorías Generales con Foto Cuadrada Redondeada y Nombre (Sin duplicar botón Todas) */}
                        {allGeneralCategoryNames.map((mc) => {
                          const customCat = storeCustomCategories.find(c => (typeof c === 'string' ? c : c?.name || '').trim().toLowerCase() === mc.trim().toLowerCase());
@@ -5491,32 +5231,37 @@ export default function PublicStore() {
                           )}
 
                           {/* Image con encuadre total sin margen blanco y toque para zoom */}
-                          <div 
-                            className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center border-b border-zinc-100 cursor-zoom-in"
-                            onClick={(e) => {
-                              if (p.image_url) {
-                                e.stopPropagation();
-                                setExpandedImage(resolveImageUrl(p.image_url));
-                              }
-                            }}
-                            title="Toca para ampliar foto"
-                          >
-                            {p.image_url ? (
-                              <img id={`product-img-${p.id}`} src={resolveImageUrl(p.image_url)} alt={p.name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-zinc-300 bg-slate-50">
-                                <Package size={36} className="stroke-[1.5]" />
-                              </div>
-                            )}
+                          {(() => {
+                            const resolvedProdImg = p.image_url || p.images?.[0] || p.metadata?.images?.[0] || p.metadata?.offer_banner_url || '';
+                            return (
+                              <div 
+                                className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center border-b border-zinc-100 cursor-zoom-in"
+                                onClick={(e) => {
+                                  if (resolvedProdImg) {
+                                    e.stopPropagation();
+                                    setExpandedImage(resolveImageUrl(resolvedProdImg));
+                                  }
+                                }}
+                                title="Toca para ampliar foto"
+                              >
+                                {resolvedProdImg ? (
+                                  <img id={`product-img-${p.id}`} src={resolveImageUrl(resolvedProdImg)} alt={p.name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-zinc-300 bg-slate-50">
+                                    <Package size={36} className="stroke-[1.5]" />
+                                  </div>
+                                )}
 
-                            {/* Badge de fotos múltiples */}
-                            {((Array.isArray(p.images) && p.images.length > 1) || (Array.isArray(p.metadata?.images) && p.metadata.images.length > 1)) && (
-                              <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm">
-                                <ImageIcon size={10} />
-                                <span>{(p.images || p.metadata?.images).length}</span>
+                                {/* Badge de fotos múltiples */}
+                                {((Array.isArray(p.images) && p.images.length > 1) || (Array.isArray(p.metadata?.images) && p.metadata.images.length > 1)) && (
+                                  <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm">
+                                    <ImageIcon size={10} />
+                                    <span>{(p.images || p.metadata?.images).length}</span>
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
+                            );
+                          })()}
                           
                           {/* Info */}
                           <div className="p-3 flex flex-col flex-1">
@@ -5539,6 +5284,11 @@ export default function PublicStore() {
                                       <span className="text-[10px] text-zinc-500 font-semibold truncate">/ {p.unit_type || p.unit || 'und'}</span>
                                     </div>
                                     <p className="text-[10px] text-zinc-400 line-through mt-0.5">${Number(p.price).toFixed(2)}</p>
+                                    {p.metadata?.offer_end_date && (
+                                      <div className="mt-1">
+                                        <FlashOfferCountdown endDate={p.metadata.offer_end_date} compact />
+                                      </div>
+                                    )}
                                     {p.metadata?.offer_limit_qty && (
                                       <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded mt-0.5 inline-block truncate">
                                         Máx. {p.metadata.offer_limit_qty} por pedido
@@ -5683,8 +5433,8 @@ export default function PublicStore() {
               {/* Encabezado y Filtros por Fecha */}
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Mis compras</h2>
-                  <p className="text-slate-500 text-xs sm:text-sm mt-1">Revisa el estado de tus compras anteriores y comprobantes.</p>
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Mis Pedidos</h2>
+                  <p className="text-slate-500 text-xs sm:text-sm mt-1">Revisa todos los pedidos que has realizado en esta tienda y su estado actual.</p>
                 </div>
                 
                 {/* Filtro inteligente por Fecha con personalización de color */}
@@ -7574,17 +7324,7 @@ export default function PublicStore() {
               <span className={`text-[10px] ${currentPage === 'products' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'products' ? { color: primaryColor } : {}}>{texts?.nav2 || 'Catálogo'}</span>
             </button>
 
-            {/* 3. Botón para Ofertas (Antes de Pedidos) */}
-            <button
-              onClick={() => setCurrentPage('offers')}
-              className="flex-1 flex flex-col items-center gap-1 p-2 active:scale-90 transition-transform cursor-pointer"
-              style={currentPage === 'offers' ? { color: primaryColor } : { color: '#ffffff' }}
-            >
-              <Tag size={22} className={currentPage === 'offers' ? "stroke-[2.4]" : "text-white opacity-95"} style={currentPage === 'offers' ? { color: primaryColor } : {}} />
-              <span className={`text-[10px] ${currentPage === 'offers' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'offers' ? { color: primaryColor } : {}}>{texts?.nav3 || 'Ofertas'}</span>
-            </button>
-
-            {/* 4. Botón para Pedidos / Mis compras del Cliente (De último, con ícono de Moto/Delivery Bike) */}
+            {/* 3. Botón para Pedidos del Cliente */}
             <button
               onClick={() => setCurrentPage('orders')}
               className="flex-1 flex flex-col items-center gap-1 p-2 active:scale-90 transition-transform relative cursor-pointer"

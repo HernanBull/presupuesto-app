@@ -47,7 +47,55 @@ export default function MultiImageUploader({
     setCropModalOpen(true);
   };
 
-  // Subir archivos a Supabase Storage
+  // Comprimir imagen a WebP ligero (máx 1000px) para ahorrar costos y ancho de banda en Supabase
+  const compressImageToWebp = (file) => {
+    return new Promise((resolve) => {
+      if (!file || !file.type.startsWith('image/')) {
+        resolve(file);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 1000;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob((blob) => {
+              if (blob) {
+                resolve(new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.webp`, { type: 'image/webp' }));
+              } else {
+                resolve(file);
+              }
+            }, 'image/webp', 0.80);
+          } catch (_) {
+            resolve(file);
+          }
+        };
+        img.onerror = () => resolve(file);
+        img.src = ev.target.result;
+      };
+      reader.onerror = () => resolve(file);
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Subir archivos a Supabase Storage (Solo fotos optimizadas <= 5 MB)
   const uploadFiles = async (files) => {
     if (!files || files.length === 0) return;
 
@@ -57,24 +105,39 @@ export default function MultiImageUploader({
       return;
     }
 
-    const filesToUpload = Array.from(files).slice(0, remainingSlots);
+    const validFiles = Array.from(files).filter((f) => {
+      if (!f.type.startsWith('image/')) {
+        alert(`"${f.name}" no es una fotografía válida.`);
+        return false;
+      }
+      if (f.size > 5 * 1024 * 1024) {
+        alert(`"${f.name}" supera el límite máximo de 5 MB por foto.`);
+        return false;
+      }
+      return true;
+    });
+
+    if (validFiles.length === 0) return;
+
+    const filesToUpload = validFiles.slice(0, remainingSlots);
     setUploading(true);
-    setUploadProgress(`Subiendo 1 de ${filesToUpload.length}...`);
+    setUploadProgress(`Optimizando y subiendo 1 de ${filesToUpload.length}...`);
 
     const newUploadedUrls = [];
 
     try {
       for (let i = 0; i < filesToUpload.length; i++) {
-        const file = filesToUpload[i];
-        setUploadProgress(`Subiendo ${i + 1} de ${filesToUpload.length}...`);
+        const rawFile = filesToUpload[i];
+        setUploadProgress(`Optimizando y subiendo ${i + 1} de ${filesToUpload.length}...`);
 
-        const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+        const file = await compressImageToWebp(rawFile);
+        const ext = file.name.split('.').pop()?.toLowerCase() || 'webp';
         const cleanName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
         const filePath = `${folder}/${workspaceId}/${cleanName}`;
 
         const { error: upErr } = await supabase.storage
           .from('ecommerce')
-          .upload(filePath, file, { upsert: true });
+          .upload(filePath, file, { upsert: true, contentType: file.type || 'image/webp' });
 
         if (!upErr) {
           const { data } = supabase.storage.from('ecommerce').getPublicUrl(filePath);

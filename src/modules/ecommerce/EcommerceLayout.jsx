@@ -11,7 +11,7 @@ import {
   FileSpreadsheet, Database, TrendingUp, UserCheck, MessageSquare,
   HelpCircle, ChevronRight, Calculator, PlayCircle, Home, ClipboardList,
   Clock, RefreshCw, ShieldCheck, Wallet, Flame, BarChart2,
-  Volume2, VolumeX, MessageCircle, Briefcase, FileText, Download, Trash2
+  Volume2, VolumeX, MessageCircle, Briefcase, FileText, Download, Trash2, MapPin
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -533,7 +533,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
   };
 
   const bottomUtilityItems = [
-    { name: 'Sucursales', path: '/location', icon: Building2 },
+    { name: 'Ubicación', path: '/location', icon: MapPin },
     { name: 'Notificaciones', path: '/notifications', icon: Bell },
     { name: 'Chat', path: '/support', icon: MessageSquare },
     { 

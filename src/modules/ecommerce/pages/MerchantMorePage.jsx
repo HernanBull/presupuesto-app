@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Rocket, Search, Copy, Share2, ArrowUpRight, ChevronRight, 
-  Store, Building2, Users, PackageSearch, Tag, Gift, 
-  DollarSign, Receipt, Settings, HelpCircle, LogOut, 
+import {
+  Rocket, Search, Copy, Share2, ArrowUpRight, ChevronRight,
+  Store, Building2, Users, PackageSearch, Tag, Gift,
+  DollarSign, Receipt, Settings, HelpCircle, LogOut,
   ExternalLink, Check, Sparkles, X, Globe, Layers,
   ShieldCheck, CreditCard, ShoppingBag, Zap, Package,
   Database, Wallet, Bell, Clock, MessageSquare, Flame, FolderTree,
-  Briefcase, FileText, Download, Trash2, MessageCircle
+  Briefcase, FileText, Download, Trash2, MessageCircle, MapPin
 } from 'lucide-react';
 import ResponsiveModal from '../components/ResponsiveModal';
 import { supabase } from '../../../supabaseClient';
@@ -21,9 +21,9 @@ export default function MerchantMorePage() {
     const localStoreName = localStorage.getItem('merchant_store_name') || 'Mi Comercio';
     const localSlug = localStorage.getItem('storeSlug') || '';
     const localFirstName = localStoreName.split(' ')[0] || 'Comerciante';
-    return { 
-      name: localStoreName, 
-      slug: localSlug, 
+    return {
+      name: localStoreName,
+      slug: localSlug,
       plan: 'Vitrina Digital Oficial',
       merchantName: localFirstName
     };
@@ -64,7 +64,7 @@ export default function MerchantMorePage() {
         if (!error && data) {
           const rawSlug = data.store_slug || storeSlug || '';
           const rawName = data.name || localStorage.getItem('merchant_store_name') || 'Mi Comercio';
-          const cfg = typeof data.config === 'object' ? (data.config || {}) : (() => { try { return JSON.parse(data.config || '{}'); } catch(e) { return {}; } })();
+          const cfg = typeof data.config === 'object' ? (data.config || {}) : (() => { try { return JSON.parse(data.config || '{}'); } catch (e) { return {}; } })();
           const ownerOrContact = cfg.contact?.name || cfg.ownerName || cfg.adminName || cfg.contact?.ownerName || rawName.split(' ')[0] || 'Comerciante';
 
           if (data.store_slug) localStorage.setItem('storeSlug', data.store_slug);
@@ -125,7 +125,7 @@ export default function MerchantMorePage() {
     ? window.location.origin
     : 'https://axonmarket.vip';
 
-  const storeUrl = storeInfo.slug 
+  const storeUrl = storeInfo.slug
     ? `${canonicalOrigin}/${storeInfo.slug}`
     : `${canonicalOrigin}`;
 
@@ -152,9 +152,9 @@ export default function MerchantMorePage() {
           url: storeUrl
         });
         return;
-      } catch (e) {}
+      } catch (e) { }
     }
-    
+
     // Fallback si no tiene Web Share API: abrir WhatsApp directamente con el enlace enriquecido
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${shareTitle}\n\n${shareText}`)}`;
     window.open(waUrl, '_blank');
@@ -162,7 +162,7 @@ export default function MerchantMorePage() {
 
   const handleLogout = async () => {
     if (window.confirm('¿Deseas cerrar tu sesión comercial en este dispositivo?')) {
-      await supabase.auth.signOut().catch(() => {});
+      await supabase.auth.signOut().catch(() => { });
       localStorage.removeItem('activeWorkspace');
       localStorage.removeItem('merchant_store_name');
       navigate('/merchant/login');
@@ -273,14 +273,14 @@ export default function MerchantMorePage() {
       keywords: ['chat', 'mensajes', 'soporte', 'atencion', 'whatsapp']
     },
     {
-      id: 'sucursales',
-      name: 'Sucursales & Geolocalización',
-      desc: 'Visor general de sucursales y ubicación en el mapa',
+      id: 'ubicacion',
+      name: 'Ubicación',
+      desc: 'Configura la dirección y el punto GPS único de tu tienda',
       path: '/location',
-      icon: Building2,
+      icon: MapPin,
       color: 'text-indigo-500',
       bg: 'bg-indigo-50 dark:bg-indigo-500/10',
-      keywords: ['sucursales', 'mapa', 'gps', 'ubicacion', 'sedes', 'locacion']
+      keywords: ['mapa', 'gps', 'ubicacion', 'direccion', 'tienda', 'locacion']
     },
     {
       id: 'notificaciones',
@@ -338,7 +338,7 @@ export default function MerchantMorePage() {
 
   return (
     <div className="w-full min-h-screen bg-[#f4f7fb] dark:bg-black font-sans pb-32">
-      
+
       {/* ========================================================
           CABECERA SUPERIOR "MÁS" (ESTILO COMMERCY)
           ======================================================== */}
@@ -428,7 +428,7 @@ export default function MerchantMorePage() {
         {/* ========================================================
             DESTACADO: FEED SOCIAL DE TU COMERCIO
             ======================================================== */}
-        <div 
+        <div
           onClick={() => navigate('/social-feed')}
           className="bg-gradient-to-r from-rose-600 via-pink-600 to-amber-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg shadow-rose-500/20 relative overflow-hidden cursor-pointer hover:shadow-rose-500/30 transition-all group active:scale-[0.99]"
         >
@@ -487,11 +487,10 @@ export default function MerchantMorePage() {
                       {item.name}
                     </h4>
                     {item.badge && (
-                      <span className={`px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-full shadow-2xs ${
-                        item.id === 'social-feed' 
-                          ? 'bg-rose-500 text-white animate-pulse'
-                          : 'bg-orange-500 text-white'
-                      }`}>
+                      <span className={`px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-full shadow-2xs ${item.id === 'social-feed'
+                        ? 'bg-rose-500 text-white animate-pulse'
+                        : 'bg-orange-500 text-white'
+                        }`}>
                         {item.badge}
                       </span>
                     )}
