@@ -16,7 +16,6 @@ import {
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { supabase } from '../../supabaseClient';
-import SubscriptionPaymentModal from './components/SubscriptionPaymentModal';
 import UserManagementModal from './components/admin/UserManagementModal';
 import BackupManagerModal from './components/admin/BackupManagerModal';
 import ResponsiveModal from './components/ResponsiveModal';
@@ -448,7 +447,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       icon: ShoppingCart,
       isDropdown: true,
       items: [
-        { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}/500` },
+        { name: 'Órdenes', path: '/orders' },
       ]
     },
     {
@@ -563,81 +562,6 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     if (slug) navigate(`/${slug}`);
     else alert('No se encontró el enlace de tu tienda.');
   };
-
-  if (isTrialExpired && workspaceStatus !== 'Activo' && workspaceStatus !== 'Pago_En_Revision') {
-    return (
-      <div className="min-h-screen h-[100dvh] flex flex-col bg-gradient-to-b from-slate-900 via-zinc-950 to-black text-white font-sans items-center justify-center p-4 sm:p-6 text-center">
-        <div className="max-w-md w-full bg-zinc-900 border border-orange-500/30 p-8 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-orange-500/10 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          <div className="w-16 h-16 rounded-2xl bg-orange-500/10 border border-orange-500/40 text-orange-500 flex items-center justify-center mx-auto mb-6 shadow-sm">
-            <ShieldAlert size={34} />
-          </div>
-          <span className="text-[11px] font-black uppercase tracking-wider text-orange-400 bg-orange-500/10 px-3 py-1 rounded-full border border-orange-500/20">
-            Período de Prueba Finalizado
-          </span>
-          <h2 className="text-2xl font-black text-white mt-3 mb-2 tracking-tight">
-            Renueva tu Acceso a AxonMarket
-          </h2>
-          <p className="text-xs text-zinc-400 mb-6 leading-relaxed">
-            Tus 7 días de prueba gratuita han culminado. Para continuar operando tu POS, emitiendo comprobantes y vendiendo en línea, realiza tu pago móvil BNC.
-          </p>
-          <div className="bg-zinc-800/80 border border-white/10 rounded-2xl p-4 mb-6 text-left space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">Banco:</span>
-              <span className="font-bold text-white">0191 - BNC</span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">RIF Jurídico:</span>
-              <span className="font-bold text-orange-400 font-mono">J-50805614</span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">Teléfono:</span>
-              <span className="font-bold text-white font-mono">04243592392</span>
-            </div>
-          </div>
-          <button 
-            onClick={() => setIsSubscriptionModalOpen(true)}
-            className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black py-3.5 rounded-2xl transition-all text-xs uppercase tracking-wider shadow-lg shadow-orange-500/25 active:scale-98 cursor-pointer"
-          >
-            Pagar y Reportar Referencia Bancaria
-          </button>
-        </div>
-
-        <SubscriptionPaymentModal 
-          isOpen={isSubscriptionModalOpen} 
-          onClose={() => setIsSubscriptionModalOpen(false)}
-          storeInfo={{ name: storeName }}
-          onPaymentReported={() => {
-            setWorkspaceStatus('Pago_En_Revision');
-            setIsTrialExpired(false);
-          }}
-        />
-      </div>
-    );
-  }
-
-  if (workspaceStatus === 'Pago_En_Revision') {
-    return (
-      <div className="min-h-screen h-[100dvh] flex flex-col bg-gradient-to-b from-slate-50 via-white to-slate-100 text-slate-900 font-sans items-center justify-center p-4 sm:p-6 text-center">
-        <div className="max-w-md w-full bg-white border border-slate-200/90 p-8 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-slate-200/60 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center mx-auto mb-6 shadow-sm">
-            <Clock size={32} />
-          </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 mb-2 tracking-tight">
-            Pago en Verificación
-          </h2>
-          <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-            Hemos recibido el comprobante de tu pago móvil. Nuestro equipo de administración verificará la referencia en el BNC para activar tus 30 días de servicio en breve.
-          </p>
-          <button 
-            onClick={() => window.location.reload()}
-            className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 rounded-2xl transition-all text-sm flex items-center justify-center gap-2 shadow-md shadow-slate-900/10 active:scale-98 cursor-pointer"
-          >
-            <RefreshCw size={16} /> Comprobar Estado
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   if (workspaceStatus === 'Pendiente') {
     return (
@@ -819,25 +743,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                   {storeName}
                 </h2>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[11px] text-white/90 font-bold truncate">
-                    {isPaidSubscription ? 'Plan Profesional' : 'Plan Profesional'}
-                  </span>
-                  <span className="text-white/40 text-[9px]">•</span>
-                  <span className={`text-[10px] font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 ${
-                    trialDaysRemaining <= 3 
-                      ? 'bg-amber-400 text-orange-950 font-black' 
-                      : 'bg-white/20 text-white'
-                  }`}>
-                    {trialDaysRemaining > 0 
-                      ? `${trialDaysRemaining}d restantes` 
-                      : 'Vence hoy'}
-                  </span>
-                  <span className="text-white/40 text-[9px]">•</span>
-                  <span 
-                    title={`${deliveredVitrinaCount} pedidos online entregados de 500 incluidos`}
-                    className="text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 bg-white/20 text-white"
-                  >
-                    {deliveredVitrinaCount}/500
+                  <span className="text-[11px] text-white/85 font-semibold truncate">
+                    Ver Vitrina Digital
                   </span>
                 </div>
               </div>
@@ -964,95 +871,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           })}
         </nav>
 
-        {/* 5. Bottom Section: Trial Card + Utilities + User Card */}
+        {/* 5. Bottom Section: Utilities + User Card */}
         <div className="shrink-0 pt-2 pb-3 border-t border-white/15 bg-black/5 backdrop-blur-xs">
-          
-          {/* Tarjeta de Vigencia / Vencimiento del Plan Profesional y Prueba */}
-          <div className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-white mb-1">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${trialDaysRemaining <= 3 ? 'bg-amber-300 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                <span className="truncate text-[11px]">
-                  {isPaidSubscription ? 'Plan Profesional' : 'Plan Profesional (Prueba)'}
-                </span>
-              </span>
-              <button 
-                type="button"
-                onClick={() => setIsSubscriptionModalOpen(true)}
-                className="bg-white hover:bg-orange-50 text-orange-600 font-black text-[10px] px-2.5 py-0.5 rounded-full shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
-              >
-                {isPaidSubscription ? 'Renovar' : 'Renovar'}
-              </button>
-            </div>
-            
-            <div className="flex items-center justify-between text-[10px] text-white/80 font-medium mb-1">
-              <span>{trialDaysRemaining > 0 ? `${trialDaysRemaining} días vigentes` : 'Vence hoy'}</span>
-              {expirationDateStr && <span className="font-mono text-white/90">Hasta {expirationDateStr}</span>}
-            </div>
-
-            <div className="w-full h-1.5 bg-white/20 rounded-full overflow-hidden">
-              <div 
-                className={`h-full rounded-full transition-all duration-500 ${
-                  trialDaysRemaining <= 3 ? 'bg-amber-300' : 'bg-white'
-                }`}
-                style={{ 
-                  width: `${Math.min(100, Math.max(8, isPaidSubscription ? (trialDaysRemaining / 30) * 100 : (trialDaysRemaining / 7) * 100))}%` 
-                }}
-              />
-            </div>
-
-            {/* Consumo Oficial de Pedidos Entregados de Vitrina (500 pedidos / $0.10 comisión por exceso) */}
-            {(() => {
-              const limit = 500;
-              const excess = Math.max(0, deliveredVitrinaCount - limit);
-              const percent = Math.min(100, Math.round((deliveredVitrinaCount / limit) * 100));
-              const hasExcess = excess > 0;
-              const tariff = excess * 0.10;
-
-              return (
-                <div 
-                  onClick={() => navigate('/subscription')}
-                  title="Ver consumo de vitrina y reporte de comisiones"
-                  className="pt-2 border-t border-white/15 cursor-pointer group/pedidos select-none"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <ShoppingBag size={12} className="text-amber-200" />
-                      <span className="group-hover/pedidos:underline">Pedidos Vitrina</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-white">
-                      <strong className={hasExcess ? "text-amber-300 font-black" : "text-white font-black"}>
-                        {deliveredVitrinaCount}
-                      </strong>
-                      <span className="text-white/70"> / {limit}</span>
-                    </span>
-                  </div>
-
-                  <div className="w-full h-1.5 bg-black/25 rounded-full overflow-hidden p-[0.5px]">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        hasExcess 
-                          ? 'bg-gradient-to-r from-amber-300 to-rose-400' 
-                          : 'bg-gradient-to-r from-amber-300 to-emerald-300'
-                      }`}
-                      style={{ width: `${percent}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[9px] text-white/85 font-medium mt-1">
-                    {hasExcess ? (
-                      <span className="text-amber-200 font-extrabold">
-                        +{excess} exceso (${tariff.toFixed(2)} USD)
-                      </span>
-                    ) : (
-                      <span>{Math.max(0, limit - deliveredVitrinaCount)} pedidos libres</span>
-                    )}
-                    <span className="text-white/60 font-mono">+$0.10 c/u</span>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
 
           {/* Secondary Utility Links (Sucursales, Notificaciones, Chat, Personal & Usuarios, Configuración) */}
           <div className="px-3.5 space-y-0.5 mb-2">
@@ -1427,68 +1247,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         </nav>
       )}
 
-      {/* ========================================================
-          PANTALLA DE BLOQUEO POR TRIAL EXPIRADO
-          ======================================================== */}
-      {isTrialExpired && workspaceStatus !== 'Activo' && (
-        <div className="fixed inset-0 z-[99990] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 rounded-3xl max-w-md w-full p-6 sm:p-7 text-center shadow-2xl space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 mx-auto flex items-center justify-center">
-              <Clock size={28} />
-            </div>
-            <div>
-              <h3 className="text-xl font-black text-slate-950 dark:text-white">
-                Período de Prueba Finalizado
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-zinc-300 mt-1 leading-relaxed">
-                Tus 7 días de acceso gratuito han concluido. Para continuar gestionando tus ventas, POS Kiosco y catálogo online, renueva tu suscripción.
-              </p>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-zinc-800/80 p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 text-left space-y-2 text-xs">
-              <div className="flex justify-between items-center font-bold">
-                <span className="text-slate-800 dark:text-white">Plan Mensual:</span>
-                <span className="font-mono text-slate-950 dark:text-white font-black">$30 / mes</span>
-              </div>
-              <div className="flex justify-between items-center font-bold text-orange-600 dark:text-orange-400">
-                <span>Promo Trimestral (3 meses):</span>
-                <span className="font-mono font-black">$60 (1 mes gratis)</span>
-              </div>
-              <div className="text-[10px] text-purple-700 dark:text-purple-300 font-bold border-t border-slate-200 dark:border-white/10 pt-2 flex items-center gap-1">
-                <span>💳 Próximamente pago en cuotas con Cashea</span>
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-2">
-              <button
-                onClick={() => setIsSubscriptionModalOpen(true)}
-                className="w-full py-3.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-xs uppercase tracking-wider rounded-2xl shadow-lg shadow-orange-500/25 transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <CreditCard size={16} />
-                <span>Pagar con Pago Móvil BNC</span>
-              </button>
-              <button
-                onClick={handleLogout}
-                className="w-full py-2.5 text-slate-500 hover:text-slate-800 dark:hover:text-white text-xs font-bold transition-colors cursor-pointer"
-              >
-                Cerrar Sesión
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal de Pago de Suscripción */}
-      <SubscriptionPaymentModal 
-        isOpen={isSubscriptionModalOpen} 
-        onClose={() => setIsSubscriptionModalOpen(false)} 
-        storeInfo={{ name: storeName }}
-        onPaymentReported={() => {
-          setWorkspaceStatus('Pago_En_Revision');
-        }}
-      />
-
-      {/* Centro de Control Maestro: Personal, Cajas y PINes */}
+      {/* Centro de Control Maestro: Personal y Usuarios */}
       {isUserManagementModalOpen && (
         <UserManagementModal
           isOpen={isUserManagementModalOpen}

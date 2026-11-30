@@ -14,7 +14,6 @@ import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
 import UserManagementModal from '../components/admin/UserManagementModal';
 import BackupManagerModal from '../components/admin/BackupManagerModal';
-import SubscriptionPaymentModal from '../components/SubscriptionPaymentModal';
 
 export default function MerchantMorePage() {
   const navigate = useNavigate();
@@ -25,7 +24,7 @@ export default function MerchantMorePage() {
     return { 
       name: localStoreName, 
       slug: localSlug, 
-      plan: 'Profesional',
+      plan: 'Vitrina Digital Oficial',
       merchantName: localFirstName
     };
   });
@@ -113,7 +112,7 @@ export default function MerchantMorePage() {
           setStoreInfo({
             name: rawName,
             slug: rawSlug,
-            plan: isPaid ? 'Plan VIP (Suscrito)' : 'Plan VIP (7 Días de Prueba)',
+            plan: 'Vitrina Digital Oficial',
             merchantName: ownerOrContact
           });
         }
@@ -404,132 +403,6 @@ export default function MerchantMorePage() {
         </div>
 
         {/* ========================================================
-            BANNER: PLAN VIP & TEMPORIZADOR DE TRIAL 7 DÍAS
-            ======================================================== */}
-        <div 
-          onClick={() => navigate('/subscription')}
-          className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-5 text-white shadow-lg shadow-orange-500/20 relative overflow-hidden animate-in fade-in space-y-4 cursor-pointer hover:shadow-orange-500/30 transition-all group"
-        >
-          <div className="absolute top-0 right-0 p-3 opacity-15 pointer-events-none group-hover:scale-110 transition-transform">
-            <Sparkles size={80} />
-          </div>
-
-          <div className="relative z-10 space-y-3.5">
-            {/* Cabecera del Banner: Etiqueta Plan VIP y Badge de Estado */}
-            <div className="flex items-center justify-between">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-black uppercase tracking-wider">
-                <Sparkles size={12} />
-                <span>Plan VIP</span>
-              </div>
-              <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-xs ${
-                isSubscriptionPaid 
-                  ? 'bg-emerald-500 text-white' 
-                  : isPendingActivation
-                    ? 'bg-amber-400 text-amber-950 font-extrabold'
-                    : trialDaysRemaining > 2 
-                      ? 'bg-white text-orange-600 font-black' 
-                      : trialDaysRemaining > 0
-                        ? 'bg-amber-300 text-amber-950 font-black animate-pulse'
-                        : 'bg-red-500 text-white animate-pulse'
-              }`}>
-                {isSubscriptionPaid 
-                  ? 'Suscripción Activa' 
-                  : isPendingActivation
-                    ? 'Pre-registro (Por Activar)'
-                    : trialDaysRemaining > 0 
-                      ? `⏳ ${trialDaysRemaining} ${trialDaysRemaining === 1 ? 'día restante' : 'días restantes'}` 
-                      : 'Prueba Vencida'}
-              </span>
-            </div>
-
-            {/* TEMPORIZADOR PROMINENTE DE 7 DÍAS (ARRIBA EN LA TARJETA) */}
-            {!isSubscriptionPaid && (
-              <div className="bg-black/20 backdrop-blur-xs rounded-2xl p-3 border border-white/15 space-y-2">
-                <div className="flex items-center justify-between text-xs font-black">
-                  <span className="flex items-center gap-1.5 text-white">
-                    <Clock size={14} className="text-amber-300" />
-                    <span>Temporizador de Prueba (7 Días)</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-amber-200 bg-white/10 px-2 py-0.5 rounded-md">
-                    {isPendingActivation 
-                      ? '7 días listos al activar' 
-                      : trialDaysRemaining > 0 
-                        ? `Día ${Math.min(7, Math.max(1, 8 - trialDaysRemaining))} de 7` 
-                        : 'Culminado'}
-                  </span>
-                </div>
-
-                <div className="w-full bg-black/30 h-2.5 rounded-full overflow-hidden p-0.5">
-                  <div 
-                    className="bg-gradient-to-r from-amber-300 to-white h-full rounded-full transition-all duration-500 shadow-sm"
-                    style={{ 
-                      width: isPendingActivation 
-                        ? '100%' 
-                        : `${Math.min(100, Math.max(10, (trialDaysRemaining / 7) * 100))}%` 
-                    }}
-                  />
-                </div>
-
-                <div className="flex justify-between items-center text-[10px] font-bold text-white/90">
-                  <span>
-                    {isPendingActivation 
-                      ? 'Inicia al ser aprobado por SuperAdmin' 
-                      : 'Cortesía con acceso VIP total'}
-                  </span>
-                  <span className="font-mono text-amber-200">
-                    {isPendingActivation 
-                      ? '7 días completos' 
-                      : trialDaysRemaining > 0 
-                        ? `${trialDaysRemaining} ${trialDaysRemaining === 1 ? 'día restante' : 'días restantes'}` 
-                        : 'Prueba finalizada'}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Texto Descriptivo */}
-            <div>
-              <h4 className="text-base sm:text-lg font-black leading-tight">
-                {isSubscriptionPaid 
-                  ? 'Tu comercio cuenta con Plan VIP Activo' 
-                  : isPendingActivation
-                    ? 'Cuenta en Pre-Registro'
-                    : trialDaysRemaining > 0 
-                      ? 'Plan VIP · 7 Días de Prueba Gratuita' 
-                      : 'Período de Prueba Culminado'}
-              </h4>
-              <p className="text-xs text-white/90 mt-1 leading-relaxed">
-                {isSubscriptionPaid
-                  ? `Disfruta de POS Mostrador, Facturación SENIAT, Caja F9, Catálogo Online y gestión de equipo sin límites. Válido hasta: ${subscriptionExpiresAt ? new Date(subscriptionExpiresAt).toLocaleDateString() : 'Activo'}.`
-                  : isPendingActivation
-                    ? 'Tu comercio fue registrado. Tan pronto como el SuperAdmin active tu cuenta comenzarán a correr tus 7 días de acceso completo.'
-                    : trialDaysRemaining > 0
-                      ? `Disfruta de POS Mostrador, Facturación SENIAT, Caja F9, Catálogo Online y gestión de equipo. Te quedan ${trialDaysRemaining} días de cortesía.`
-                      : 'Tu prueba gratuita de 7 días ha finalizado. Reporta tu Pago Móvil BNC ($30 mensual o $60 trimestral) para continuar.'
-                }
-              </p>
-            </div>
-
-            {/* Botón de Acción a Pantalla Completa de Suscripción */}
-            <div className="pt-0.5 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); navigate('/subscription'); }}
-                className="px-5 py-2.5 bg-white hover:bg-orange-50 text-orange-600 font-black rounded-xl text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer"
-              >
-                <CreditCard size={15} />
-                <span>
-                  {isSubscriptionPaid 
-                    ? 'Ver Planes & Datos de Pago' 
-                    : 'Ver Planes VIP & Pagar con BNC'}
-                </span>
-              </button>
-              <ChevronRight size={20} className="text-white/80 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </div>
-        </div>
-
-        {/* ========================================================
             SECCIÓN: CUENTA Y NIVEL
             ======================================================== */}
         <div>
@@ -667,15 +540,6 @@ export default function MerchantMorePage() {
       <BackupManagerModal
         isOpen={isBackupModalOpen}
         onClose={() => setIsBackupModalOpen(false)}
-      />
-
-      <SubscriptionPaymentModal
-        isOpen={isSubscriptionModalOpen}
-        onClose={() => setIsSubscriptionModalOpen(false)}
-        storeInfo={storeInfo}
-        onPaymentReported={() => {
-          setWorkspaceStatus('Pago_En_Revision');
-        }}
       />
 
       {/* Modal Gerencial Móvil: Postulaciones y CVs Recibidos */}

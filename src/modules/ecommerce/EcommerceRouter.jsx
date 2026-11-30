@@ -38,10 +38,7 @@ import MerchantTrialPage from './pages/MerchantTrialPage';
 import OnboardingChecklistPage from './pages/OnboardingChecklistPage';
 import MerchantMorePage from './pages/MerchantMorePage';
 import MerchantLoginPage from './pages/MerchantLoginPage';
-import MerchantSubscriptionPage from './pages/MerchantSubscriptionPage';
 import FiscalSalesBookPage from './pages/FiscalSalesBookPage';
-import { checkMerchantPlanStatus } from './services/planSecurityService';
-import MerchantPlanExpiredView from './components/MerchantPlanExpiredView';
 
 // ErrorBoundary para rutas críticas (POS, Picking) — evita pantalla en blanco ante errores fatales
 class PosErrorBoundary extends React.Component {
@@ -86,8 +83,6 @@ class PosErrorBoundary extends React.Component {
 
 const MerchantGuard = () => {
   const isMerchantLogged = localStorage.getItem('activeWorkspace');
-  const [checkingPlan, setCheckingPlan] = React.useState(true);
-  const [expiredWs, setExpiredWs] = React.useState(null);
 
   // Regla: Exclusión Mutua Automática
   // Si entra al panel de comerciante, cerramos automáticamente cualquier sesión de cliente
@@ -108,53 +103,8 @@ const MerchantGuard = () => {
     return <Navigate to="/picking" replace />;
   }
 
-  React.useEffect(() => {
-    if (!isMerchantLogged || isMerchantLogged === 'default_workspace') {
-      setCheckingPlan(false);
-      return;
-    }
-
-    supabase
-      .from('workspaces')
-      .select('id, name, store_slug, status, config, created_at')
-      .eq('id', isMerchantLogged)
-      .maybeSingle()
-      .then(({ data: ws, error }) => {
-        if (!error && ws) {
-          const planStatus = checkMerchantPlanStatus(ws);
-          if (planStatus.isExpired) {
-            setExpiredWs(ws);
-          }
-        }
-        setCheckingPlan(false);
-      })
-      .catch(() => setCheckingPlan(false));
-  }, [isMerchantLogged]);
-
   if (!isMerchantLogged) {
     return <Navigate to="/merchant/login" replace />;
-  }
-
-  if (checkingPlan) {
-    return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 p-6 select-none">
-        <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mb-3" />
-        <span className="text-xs font-bold text-slate-500 animate-pulse">Verificando suscripción VIP...</span>
-      </div>
-    );
-  }
-
-  if (expiredWs) {
-    return (
-      <MerchantPlanExpiredView 
-        workspace={expiredWs} 
-        onLogout={() => {
-          localStorage.removeItem('activeWorkspace');
-          localStorage.removeItem('storeSlug');
-          window.location.href = '/merchant/login';
-        }} 
-      />
-    );
   }
 
   return <Outlet />;
@@ -533,8 +483,8 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           <Route path="cart-settings" element={<CartSettings />} />
           <Route path="location" element={<StoreLocationManager />} />
           <Route path="more" element={<MerchantMorePage />} />
-          <Route path="subscription" element={<MerchantSubscriptionPage />} />
-          <Route path="plan-vip" element={<MerchantSubscriptionPage />} />
+          <Route path="subscription" element={<Navigate to="/dashboard" replace />} />
+          <Route path="plan-vip" element={<Navigate to="/dashboard" replace />} />
 
         </Route>
       </Route>
