@@ -14,7 +14,6 @@ import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
 import UserManagementModal from '../components/admin/UserManagementModal';
 import BackupManagerModal from '../components/admin/BackupManagerModal';
-import CashShiftModal from '../components/admin/CashShiftModal';
 import SubscriptionPaymentModal from '../components/SubscriptionPaymentModal';
 
 export default function MerchantMorePage() {
@@ -43,7 +42,6 @@ export default function MerchantMorePage() {
   // Modales de administración crítica (AxonPOS ➔ AxonMarket)
   const [isUserManagementModalOpen, setIsUserManagementModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
-  const [isCashShiftModalOpen, setIsCashShiftModalOpen] = useState(false);
   const [isJobApplicationsModalOpen, setIsJobApplicationsModalOpen] = useState(false);
   const [jobApplicationsList, setJobApplicationsList] = useState([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(null);
@@ -204,25 +202,14 @@ export default function MerchantMorePage() {
     },
     {
       id: 'social-feed',
-      name: 'Publicaciones & Redes Sociales',
-      desc: 'Crea posts, carruseles de fotos y estados para tu vitrina',
+      name: 'Anuncios & Estados de Vitrina',
+      desc: 'Crea anuncios, carruseles de fotos y estados para tu vitrina digital',
       path: '/social-feed',
       icon: Flame,
       color: 'text-rose-500',
       bg: 'bg-rose-50 dark:bg-rose-500/10',
-      badge: 'FEED SOCIAL',
-      keywords: ['redes', 'social', 'feed', 'publicaciones', 'fotos', 'estados', 'carrusel', 'noticias', 'videos', 'historias']
-    },
-    {
-      id: 'caja-maestra',
-      name: 'Caja Maestra & Turnos',
-      desc: 'Ingresos consolidados, bimonetario, gavetas y arqueo de turnos',
-      path: '/cash-master',
-      icon: Wallet,
-      color: 'text-orange-500',
-      bg: 'bg-orange-50 dark:bg-orange-500/10',
-      badge: 'ACTIVO',
-      keywords: ['caja', 'turnos', 'arqueo', 'dinero', 'dolares', 'bolivares', 'gaveta', 'cierres']
+      badge: 'VITRINA',
+      keywords: ['anuncios', 'vitrina', 'publicaciones', 'fotos', 'estados', 'carrusel', 'noticias', 'videos', 'historias']
     },
     {
       id: 'categorias',
@@ -672,12 +659,6 @@ export default function MerchantMorePage() {
       {/* ========================================================
           MODALES MASTER CRÍTICOS (AXONPOS ➔ AXONMARKET)
           ======================================================== */}
-      <CashShiftModal 
-        isOpen={isCashShiftModalOpen}
-        onClose={() => setIsCashShiftModalOpen(false)}
-        storeName={storeInfo.name}
-      />
-
       <UserManagementModal
         isOpen={isUserManagementModalOpen}
         onClose={() => setIsUserManagementModalOpen(false)}

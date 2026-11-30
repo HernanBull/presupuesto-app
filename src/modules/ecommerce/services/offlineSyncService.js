@@ -37,20 +37,41 @@ export class AxonOfflineDatabase extends Dexie {
 // Singleton lazy — se instancia solo cuando se necesita (evita "Illegal constructor" en SSR o contextos sin IndexedDB)
 let _offlineDbInstance = null;
 
+// Mock de tabla chainable que soporta: where().equals().toArray(), orderBy().reverse().limit().toArray(), put(), get()
+const makeMockTable = () => {
+  const chain = { toArray: async () => [], reverse: () => chain, limit: () => chain, sortBy: async () => [] };
+  return {
+    put: async () => {},
+    get: async () => null,
+    add: async () => {},
+    delete: async () => {},
+    clear: async () => {},
+    toArray: async () => [],
+    orderBy: () => chain,
+    where: () => ({ equals: () => chain, anyOf: () => chain, above: () => chain, below: () => chain }),
+    bulkPut: async () => {},
+    bulkAdd: async () => {},
+    count: async () => 0,
+  };
+};
+
 const getOfflineDb = () => {
   if (!_offlineDbInstance) {
     try {
       _offlineDbInstance = new AxonOfflineDatabase();
     } catch (e) {
       console.warn('[AxonPOS] IndexedDB no disponible en este contexto:', e.message);
-      // Devolver un mock seguro para que el código no explote
+      // Devolver un mock seguro con todos los métodos Dexie que usa el código
       _offlineDbInstance = {
-        cash_shifts: { put: async () => {}, get: async () => null, where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
-        users: { put: async () => {}, get: async () => null, toArray: async () => [] },
-        cash_registers: { put: async () => {}, get: async () => null, toArray: async () => [] },
-        offline_sales_queue: { put: async () => {}, get: async () => null, where: () => ({ equals: () => ({ toArray: async () => [] }) }) },
-        hardware_settings: { put: async () => {}, get: async () => null },
-        audit_logs: { put: async () => {} }
+        cash_shifts: makeMockTable(),
+        cash_movements: makeMockTable(),
+        users: makeMockTable(),
+        cash_registers: makeMockTable(),
+        offline_sales_queue: makeMockTable(),
+        offline_shifts_queue: makeMockTable(),
+        hardware_settings: makeMockTable(),
+        audit_logs: makeMockTable(),
+        system_backups: makeMockTable(),
       };
     }
   }

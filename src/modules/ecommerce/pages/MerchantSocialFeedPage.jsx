@@ -788,21 +788,21 @@ export default function MerchantSocialFeedPage() {
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
-            Feed Social y Estados de Vitrina
+            Anuncios y Estados de tu Vitrina
           </h1>
           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-            Publica novedades en el <span className="font-bold text-amber-600 dark:text-amber-400">Feed Global de Axon Market</span> o crea <span className="font-bold text-emerald-600 dark:text-emerald-400">Estados para el carrusel de tu vitrina</span>.
+            Publica <span className="font-bold text-amber-600 dark:text-amber-400">Anuncios exclusivos en tu Vitrina Digital</span> o crea <span className="font-bold text-emerald-600 dark:text-emerald-400">Estados e Historias para el carrusel de tu tienda</span>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => window.open('/', '_blank')}
+            onClick={() => window.open(storeSlug ? `/${storeSlug}` : '/', '_blank')}
             className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800 text-gray-700 dark:text-gray-200 text-xs sm:text-sm font-semibold transition-all shadow-xs"
-            title="Abrir el feed público de clientes"
+            title="Abrir mi Vitrina Digital"
           >
             <ExternalLink size={16} />
-            Ver Feed Axon
+            Ver mi Vitrina
           </button>
           
           <button
@@ -1064,7 +1064,7 @@ export default function MerchantSocialFeedPage() {
                     ) : (
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-bold backdrop-blur-md shadow-sm flex items-center gap-1.5 bg-amber-500/95 text-zinc-950">
                         <Share2 size={11} strokeWidth={2.5} />
-                        Feed Global
+                        Anuncio Vitrina
                       </span>
                     )}
 
@@ -1204,21 +1204,21 @@ export default function MerchantSocialFeedPage() {
                 <div>
                   <h2 className="font-bold text-lg text-gray-900 dark:text-white flex items-center gap-2">
                     {formData.id 
-                      ? (formData.post_type === 'status' ? 'Editar Estado de Vitrina' : 'Editar Publicación') 
-                      : (formData.post_type === 'status' ? 'Nuevo Estado para tu Vitrina' : 'Crear Publicación para Axon Market')
+                      ? (formData.post_type === 'status' ? 'Editar Estado de Vitrina' : 'Editar Anuncio de Vitrina') 
+                      : (formData.post_type === 'status' ? 'Nuevo Estado para tu Vitrina' : 'Nuevo Anuncio para tu Vitrina')
                     }
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                       formData.post_type === 'status'
                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                         : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                     }`}>
-                      {formData.post_type === 'status' ? 'Carrusel Vitrina' : 'Feed Global'}
+                      {formData.post_type === 'status' ? 'Carrusel Vitrina' : 'Sección Anuncios'}
                     </span>
                   </h2>
                   <p className="text-xs text-gray-500 dark:text-zinc-400">
                     {formData.post_type === 'status'
-                      ? 'Se mostrará en la sección "Estados y Promociones" de tu tienda online'
-                      : 'Tu post aparecerá en el feed interactivo de clientes de Axon Market'}
+                      ? 'Se mostrará en la sección de Historias y Estados de tu vitrina digital'
+                      : 'Tu publicación aparecerá directamente en la pestaña Anuncios de tu vitrina'}
                   </p>
                 </div>
               </div>
@@ -1251,7 +1251,7 @@ export default function MerchantSocialFeedPage() {
                       }`}
                     >
                       <Share2 size={14} />
-                      Publicación (Feed Global)
+                      Anuncio (Vitrina)
                     </button>
                     <button
                       type="button"

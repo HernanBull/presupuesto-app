@@ -234,20 +234,10 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     };
   }, []);
 
-  // Bloqueo estricto de rutas administrativas para Cajero (Solo POS, Pedidos y Turno)
-  useEffect(() => {
-    if (isCashier) {
-      const allowedPaths = ['/pos', '/orders', '/shifts'];
-      if (!allowedPaths.includes(location.pathname)) {
-        navigate('/pos?view=pos', { replace: true });
-      }
-    }
-  }, [isCashier, location.pathname, navigate]);
-
   // Auto-expandir el menú correspondiente a la ruta actual
   useEffect(() => {
     const path = location.pathname;
-    if (['/orders', '/invoicing', '/returns', '/pos', '/shifts', '/coupons', '/cash-master', '/caja-maestra'].includes(path)) {
+    if (['/orders', '/invoicing', '/returns', '/coupons'].includes(path)) {
       setOpenMenus(prev => ({ ...prev, ventas: true }));
     } else if (['/inventory', '/stock', '/combos', '/categories', '/products', '/offers', '/prices', '/goods-receipt'].includes(path)) {
       setOpenMenus(prev => ({ ...prev, inventario: true }));
@@ -255,20 +245,6 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       setOpenMenus(prev => ({ ...prev, clientes: true }));
     }
   }, [location.pathname]);
-
-  const handleCashierLogout = () => {
-    if (window.confirm('¿Deseas cerrar tu sesión en esta caja registradora?')) {
-      const slug = localStorage.getItem('storeSlug');
-      localStorage.removeItem('axon_cashier_mode');
-      localStorage.removeItem('axon_active_shift');
-      localStorage.removeItem('axon_active_register_id');
-      localStorage.removeItem('axon_active_register_name');
-      localStorage.removeItem('axonpos_active_user_role');
-      localStorage.removeItem('axonpos_active_user_name');
-      localStorage.removeItem('activeWorkspace');
-      window.location.href = slug ? `/${slug}/caja` : '/caja';
-    }
-  };
 
   const handleLogout = () => {
     if (window.confirm('¿Deseas cerrar sesión de tu tienda?')) {
@@ -461,10 +437,10 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     },
     {
       id: 'social-feed',
-      name: 'Publicaciones & Redes',
+      name: 'Anuncios & Estados',
       path: '/social-feed',
       icon: Flame,
-      badge: 'FEED'
+      badge: 'VITRINA'
     },
     {
       id: 'ventas',
@@ -473,8 +449,6 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       isDropdown: true,
       items: [
         { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}/500` },
-        { name: 'POS Kiosco', path: '/pos', isPos: true },
-        { name: 'Caja Maestra & Turnos', path: '/cash-master' },
       ]
     },
     {
@@ -509,13 +483,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
 
   const isSubItemActive = (subPath, currentPath) => {
     if (currentPath === subPath) return true;
-    if (subPath === '/cash-master' && (currentPath === '/cash-master' || currentPath === '/caja-maestra')) return true;
     if (subPath === '/categories' && currentPath === '/categories') return true;
     if (subPath === '/combos' && (currentPath === '/combos' || currentPath === '/products')) return true;
     if (subPath === '/inventory' && (currentPath === '/stock' || currentPath === '/prices' || currentPath === '/goods-receipt')) return true;
     if (subPath === '/orders' && currentPath === '/returns') return true;
     if (subPath === '/customers' && (currentPath === '/leads' || currentPath === '/audiences')) return true;
-    if (subPath === '/pos' && currentPath === '/invoicing') return true;
     return false;
   };
 
@@ -790,135 +762,9 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       )}
 
       {/* ========================================================
-          SIDEBAR COMMERCY ULTRA-COMPACTO (IMAGEN 1) EN MODO POS
+          SIDEBAR PRINCIPAL DEL COMERCIANTE (VITRINA DIGITAL)
           ======================================================== */}
-      {isPosRoute ? (
-        <aside className="hidden md:flex flex-col items-center justify-between w-20 bg-white dark:bg-zinc-900 border-r border-slate-200/80 dark:border-white/10 z-30 shrink-0 select-none py-4 font-sans shadow-xs h-screen">
-          
-          {/* 1. Top: Logo Oficial AxonMarket + Indicador de Estado de Caja */}
-          <div className="flex flex-col items-center gap-1.5 w-full">
-            <div 
-              onClick={() => {
-                if (!isCashier) navigate('/dashboard');
-              }}
-              title={isCashier ? "Estación de Caja Activa" : "AxonMarket · Volver al Panel de Control"}
-              className="w-12 h-12 flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-all select-none"
-            >
-              <img 
-                src="/axonmarket-logo-icon.png" 
-                alt="AxonMarket" 
-                className="w-full h-full object-contain rounded-2xl shadow-sm hover:shadow-md transition-shadow"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.parentElement.querySelector('.fallback-logo');
-                  if (fallback) fallback.style.display = 'flex';
-                }}
-              />
-              <div className="fallback-logo hidden w-full h-full rounded-2xl bg-amber-500 items-center justify-center text-zinc-950 shadow-sm">
-                <ShoppingBag size={22} className="stroke-[2.5] text-zinc-950" />
-              </div>
-            </div>
-
-            {/* Indicador de Caja Abierta */}
-            <div className="flex items-center gap-1 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                {isCashier ? (activeUserName ? activeUserName.split(' ')[0] : 'Caja') : 'Caja'}
-              </span>
-            </div>
-          </div>
-
-          {/* 2. Middle: Botones Principales Centrados Verticalmente (Vender, Pedidos, Caja Única) */}
-          {(() => {
-            const searchParams = new URLSearchParams(location.search);
-            const currentView = searchParams.get('view') || 'pos';
-
-            return (
-              <div className="flex flex-col items-center justify-center gap-3 w-full px-2 my-auto">
-                {/* Vender (Mostrador POS) */}
-                <button
-                  onClick={() => navigate('/pos?view=pos')}
-                  title="Vender · Mostrador POS"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    currentView === 'pos'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  <div className={`p-1.5 rounded-xl ${currentView === 'pos' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 dark:text-zinc-400'}`}>
-                    <Calculator size={20} strokeWidth={2.2} />
-                  </div>
-                  <span className={`text-[11px] font-bold ${currentView === 'pos' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-zinc-300'}`}>
-                    Vender
-                  </span>
-                </button>
-
-                {/* Pedidos (Tablero Kanban de Pedidos) */}
-                <button
-                  onClick={() => navigate('/pos?view=orders')}
-                  title="Pedidos y Entregas"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group relative ${
-                    currentView === 'orders'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  <Receipt size={20} className={currentView === 'orders' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
-                  {pendingOrdersCount > 0 && (
-                    <span className="absolute top-2 right-3 w-4 h-4 bg-red-500 text-white text-[9px] font-black rounded-full flex items-center justify-center animate-pulse">
-                      {pendingOrdersCount}
-                    </span>
-                  )}
-                  <span className={`text-[11px] font-bold ${currentView === 'orders' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-zinc-300'}`}>
-                    Pedidos
-                  </span>
-                </button>
-
-                {/* Caja Única & Turnos (Icono de Dólar) */}
-                <button
-                  onClick={() => navigate('/pos?view=shifts')}
-                  title="Caja, Turnos y Arqueos"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group ${
-                    currentView === 'shifts'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  <DollarSign size={20} className={currentView === 'shifts' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
-                  <span className={`text-[11px] font-bold ${currentView === 'shifts' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-zinc-300'}`}>
-                    Caja
-                  </span>
-                </button>
-              </div>
-            );
-          })()}
-
-          {/* 3. Bottom: Botón Salir */}
-          <div className="flex flex-col items-center gap-3 w-full px-2">
-            <button
-              onClick={() => {
-                if (isCashier) {
-                  if (window.confirm('¿Deseas cerrar sesión de la caja y finalizar tu turno de trabajo?')) {
-                    localStorage.removeItem('axon_cashier_mode');
-                    localStorage.removeItem('axonpos_active_user_role');
-                    localStorage.removeItem('axon_active_shift');
-                    const slug = localStorage.getItem('storeSlug');
-                    navigate(slug ? `/${slug}/caja` : '/merchant/login');
-                  }
-                } else {
-                  navigate('/dashboard');
-                }
-              }}
-              title={isCashier ? "Cerrar Sesión de Caja" : "Salir al Panel de AxonMarket"}
-              className="w-full py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer font-bold group"
-            >
-              <LogOut size={20} className="group-hover:-translate-x-0.5 transition-transform" />
-              <span className="text-[11px] font-extrabold text-red-600">{isCashier ? 'Cerrar Sesión' : 'Salir'}</span>
-            </button>
-          </div>
-
-        </aside>
-      ) : (
+      {(
         <aside className="hidden md:flex flex-col w-64 bg-gradient-to-b from-[#ea580c] via-[#ea580c] to-[#c2410c] text-white z-20 shrink-0 select-none shadow-2xl shadow-orange-950/20 font-sans border-r border-orange-700/40">
         
         {/* 1. Header: Logo Oficial AxonMarket Original */}
@@ -1441,20 +1287,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         isPosRoute ? "p-0 pb-16 md:pb-0 overflow-hidden" : "pb-24 md:pb-8"
       )}>
         
-        {/* Desktop Top Bar Controls (Oculto en /pos para terminal limpia) */}
-        {!isPosRoute && (
+        {/* Desktop Top Bar Controls */}
+        {(
           <div className="sticky top-0 z-40 bg-[#f4f7fb]/80 dark:bg-zinc-950/80 backdrop-blur-md px-6 md:px-10 py-3.5 hidden md:flex items-center justify-between border-b border-slate-200/60 dark:border-white/5 mb-2">
             
             <div className="flex items-center gap-2">
-              {/* Botón Destacado para Entrar al POS Kiosco (Mostrador) */}
-              <NavLink
-                to="/pos"
-                className="px-4 py-1.5 rounded-full text-xs font-black transition-all flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-md shadow-orange-500/25 active:scale-95"
-              >
-                <MonitorSmartphone size={14} />
-                Entrar a POS Kiosco (Mostrador)
-              </NavLink>
-
               <NavLink
                 to="/dashboard"
                 className={({ isActive }) => cn(
@@ -1545,7 +1382,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       </main>
 
       {/* ========================================================
-          MOBILE BOTTOM NAV (Visible en POS y resto de módulos)
+          MOBILE BOTTOM NAV (Vitrina Digital & Gestión)
           ======================================================== */}
       {!location.pathname.startsWith('/product-studio') && (
         <nav
@@ -1554,99 +1391,38 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         >
           <div className="flex items-center justify-around px-1 pt-2">
-            {isCashier ? (
-              // Barra Exclusiva de Terminal de Caja (Caja POS, Pedidos y Cerrar Sesión)
-              [
-                { name: 'Caja POS', path: '/pos?view=pos', icon: ShoppingCart },
-                { name: 'Pedidos', path: '/pos?view=orders', icon: ClipboardList, badge: pendingOrdersCount },
-                { name: 'Cerrar Caja', action: 'logout', icon: LogOut, isDanger: true }
-              ].map((item) => {
-                if (item.action === 'logout') {
-                  return (
-                    <button
-                      key={item.name}
-                      onClick={handleCashierLogout}
-                      className="relative flex flex-col items-center justify-center p-2 transition-all min-w-[4.5rem] group cursor-pointer text-rose-500 hover:text-rose-600 active:scale-95"
-                    >
-                      <div className="p-1.5 rounded-xl mb-0.5 transition-all duration-200 text-rose-500">
-                        <LogOut size={22} strokeWidth={2.2} />
-                      </div>
-                      <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400">
-                        {item.name}
-                      </span>
-                    </button>
-                  );
-                }
-                const searchParams = new URLSearchParams(location.search);
-                const currentView = searchParams.get('view') || 'pos';
-                const isActive = (item.path.includes('view=orders') && (currentView === 'orders' || location.pathname === '/orders')) ||
-                                 (item.path.includes('view=shifts') && (currentView === 'shifts' || location.pathname === '/shifts')) ||
-                                 (item.path.includes('view=pos') && location.pathname === '/pos' && currentView === 'pos');
-                return (
-                  <button
-                    key={item.name}
-                    onClick={() => navigate(item.path)}
-                    className="relative flex flex-col items-center justify-center p-2 transition-all min-w-[5rem] group cursor-pointer"
-                  >
+            {[
+              { name: 'Inicio', path: '/dashboard', icon: Home },
+              { name: 'Órdenes', path: '/orders', icon: ClipboardList },
+              { name: 'Inventario', path: '/inventory', icon: PackageSearch },
+              { name: 'Más', path: '/more', icon: Menu }
+            ].map((item) => (
+              <NavLink
+                key={item.name}
+                to={item.path}
+                className="relative flex flex-col items-center justify-center p-2 transition-all min-w-[4rem] group"
+              >
+                {({ isActive }) => (
+                  <>
                     {isActive && (
                       <div className="absolute inset-0 bg-orange-50 dark:bg-orange-500/10 rounded-2xl -z-10" />
                     )}
                     <div className={cn(
-                      "p-1.5 rounded-xl mb-0.5 transition-all duration-200 relative",
+                      "p-1.5 rounded-xl mb-0.5 transition-all duration-200",
                       isActive ? "text-orange-600 scale-110" : "text-slate-400"
                     )}>
                       <item.icon size={22} strokeWidth={isActive ? 2.5 : 2} />
-                      {item.badge > 0 && (
-                        <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
-                          {item.badge}
-                        </span>
-                      )}
                     </div>
                     <span className={cn(
                       "text-[10px] font-bold tracking-wide transition-colors",
-                      isActive ? "text-orange-600" : "text-slate-500 dark:text-zinc-400"
+                      isActive ? "text-orange-600" : "text-slate-400"
                     )}>
                       {item.name}
                     </span>
-                  </button>
-                );
-              })
-            ) : (
-              // Barra Completa para Propietario / Administrador
-              [
-                { name: 'Inicio', path: '/dashboard', icon: Home },
-                { name: 'POS', path: '/pos', icon: ShoppingCart },
-                { name: 'Órdenes', path: '/orders', icon: ClipboardList },
-                { name: 'Inventario', path: '/inventory', icon: PackageSearch },
-                { name: 'Más', path: '/more', icon: Menu }
-              ].map((item) => (
-                <NavLink
-                  key={item.name}
-                  to={item.path}
-                  className="relative flex flex-col items-center justify-center p-2 transition-all min-w-[4rem] group"
-                >
-                  {({ isActive }) => (
-                    <>
-                      {isActive && (
-                        <div className="absolute inset-0 bg-orange-50 dark:bg-orange-500/10 rounded-2xl -z-10" />
-                      )}
-                      <div className={cn(
-                        "p-1.5 rounded-xl mb-0.5 transition-all duration-200",
-                        isActive ? "text-orange-600 scale-110" : "text-slate-400"
-                      )}>
-                        <item.icon size={22} strokeWidth={isActive ? 2.5 : 2} />
-                      </div>
-                      <span className={cn(
-                        "text-[10px] font-bold tracking-wide transition-colors",
-                        isActive ? "text-orange-600" : "text-slate-400"
-                      )}>
-                        {item.name}
-                      </span>
-                    </>
-                  )}
-                </NavLink>
-              ))
-            )}
+                  </>
+                )}
+              </NavLink>
+            ))}
           </div>
         </nav>
       )}

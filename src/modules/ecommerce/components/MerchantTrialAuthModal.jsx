@@ -543,7 +543,7 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
                           type="button"
                           onClick={() => {
                             if (onClose) onClose();
-                            navigate('/explorar', { state: { openMerchantRegister: true, mode: 'recover' } });
+                            navigate('/merchant/login');
                           }}
                           className="text-[11px] font-semibold text-orange-600 hover:underline"
                         >

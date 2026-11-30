@@ -570,17 +570,6 @@ export default function EcommerceDashboard() {
                 <ExternalLink size={11} className="text-white/80 shrink-0" />
               </button>
 
-              {/* Botón Atajo al Mercado General */}
-              <button
-                type="button"
-                onClick={() => navigate('/explorar')}
-                className="flex items-center gap-1.5 bg-amber-400/25 hover:bg-amber-400/35 backdrop-blur-md px-3 py-1.5 rounded-full cursor-pointer transition-all active:scale-95 border border-amber-300/40 shadow-xs text-white"
-                title="Ir al Mercado General de AxonMarket (Explorar Comercios y Publicaciones)"
-              >
-                <Compass size={13} className="text-amber-300 shrink-0" />
-                <span className="text-xs font-black tracking-wide">Mercado</span>
-              </button>
-
               {/* Botón Guía Didáctica e Ilustrativa */}
               <button
                 type="button"
@@ -685,23 +674,26 @@ export default function EcommerceDashboard() {
             </div>
           </div>
 
-          {/* Fila de Botones de Acción (Nueva venta | Caja Maestra | ...) */}
+          {/* Fila de Botones de Acción (Órdenes | Ver Vitrina | ...) */}
           <div data-tour="tour-dash-actions" className="flex items-center gap-2 relative z-10">
             <button
-              onClick={() => navigate('/pos')}
+              onClick={() => navigate('/orders')}
               className="flex-1 py-3 px-3 bg-white text-orange-600 hover:bg-orange-50 font-black rounded-2xl shadow-lg shadow-black/15 flex items-center justify-center gap-1.5 active:scale-95 transition-all text-xs cursor-pointer truncate"
             >
               <ShoppingCart size={16} strokeWidth={2.5} className="shrink-0" />
-              <span>Nueva venta</span>
+              <span>Ver Órdenes</span>
             </button>
 
             <button
-              onClick={() => navigate('/cash-master')}
+              onClick={() => {
+                const slug = localStorage.getItem('storeSlug');
+                if (slug) navigate(`/${slug}`);
+              }}
               className="py-3 px-3 bg-white/20 hover:bg-white/30 text-white font-black rounded-2xl backdrop-blur-md border border-white/25 flex items-center justify-center gap-1.5 active:scale-95 transition-all text-xs cursor-pointer shadow-xs shrink-0"
-              title="Caja Maestra & Turnos"
+              title="Abrir mi Vitrina Digital"
             >
-              <Wallet size={16} strokeWidth={2.5} className="text-amber-300" />
-              <span>Caja Maestra</span>
+              <ShoppingBag size={16} strokeWidth={2.5} className="text-amber-300" />
+              <span>Mi Vitrina</span>
             </button>
 
             <button
@@ -801,12 +793,16 @@ export default function EcommerceDashboard() {
               {recentOrders.length === 0 ? (
                 <div className="bg-white dark:bg-zinc-900 rounded-2xl p-6 text-center border border-slate-200/80 dark:border-white/10 shadow-xs">
                   <ShoppingCart size={28} className="mx-auto text-slate-300 dark:text-zinc-600 mb-2" />
-                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">No hay ventas registradas aún</p>
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">No hay pedidos registrados aún en tu vitrina</p>
                   <button
-                    onClick={() => navigate('/pos')}
+                    onClick={() => {
+                      const slug = localStorage.getItem('storeSlug');
+                      if (slug) navigate(`/${slug}`);
+                      else navigate('/inventory');
+                    }}
                     className="mt-3 px-4 py-2 bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-xl text-xs font-bold shadow-xs hover:from-orange-600 hover:to-amber-600 transition-all cursor-pointer"
                   >
-                    Registrar venta en POS
+                    Ver mi Vitrina Digital
                   </button>
                 </div>
               ) : (
@@ -915,11 +911,11 @@ export default function EcommerceDashboard() {
               <div className="grid grid-cols-2 gap-2.5">
                 {[
                   { name: 'Puesta en marcha', path: '/setup', icon: Rocket, color: 'text-orange-500' },
-                  { name: 'POS Kiosco', path: '/pos', icon: ShoppingCart, color: 'text-emerald-500' },
+                  { name: 'Órdenes de Vitrina', path: '/orders', icon: ShoppingCart, color: 'text-emerald-500' },
                   { name: 'Inventario & Stock', path: '/inventory', icon: PackageSearch, color: 'text-blue-500' },
                   { name: 'Precios & Tarifas', path: '/prices', icon: Tag, color: 'text-amber-500' },
                   { name: 'Clientes & CRM', path: '/customers', icon: Users, color: 'text-orange-500' },
-                  { name: 'Caja Maestra & Turnos', path: '/cash-master', icon: Wallet, color: 'text-orange-500' },
+                  { name: 'Anuncios & Estados', path: '/social-feed', icon: Flame, color: 'text-rose-500' },
                   { name: 'Facturación & SENIAT', path: '/invoicing', icon: FileText, color: 'text-cyan-500' },
                   { name: 'Perfil de Tienda', path: '/store-profile', icon: Settings, color: 'text-slate-500' },
                 ].map(item => (
@@ -1058,10 +1054,10 @@ export default function EcommerceDashboard() {
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="font-black text-sm sm:text-base tracking-tight text-white">Publicaciones & Redes Sociales</h4>
-                  <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider bg-white text-rose-600 rounded-full shadow-xs">FEED</span>
+                  <h4 className="font-black text-sm sm:text-base tracking-tight text-white">Anuncios & Estados de Vitrina</h4>
+                  <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider bg-white text-rose-600 rounded-full shadow-xs">VITRINA</span>
                 </div>
-                <p className="text-xs text-white/90 mt-0.5">Crea posts, sube carruseles de fotos y estados interactivos para tu vitrina</p>
+                <p className="text-xs text-white/90 mt-0.5">Publica anuncios, carruseles de fotos y estados exclusivos en tu vitrina digital</p>
               </div>
             </div>
             <ChevronRight size={20} className="text-white/80 group-hover:translate-x-1 transition-transform shrink-0" />

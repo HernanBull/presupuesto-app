@@ -25,9 +25,7 @@ import CustomersManager from './pages/CustomersManager';
 import StoreProfileManager from './pages/StoreProfileManager';
 import StoreLocationManager from './pages/StoreLocationManager';
 import PublicStore from './pages/PublicStore';
-import MarketplaceDirectory from './pages/MarketplaceDirectory';
 import WelcomeLanding from './pages/WelcomeLanding';
-import StoreScannerMap from './pages/StoreScannerMap';
 import PricingPage from './pages/PricingPage';
 import MerchantFeaturesPage from './pages/MerchantFeaturesPage';
 import CustomerProfile from './pages/CustomerProfile';
@@ -38,12 +36,9 @@ import AuthCallback from './pages/AuthCallback';
 import MerchantLandingPage from './pages/MerchantLandingPage';
 import MerchantTrialPage from './pages/MerchantTrialPage';
 import OnboardingChecklistPage from './pages/OnboardingChecklistPage';
-import UnifiedPosPage from './pages/UnifiedPosPage';
-import QuickCashRegisterPage from './pages/QuickCashRegisterPage';
 import MerchantMorePage from './pages/MerchantMorePage';
 import MerchantLoginPage from './pages/MerchantLoginPage';
 import MerchantSubscriptionPage from './pages/MerchantSubscriptionPage';
-import MerchantCashMasterView from './pages/MerchantCashMasterView';
 import FiscalSalesBookPage from './pages/FiscalSalesBookPage';
 import { checkMerchantPlanStatus } from './services/planSecurityService';
 import MerchantPlanExpiredView from './components/MerchantPlanExpiredView';
@@ -99,14 +94,15 @@ const MerchantGuard = () => {
   localStorage.removeItem('ecommerce_current_customer');
   localStorage.removeItem('ecommerce_user');
 
-  // AISLAMIENTO TOTAL: Bloqueo de rutas administrativas para Cajeros y Pickers (QR)
-  const isCashierKiosk = localStorage.getItem('axon_cashier_mode') === 'true' || localStorage.getItem('axonpos_active_user_role') === 'CASHIER';
+  // Limpiar cualquier modo cajero residual para operar exclusivamente con la Vitrina Digital y Picking
+  localStorage.removeItem('axon_cashier_mode');
+  if (localStorage.getItem('axonpos_active_user_role') === 'CASHIER') {
+    localStorage.removeItem('axonpos_active_user_role');
+  }
+
+  // AISLAMIENTO TOTAL: Bloqueo de rutas administrativas para Empacadores / Pickers
   const isPickerKiosk = localStorage.getItem('axon_picker_mode') === 'true' || localStorage.getItem('axonpos_active_user_role') === 'PICKER';
   const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
-
-  if (isCashierKiosk && currentPath !== '/pos' && !currentPath.startsWith('/pos')) {
-    return <Navigate to="/pos" replace />;
-  }
 
   if (isPickerKiosk && currentPath !== '/picking' && currentPath !== '/picker') {
     return <Navigate to="/picking" replace />;
@@ -456,26 +452,20 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
   return (
     <Routes>
       <Route path="auth/callback" element={<AuthCallback />} />
-      
-      {/* Acceso Rápido por Código QR o Enlace a Caja Registradora */}
-      <Route path="caja/:registerId" element={<QuickCashRegisterPage />} />
-      <Route path="caja" element={<QuickCashRegisterPage />} />
-      <Route path="pos/caja/:registerId" element={<QuickCashRegisterPage />} />
-      <Route path=":storeSlug/caja/:registerId" element={<QuickCashRegisterPage />} />
-      <Route path=":storeSlug/caja" element={<QuickCashRegisterPage />} />
 
       {/* Portal exclusivo de autenticación para comerciantes */}
       <Route path="merchant/login" element={<MerchantLoginPage />} />
       <Route path="comerciante/login" element={<MerchantLoginPage />} />
       <Route path="login-comerciante" element={<MerchantLoginPage />} />
 
-      {/* Rutas para clientes (Compradores) y Enrutamiento Inteligente */}
+      {/* Rutas para clientes (Vitrina Individual del Comerciante) */}
       <Route element={<CustomerGuard />}>
         <Route index element={<RootIndexResolver />} />
-        <Route path="explorar" element={<MarketplaceDirectory />} />
-        <Route path="feed" element={<MarketplaceDirectory />} />
-        <Route path="app" element={<MarketplaceDirectory />} />
-        <Route path="directorio" element={<MarketplaceDirectory />} />
+        <Route path="explorar" element={<Navigate to="/" replace />} />
+        <Route path="feed" element={<Navigate to="/" replace />} />
+        <Route path="app" element={<Navigate to="/" replace />} />
+        <Route path="directorio" element={<Navigate to="/" replace />} />
+        <Route path="mapa" element={<Navigate to="/" replace />} />
         <Route path="profile" element={<CustomerProfile />} />
         <Route path="chats" element={<CustomerChatsPage />} />
         <Route path="comerciantes" element={<MerchantLandingPage />} />
@@ -485,7 +475,6 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route path="negocios" element={<MerchantLandingPage />} />
         <Route path="funciones-comercios" element={<Navigate to="/comerciantes" replace />} />
         <Route path="pricing" element={<Navigate to="/comerciantes" replace />} />
-        <Route path="mapa" element={<StoreScannerMap />} />
         <Route path="legal/:tipo" element={<LegalPage />} />
         <Route path="tienda/:slug" element={<PublicStore />} />
         <Route path="vitrina/:slug" element={<PublicStore />} />
@@ -502,15 +491,11 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route element={<EcommerceLayout theme={theme} toggleTheme={toggleTheme} />}>
           {/* Rutas Principales de Operación (Acceso directo sin bloqueo por PIN) */}
           <Route path="dashboard" element={<EcommerceDashboard />} />
-          <Route path="pos" element={<PosErrorBoundary><UnifiedPosPage /></PosErrorBoundary>} />
-          <Route path="shifts" element={<Navigate to="/pos?view=shifts" replace />} />
-          <Route path="credits" element={<UnifiedPosPage />} />
+          <Route path="credits" element={<Navigate to="/customers" replace />} />
           <Route path="setup" element={<OnboardingChecklistPage />} />
           <Route path="puesta-en-marcha" element={<OnboardingChecklistPage />} />
           {/* Rutas Protegidas por PIN Administrativo (Seguridad y Acceso) */}
           <Route element={<AdminGuard />}>
-            <Route path="cash-master" element={<MerchantCashMasterView />} />
-            <Route path="caja-maestra" element={<MerchantCashMasterView />} />
             <Route path="store-profile" element={<StoreProfileManager />} />
             <Route path="analytics" element={<AnalyticsManager />} />
           </Route>
@@ -522,7 +507,7 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           <Route path="combos" element={<ProductsManager />} />
           <Route path="categories" element={<ProductsManager />} />
           <Route path="suggestions" element={<Navigate to="/inventory" replace />} />
-          <Route path="migrations" element={<UnifiedPosPage />} />
+          <Route path="migrations" element={<Navigate to="/inventory" replace />} />
           <Route path="product-studio" element={<Navigate to="/inventory" replace />} />
           <Route path="product-studio/:id" element={<Navigate to="/inventory" replace />} />
           <Route path="orders" element={<OrdersManager />} />

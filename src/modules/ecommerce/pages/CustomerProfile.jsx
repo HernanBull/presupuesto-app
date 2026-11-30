@@ -323,9 +323,9 @@ export default function CustomerProfile() {
             return;
           }
         }
-        navigate('/explorar');
+        navigate('/');
       }).catch(() => {
-        navigate('/explorar');
+        navigate('/');
       });
     }
 
@@ -1045,7 +1045,7 @@ export default function CustomerProfile() {
     localStorage.removeItem('ecommerce_global_cart');
     window.dispatchEvent(new CustomEvent('customer_updated', { detail: null }));
     window.dispatchEvent(new Event('cart_updated'));
-    navigate('/explorar');
+    navigate('/');
   };
   
   const submitRating = () => {
@@ -1145,7 +1145,7 @@ export default function CustomerProfile() {
       {/* Navbar Premium Claro */}
       <nav className="sticky top-0 z-50 bg-white/90 backdrop-blur-2xl border-b border-slate-200/80 shadow-xs">
         <div className="max-w-[1400px] mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer group" onClick={() => navigate('/explorar')}>
+          <div className="flex items-center gap-3 cursor-pointer group" onClick={() => window.history.length > 1 ? navigate(-1) : navigate('/')}>
             <div className="w-10 h-10 bg-gradient-to-br from-amber-400 to-amber-600 rounded-xl flex items-center justify-center text-slate-950 shadow-sm group-hover:shadow-md transition-all">
               <ShoppingBag size={20} className="stroke-[2.5]" />
             </div>
@@ -1157,12 +1157,14 @@ export default function CustomerProfile() {
               onClick={() => {
                 if (location.state?.from && location.state.from !== '/' && location.state.from !== '/profile') {
                   navigate(location.state.from);
+                } else if (window.history.length > 1) {
+                  navigate(-1);
                 } else {
-                  navigate('/explorar');
+                  navigate('/');
                 }
               }}
               className="flex items-center gap-1.5 text-xs font-bold tracking-wider uppercase text-slate-600 hover:text-amber-600 bg-slate-100/90 hover:bg-slate-200/90 px-3.5 py-2 rounded-full transition-colors cursor-pointer"
-              title="Volver a los comercios"
+              title="Volver"
             >
               <ArrowLeft size={16} /> 
               <span>Volver</span>
@@ -1681,14 +1683,8 @@ export default function CustomerProfile() {
                       <span>Me encanta</span>
                       <Heart size={22} className="text-red-500 fill-red-500" />
                     </h2>
-                    <p className="text-slate-500 text-sm">Todas las publicaciones y novedades a las que diste "Me encanta" en el feed.</p>
+                    <p className="text-slate-500 text-sm">Todas las publicaciones y anuncios a los que diste "Me encanta" en las vitrinas.</p>
                   </div>
-                  <button 
-                    onClick={() => navigate('/explorar')} 
-                    className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto"
-                  >
-                    <Sparkles size={14} /> Explorar Feed
-                  </button>
                 </div>
 
                 {loadingLikedPosts ? (
@@ -1702,13 +1698,7 @@ export default function CustomerProfile() {
                       <Heart size={32} fill="currentColor" />
                     </div>
                     <h3 className="text-lg font-bold text-slate-900">Aún no tienes publicaciones con "Me encanta"</h3>
-                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Cuando le des al corazón ❤️ a una publicación de un comercio en el feed o la vitrina, aparecerá guardada aquí automáticamente.</p>
-                    <button 
-                      onClick={() => navigate('/explorar')} 
-                      className="mt-6 px-6 py-2.5 bg-amber-500 text-slate-950 rounded-xl font-bold text-sm hover:bg-amber-400 transition-all shadow-xs"
-                    >
-                      Descubrir Publicaciones
-                    </button>
+                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Cuando le des al corazón ❤️ a un anuncio en la vitrina de un comercio, aparecerá guardado aquí automáticamente.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1808,13 +1798,7 @@ export default function CustomerProfile() {
                       <Store size={32} />
                     </div>
                     <h3 className="text-lg font-bold text-slate-900">Aún no has visitado vitrinas</h3>
-                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Cada vez que entres a la vitrina de un comercio aliado, se registrará aquí para que puedas volver en cualquier momento con un solo toque.</p>
-                    <button 
-                      onClick={() => navigate('/explorar')} 
-                      className="mt-6 px-6 py-2.5 bg-amber-500 text-slate-950 rounded-xl font-bold text-sm hover:bg-amber-400 transition-all shadow-xs"
-                    >
-                      Explorar Vitrinas
-                    </button>
+                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Cada vez que entres al enlace de la vitrina de un comercio, se registrará aquí para que puedas volver en cualquier momento con un solo toque.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -2174,7 +2158,6 @@ export default function CustomerProfile() {
                         <Package size={48} className="mx-auto text-slate-300 mb-4" />
                         <h3 className="text-lg font-bold text-slate-900">{orders.length > 0 ? "No hay pedidos con estos filtros" : "No tienes pedidos"}</h3>
                         <p className="text-slate-500 text-sm mt-2">{orders.length > 0 ? "Prueba cambiando el estado o la fecha." : "Tus futuras compras aparecerán aquí."}</p>
-                        {orders.length === 0 && <button onClick={() => navigate('/explorar')} className="mt-6 px-6 py-2.5 bg-amber-500 text-slate-950 rounded-xl font-bold shadow-xs hover:bg-amber-400 transition-all">Explorar Marketplace</button>}
                       </div>
                     );
                   }
@@ -2360,13 +2343,7 @@ export default function CustomerProfile() {
                         <Bookmark size={32} />
                       </div>
                       <h3 className="text-lg font-bold text-slate-900">No tienes publicaciones guardadas</h3>
-                      <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Guarda publicaciones desde el feed o las vitrinas con el botón de guardar (🔖) para verlas aquí cuando desees.</p>
-                      <button 
-                        onClick={() => navigate('/explorar')} 
-                        className="mt-6 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm transition-all shadow-xs"
-                      >
-                        Ver Feed Social
-                      </button>
+                      <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Guarda anuncios desde la vitrina de tus tiendas con el botón de guardar (🔖) para verlos aquí cuando desees.</p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -2429,12 +2406,6 @@ export default function CustomerProfile() {
                                 >
                                   Visitar Vitrina
                                 </button>
-                                <button 
-                                  onClick={() => navigate('/explorar')}
-                                  className="text-xs text-slate-400 hover:text-slate-700 font-medium transition-colors"
-                                >
-                                  Ver en Feed
-                                </button>
                               </div>
                             </div>
                           </div>
@@ -2449,13 +2420,7 @@ export default function CustomerProfile() {
                         <Package size={32} />
                       </div>
                       <h3 className="text-lg font-bold text-slate-900">Tu lista de productos está vacía</h3>
-                      <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Guarda productos haciendo clic en el corazón mientras navegas por los catálogos de las tiendas.</p>
-                      <button 
-                        onClick={() => navigate('/explorar')} 
-                        className="mt-6 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm transition-all shadow-xs"
-                      >
-                        Explorar Productos
-                      </button>
+                      <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Guarda productos haciendo clic en el corazón mientras navegas por el catálogo de una tienda.</p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -2504,14 +2469,8 @@ export default function CustomerProfile() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-2xl font-black text-slate-900 mb-1">Comercios Seguidos</h2>
-                    <p className="text-slate-500 text-sm">Tiendas oficiales a las que sigues. Accede a sus vitrinas directamente sin scroll infinito.</p>
+                    <p className="text-slate-500 text-sm">Tiendas oficiales a las que sigues. Accede a sus vitrinas directamente.</p>
                   </div>
-                  <button 
-                    onClick={() => navigate('/explorar')} 
-                    className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto"
-                  >
-                    <Store size={14} /> Explorar Directorio
-                  </button>
                 </div>
                 
                 {uniqueFollowedStores.length === 0 ? (
@@ -2520,13 +2479,7 @@ export default function CustomerProfile() {
                       <UserPlus size={32} />
                     </div>
                     <h3 className="text-lg font-bold text-slate-900">Aún no sigues tiendas</h3>
-                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Navega por el marketplace o el feed y pulsa el botón (+) para seguir a tus comercios favoritos y acceder directo a sus vitrinas.</p>
-                    <button 
-                      onClick={() => navigate('/explorar')} 
-                      className="mt-6 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm transition-all shadow-xs"
-                    >
-                      Explorar Directorio
-                    </button>
+                    <p className="text-slate-500 text-sm mt-2 max-w-md mx-auto">Cuando entres al enlace de la vitrina de un comercio, pulsa el botón Seguir para acceder directo desde aquí.</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

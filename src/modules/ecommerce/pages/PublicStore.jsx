@@ -2772,10 +2772,10 @@ export default function PublicStore() {
           La dirección ingresada no coincide con un comercio activo o el enlace ha expirado.
         </p>
         <button 
-          onClick={() => navigate('/explorar')} 
+          onClick={() => navigate('/')} 
           className="mt-4 px-6 py-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-zinc-950 font-bold rounded-full text-sm transition-all shadow-lg shadow-orange-500/20 active:scale-95 cursor-pointer"
         >
-          Explorar Comercios en AxonMarket
+          Volver al Inicio
         </button>
       </div>
     );
@@ -3446,7 +3446,7 @@ export default function PublicStore() {
     if (window.history.length > 1) {
       navigate(-1);
     } else {
-      navigate('/explorar');
+      setCurrentPage('home');
     }
   };
 
@@ -3830,15 +3830,6 @@ export default function PublicStore() {
             
             {/* Hero Cover Header - Portada Full Bleed extendida hacia abajo para máxima vista panorámica */}
             <div className="relative z-0 w-full h-76 sm:h-96 md:h-[440px] overflow-hidden bg-slate-900 border-b border-slate-200/80 shadow-xs flex items-center justify-center">
-              
-              {/* Botón flotante para salir directamente al mercado general de comercios */}
-              <button 
-                onClick={() => navigate('/explorar', { replace: true })}
-                className="absolute top-4 left-4 z-40 w-9 h-9 rounded-full bg-black/60 hover:bg-black/85 backdrop-blur-md text-white border border-white/20 shadow-lg flex items-center justify-center transition-all cursor-pointer active:scale-90"
-                title="Salir al Mercado"
-              >
-                <ChevronLeft size={22} className="stroke-[2.5] -ml-0.5" />
-              </button>
 
 
 
@@ -7526,14 +7517,6 @@ export default function PublicStore() {
               </div>
             </div>
           </div>
-          
-          <button 
-            type="button"
-            onClick={() => { setIsToolsModalOpen(false); navigate('/explorar'); }}
-            className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-amber-400 rounded-xl font-bold transition-colors flex items-center justify-center gap-2 shadow-xs"
-          >
-            <MapIcon size={18} /> Explorar más tiendas
-          </button>
         </div>
       </ResponsiveModal>
       {/* Botón flotante en esquina izquierda cuando la barra está oculta con el color de tema del comerciante */}

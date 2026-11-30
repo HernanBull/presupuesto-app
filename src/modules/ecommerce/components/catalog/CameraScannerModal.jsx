@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Camera, X, Flashlight, AlertCircle, CheckCircle2, Barcode, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Camera, X, AlertCircle, CheckCircle2, Barcode, RefreshCw, Focus, PackageX, ZoomIn } from 'lucide-react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import toast from 'react-hot-toast';
 
@@ -8,8 +8,12 @@ export const CameraScannerModal = ({ isOpen, onClose, onScanProduct }) => {
   const [isScanning, setIsScanning] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [lastScanned, setLastScanned] = useState(null);
+  // null | 'found' | 'not_found' | 'out_of_stock'
+  const [scanResult, setScanResult] = useState(null);
+  const [lastScannedCode, setLastScannedCode] = useState('');
   const html5QrCodeRef = useRef(null);
   const lastScanTimeRef = useRef(0);
+  const videoTrackRef = useRef(null);
 
   const playBeep = () => {
     try {
@@ -83,12 +87,36 @@ export const CameraScannerModal = ({ isOpen, onClose, onScanProduct }) => {
           }
 
           setLastScanned(decodedText);
-          onScanProduct && onScanProduct(decodedText);
+          setLastScannedCode(decodedText);
+          setScanResult(null); // reset mientras espera resultado
+          if (onScanProduct) {
+            // onScanProduct devuelve una promesa o undefined — manejamos ambos casos
+            const result = onScanProduct(decodedText);
+            if (result && typeof result.then === 'function') {
+              result.then((res) => {
+                if (res === false || res === 'not_found') {
+                  setScanResult('not_found');
+                } else if (res === 'out_of_stock') {
+                  setScanResult('out_of_stock');
+                } else {
+                  setScanResult('found');
+                }
+              }).catch(() => setScanResult('not_found'));
+            }
+          }
         };
 
         // Estrategia 1: Cámara trasera (environment)
         try {
           await scannerInstance.start({ facingMode: 'environment' }, config, onDetected, () => {});
+          // Guardar referencia al videoTrack para tap-to-focus
+          try {
+            const videoEl = document.querySelector('#axon-camera-barcode-view video');
+            if (videoEl && videoEl.srcObject) {
+              const tracks = videoEl.srcObject.getVideoTracks();
+              if (tracks && tracks[0]) videoTrackRef.current = tracks[0];
+            }
+          } catch (_) {}
         } catch (envErr) {
           console.warn('[CameraScanner] facingMode environment falló, probando cámaras disponibles:', envErr);
           try {
@@ -194,11 +222,67 @@ export const CameraScannerModal = ({ isOpen, onClose, onScanProduct }) => {
             </div>
           )}
 
-          {/* Feedback de Último Escaneo */}
-          {lastScanned && (
+          {/* Botón TAP TO FOCUS — toca para enfocar la cámara */}
+          {!cameraError && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  // Intentar focus via videoTrack (Chrome/Android)
+                  const videoEl = document.querySelector('#axon-camera-barcode-view video');
+                  if (videoEl && videoEl.srcObject) {
+                    const tracks = videoEl.srcObject.getVideoTracks();
+                    const track = tracks && tracks[0];
+                    if (track) {
+                      const caps = track.getCapabilities ? track.getCapabilities() : {};
+                      if (caps.focusMode && caps.focusMode.includes('manual')) {
+                        track.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: 0 }] }).catch(() => {});
+                        setTimeout(() => track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 400);
+                      } else {
+                        track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+                      }
+                    }
+                  }
+                  if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(30);
+                  toast('📷 Enfocando...', { duration: 800 });
+                } catch (e) {}
+              }}
+              className="absolute bottom-3 right-3 flex items-center gap-1.5 bg-black/60 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl backdrop-blur-sm border border-white/20 active:scale-95 transition-all pointer-events-auto"
+            >
+              <Focus size={13} />
+              Enfocar
+            </button>
+          )}
+
+          {/* Feedback de Último Escaneo — Encontrado ✅ */}
+          {lastScanned && scanResult === 'found' && (
             <div className="absolute top-3 left-3 right-3 bg-emerald-600/90 text-white text-xs font-bold py-1.5 px-3 rounded-xl flex items-center justify-center gap-2 shadow-lg backdrop-blur-xs animate-in slide-in-from-top">
               <CheckCircle2 size={16} />
-              <span>Detectado: {lastScanned}</span>
+              <span>✅ Agregado: {lastScanned}</span>
+            </div>
+          )}
+
+          {/* Feedback de Producto No Encontrado ❌ */}
+          {lastScanned && scanResult === 'not_found' && (
+            <div className="absolute top-3 left-3 right-3 bg-red-600/90 text-white text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-2 shadow-lg backdrop-blur-xs animate-in slide-in-from-top">
+              <AlertCircle size={16} />
+              <span>Código "{lastScanned}" no existe en catálogo</span>
+            </div>
+          )}
+
+          {/* Feedback de Producto Agotado 📦 */}
+          {lastScanned && scanResult === 'out_of_stock' && (
+            <div className="absolute top-3 left-3 right-3 bg-amber-600/90 text-white text-xs font-bold py-2 px-3 rounded-xl flex items-center justify-center gap-2 shadow-lg backdrop-blur-xs animate-in slide-in-from-top">
+              <PackageX size={16} />
+              <span>Producto agotado — sin stock disponible</span>
+            </div>
+          )}
+
+          {/* Feedback neutro — escaneado pero sin resultado aún */}
+          {lastScanned && scanResult === null && (
+            <div className="absolute top-3 left-3 right-3 bg-slate-800/80 text-white text-xs font-bold py-1.5 px-3 rounded-xl flex items-center justify-center gap-2 shadow-lg backdrop-blur-xs animate-in slide-in-from-top">
+              <RefreshCw size={14} className="animate-spin" />
+              <span>Buscando: {lastScanned}</span>
             </div>
           )}
 
