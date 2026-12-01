@@ -609,6 +609,15 @@ export default function OrdersManager() {
     <div className="p-3.5 sm:p-6 md:p-8 max-w-[1600px] mx-auto space-y-4 sm:space-y-6 pb-32 md:pb-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/pos')}
+            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-orange-600 hover:border-orange-400 transition-colors cursor-pointer shadow-xs shrink-0 flex items-center justify-center gap-1.5 text-xs font-bold"
+            title="Volver al POS Kiosco"
+          >
+            <ArrowLeft size={16} />
+            <span className="hidden sm:inline">POS Kiosco</span>
+          </button>
           <div>
             <h2 className="text-2xl font-bold text-slate-800 dark:text-white tracking-tight">
               Gestión de Pedidos

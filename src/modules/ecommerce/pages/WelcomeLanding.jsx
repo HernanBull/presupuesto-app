@@ -18,11 +18,19 @@ export default function WelcomeLanding() {
   const [merchantTrialInitialMode, setMerchantTrialInitialMode] = useState('register');
   const [activeSession, setActiveSession] = useState(null);
 
-  // Detección de sesión activa previa de Comerciante
+  // Detección de sesión activa previa (Cliente o Comerciante)
   useEffect(() => {
     try {
+      const savedCustomer = localStorage.getItem('ecommerce_current_customer');
       const savedMerchant = localStorage.getItem('activeWorkspace');
-      if (savedMerchant) {
+      if (savedCustomer) {
+        const parsed = JSON.parse(savedCustomer);
+        setActiveSession({
+          type: 'customer',
+          label: parsed?.name || parsed?.email?.split('@')[0] || 'Cliente',
+          path: '/explorar'
+        });
+      } else if (savedMerchant) {
         const storeName = localStorage.getItem('storeSlug') || 'Mi Tienda';
         setActiveSession({
           type: 'merchant',
@@ -101,12 +109,12 @@ export default function WelcomeLanding() {
           <h1 
             className="hero-white-title text-3xl sm:text-5xl md:text-6xl font-black uppercase tracking-tight leading-[1.08] mb-3"
           >
-            TU VITRINA DIGITAL LISTA PARA VENDER
+            TODO LO QUE TE GUSTA, DIRECTO A TU PUERTA
           </h1>
           
           {/* Subtítulo Comercial */}
           <p className="hero-white-title text-sm sm:text-base font-semibold mb-8 max-w-lg">
-            Comparte el enlace exclusivo de tu tienda con tus clientes, publica anuncios y recibe pedidos en tiempo real
+            Tus tiendas, restaurantes y bodegones favoritos en un solo lugar
           </p>
 
           {/* Banner de Retorno Inmediato si hay sesión activa detectada */}
@@ -122,32 +130,32 @@ export default function WelcomeLanding() {
                   <div className="flex flex-col text-left min-w-0">
                     <span className="text-[10px] uppercase tracking-wider text-slate-900 font-black">Sesión Activa Detectada</span>
                     <span className="truncate text-slate-950 font-black text-sm">
-                      Continuar en {activeSession.label}
+                      Continuar como {activeSession.label}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider bg-slate-950 text-white px-3 py-1.5 rounded-xl shrink-0 group-hover:bg-slate-900 transition-colors shadow-sm ml-2">
-                  <span>Entrar</span>
+                  <span>Volver</span>
                   <ArrowRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
                 </div>
               </button>
             </div>
           )}
 
-          {/* Selector de Entrada Exclusivo para Comerciantes */}
+          {/* Selector de Entrada: Cliente o Comerciante con Iconos */}
           <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 mb-6 px-2">
-            {/* Opción 1: Crear Vitrina / Prueba Gratis */}
+            {/* Opción 1: Entrar como Cliente */}
             <button 
-              onClick={() => navigate('/probar-gratis')}
+              onClick={() => navigate('/explorar')}
               className="py-4 px-5 rounded-2xl sm:rounded-3xl shadow-2xl active:scale-95 transition-all bg-gradient-to-r from-orange-500 via-orange-600 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white border border-white/30 cursor-pointer flex items-center gap-3.5 group text-left"
             >
               <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center shrink-0 shadow-inner group-hover:scale-105 transition-transform border border-white/20 text-white">
                 <ShoppingBag size={24} className="stroke-[2.5]" />
               </div>
               <div className="flex-1 min-w-0">
-                <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-200 block">7 Días Gratis</span>
-                <span className="text-base sm:text-lg font-black leading-tight block text-white">Crear Vitrina</span>
-                <span className="text-[11px] text-white/80 font-medium truncate block">Registra tu comercio hoy</span>
+                <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-200 block">Comprar</span>
+                <span className="text-base sm:text-lg font-black leading-tight block text-white">Soy Cliente</span>
+                <span className="text-[11px] text-white/80 font-medium truncate block">Explorar tiendas y pedir</span>
               </div>
               <ArrowRight size={18} className="text-white/70 group-hover:text-white group-hover:translate-x-1 transition-all shrink-0" />
             </button>
@@ -166,7 +174,7 @@ export default function WelcomeLanding() {
               <div className="flex-1 min-w-0">
                 <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-400 block">Mi Negocio</span>
                 <span className="text-base sm:text-lg font-black leading-tight block text-white group-hover:text-amber-300 transition-colors">Soy Comerciante</span>
-                <span className="text-[11px] text-zinc-300 font-medium truncate block">Panel, vitrina y pedidos</span>
+                <span className="text-[11px] text-zinc-300 font-medium truncate block">Panel, catálogo y ventas</span>
               </div>
               <ArrowRight size={18} className="text-zinc-400 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
             </button>
@@ -226,7 +234,7 @@ export default function WelcomeLanding() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 sm:gap-6 lg:gap-8 max-w-4xl mx-auto">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-6 lg:gap-8">
             
             {/* CARD 1: Conviértete en Repartidor */}
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-zinc-200/80 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col justify-between group">
@@ -294,6 +302,31 @@ export default function WelcomeLanding() {
               </div>
             </div>
 
+            {/* CARD 3: Obtén la mejor experiencia de AxonMarket */}
+            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-zinc-200/80 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col justify-between group">
+              <div>
+                <div className="mb-6 flex items-center justify-start group-hover:scale-105 transition-transform origin-left">
+                  <MobileAppIllustration className="w-28 h-28" />
+                </div>
+                <h3 className="text-xl sm:text-2xl font-black text-zinc-950 tracking-tight mb-3">
+                  Obtén la mejor experiencia de AxonMarket
+                </h3>
+                <p className="text-sm text-zinc-600 leading-relaxed font-normal mb-6">
+                  Descubre lo mejor que tu ciudad tiene para ofrecer: historias de comercios, ofertas exclusivas y pedidos directos en tu móvil.
+                </p>
+              </div>
+
+              <div>
+                <button 
+                  onClick={() => navigate('/explorar')}
+                  className="inline-flex items-center gap-2 text-sm font-black text-orange-600 hover:text-orange-700 group-hover:translate-x-1.5 transition-all cursor-pointer"
+                >
+                  <span>Abrir la App</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+
           </div>
 
         </div>
@@ -304,7 +337,7 @@ export default function WelcomeLanding() {
       <footer className="bg-white text-zinc-600 text-xs pt-16 pb-12 mt-auto border-t border-zinc-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8 pb-12 border-b border-zinc-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 pb-12 border-b border-zinc-200">
             
             {/* Columna Marca */}
             <div className="space-y-4">
@@ -317,11 +350,35 @@ export default function WelcomeLanding() {
                 </span>
               </div>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Plataforma de vitrinas digitales y gestión de pedidos directos para comercios de Venezuela.
+                La plataforma de comercio y delivery local más rápida, moderna y transparente de Venezuela.
               </p>
               <div className="text-[11px] text-amber-600 font-bold">
-                ✓ Enlace exclusivo por tienda • Catálogo, ofertas y anuncios propios
+                ✓ Comercios locales verificados • Entregas rápidas y seguras
               </div>
+            </div>
+
+            {/* Columna Clientes */}
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-zinc-900 mb-3" style={{ color: '#18181b' }}>
+                Para Clientes
+              </h4>
+              <ul className="space-y-2 text-zinc-600">
+                <li>
+                  <button onClick={() => navigate('/explorar')} className="hover:text-amber-600 transition-colors">
+                    Explorar Comercios
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('/mapa')} className="hover:text-amber-600 transition-colors">
+                    Mapa de Tiendas
+                  </button>
+                </li>
+                <li>
+                  <button onClick={() => navigate('/chats')} className="hover:text-amber-600 transition-colors">
+                    Mis Pedidos & Chats
+                  </button>
+                </li>
+              </ul>
             </div>
 
             {/* Columna Comercios & Delivery */}

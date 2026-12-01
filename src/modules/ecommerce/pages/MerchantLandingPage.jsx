@@ -51,7 +51,7 @@ export default function MerchantLandingPage() {
 
     setTimeout(() => {
       setIsSubmitting(false);
-      navigate('/probar-gratis', { 
+      navigate('/explorar', { 
         state: { 
           openMerchantRegister: true, 
           mode: 'register',

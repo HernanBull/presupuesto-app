@@ -119,6 +119,9 @@ export default function MerchantSocialFeedPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef(null);
+  const videoFileInputRef = useRef(null);
+  const videoRecordInputRef = useRef(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState(0);
 
   const [formData, setFormData] = useState({
@@ -296,9 +299,9 @@ export default function MerchantSocialFeedPage() {
         img.onerror = () => reject(new Error('No se pudo cargar la imagen'));
       });
 
-      // 3. Crear canvas optimizado 900 x 1600 (proporción 9:16 HD ligera para ahorrar ancho de banda Supabase)
-      const targetWidth = 900;
-      const targetHeight = 1600;
+      // 3. Crear canvas 1080 x 1920 (proporción 9:16 estándar vertical)
+      const targetWidth = 1080;
+      const targetHeight = 1920;
       const targetAspect = targetWidth / targetHeight; // 9/16 = 0.5625
       const imgAspect = img.width / img.height;
 
@@ -328,21 +331,14 @@ export default function MerchantSocialFeedPage() {
       ctx.fillRect(0, 0, targetWidth, targetHeight);
       ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, targetWidth, targetHeight);
 
-      // 5. Comprimir a WebP ligero (~100-180 KB) para ahorrar costos de almacenamiento y ancho de banda
-      let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.78));
-      let mimeType = 'image/webp';
-      let ext = 'webp';
-      if (!blob) {
-        blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.78));
-        mimeType = 'image/jpeg';
-        ext = 'jpg';
-      }
-      const uniqueName = `${Date.now()}_social_${Math.random().toString(36).substring(2, 8)}.${ext}`;
-      const fileToUpload = new File([blob], uniqueName, { type: mimeType });
+      // 5. Convertir a Blob y subir a Supabase Storage con File nativo a la raíz del bucket
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      const uniqueName = `${Date.now()}_social_${Math.random().toString(36).substring(2, 8)}.jpg`;
+      const fileToUpload = new File([blob], uniqueName, { type: 'image/jpeg' });
 
       const { error: uploadError } = await supabase.storage
         .from('ecommerce')
-        .upload(uniqueName, fileToUpload, { upsert: true, contentType: mimeType });
+        .upload(uniqueName, fileToUpload, { upsert: true, contentType: 'image/jpeg' });
 
       if (uploadError) {
         console.error('Error al subir imagen a Supabase Storage:', uploadError);
@@ -380,28 +376,24 @@ export default function MerchantSocialFeedPage() {
     }
   };
 
-  // Manejar selección de múltiples fotos del comerciante (hasta 5 fotos optimizadas)
+  // Manejar selección de múltiples fotos del comerciante (hasta 10 fotos)
   const handleImageFileSelect = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
     const currentCount = (formData.images || []).length;
-    if (currentCount + files.length > 5) {
-      toast.error(`Puedes subir un máximo de 5 fotos por publicación (tienes ${currentCount})`);
+    if (currentCount + files.length > 10) {
+      toast.error(`Puedes subir un máximo de 10 fotos por publicación (tienes ${currentCount})`);
       return;
     }
 
     setUploadingImage(true);
-    const toastId = toast.loading(`Optimizando ${files.length} foto${files.length > 1 ? 's' : ''} en formato ligero...`);
+    const toastId = toast.loading(`Procesando ${files.length} foto${files.length > 1 ? 's' : ''} a formato 9:16...`);
     try {
       const uploadedUrls = [];
       for (const file of files) {
-        if (!file.type.startsWith('image/')) {
-          toast.error(`"${file.name}" no es una foto válida (solo se permiten imágenes)`);
-          continue;
-        }
-        if (file.size > 5 * 1024 * 1024) {
-          toast.error(`"${file.name}" supera el límite de 5 MB por foto y fue omitida`);
+        if (file.size > 25 * 1024 * 1024) {
+          toast.error(`"${file.name}" supera los 25 MB y fue omitida`);
           continue;
         }
         const url = await processAndCenterImage916(file, true);
@@ -458,18 +450,51 @@ export default function MerchantSocialFeedPage() {
     toast.success('Foto establecida como Portada');
   };
 
-  // Manejar subida directa fallback (solo fotos <= 5 MB)
+  // Manejar subida y grabación de Video
+  const handleVideoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error('El video no debe superar los 50 MB');
+      return;
+    }
+    setUploadingVideo(true);
+    const toastId = toast.loading('Subiendo video a Axon Market...');
+    try {
+      const ext = file.name.split('.').pop() || 'mp4';
+      const uniqueName = `${Date.now()}_video_${Math.random().toString(36).substring(2, 8)}.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from('ecommerce')
+        .upload(uniqueName, file, { upsert: true, contentType: file.type || 'video/mp4' });
+
+      if (uploadError) {
+        console.error('Error al subir video a Supabase Storage:', uploadError);
+        toast.error(`Error al subir video: ${uploadError.message || 'Error de almacenamiento'}`, { id: toastId });
+        return;
+      }
+
+      const { data } = supabase.storage.from('ecommerce').getPublicUrl(uniqueName);
+      if (data?.publicUrl) {
+        setFormData(prev => ({ ...prev, image_url: data.publicUrl, media_type: 'video' }));
+        toast.success('¡Video subido exitosamente!', { id: toastId });
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Error al procesar el video', { id: toastId });
+    } finally {
+      setUploadingVideo(false);
+      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+      if (videoRecordInputRef.current) videoRecordInputRef.current.value = '';
+    }
+  };
+
+  // Manejar subida directa fallback
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Solo se permite subir fotografías.');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('La fotografía no debe superar los 5 MB');
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error('La imagen no debe superar los 8 MB');
       return;
     }
 
@@ -763,21 +788,21 @@ export default function MerchantSocialFeedPage() {
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
-            Anuncios y Estados de tu Vitrina
+            Feed Social y Estados de Vitrina
           </h1>
           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 max-w-2xl leading-relaxed">
-            Publica <span className="font-bold text-amber-600 dark:text-amber-400">Anuncios exclusivos en tu Vitrina Digital</span> o crea <span className="font-bold text-emerald-600 dark:text-emerald-400">Estados e Historias para el carrusel de tu tienda</span>.
+            Publica novedades en el <span className="font-bold text-amber-600 dark:text-amber-400">Feed Global de Axon Market</span> o crea <span className="font-bold text-emerald-600 dark:text-emerald-400">Estados para el carrusel de tu vitrina</span>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => window.open(storeSlug ? `/${storeSlug}` : '/', '_blank')}
+            onClick={() => window.open('/', '_blank')}
             className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-gray-50 dark:hover:bg-zinc-800 text-gray-700 dark:text-gray-200 text-xs sm:text-sm font-semibold transition-all shadow-xs"
-            title="Abrir mi Vitrina Digital"
+            title="Abrir el feed público de clientes"
           >
             <ExternalLink size={16} />
-            Ver mi Vitrina
+            Ver Feed Axon
           </button>
           
           <button
@@ -1039,7 +1064,7 @@ export default function MerchantSocialFeedPage() {
                     ) : (
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-bold backdrop-blur-md shadow-sm flex items-center gap-1.5 bg-amber-500/95 text-zinc-950">
                         <Share2 size={11} strokeWidth={2.5} />
-                        Anuncio Vitrina
+                        Feed Global
                       </span>
                     )}
 
@@ -1179,21 +1204,21 @@ export default function MerchantSocialFeedPage() {
                 <div>
                   <h2 className="font-bold text-lg text-gray-900 dark:text-white flex items-center gap-2">
                     {formData.id 
-                      ? (formData.post_type === 'status' ? 'Editar Estado de Vitrina' : 'Editar Anuncio de Vitrina') 
-                      : (formData.post_type === 'status' ? 'Nuevo Estado para tu Vitrina' : 'Nuevo Anuncio para tu Vitrina')
+                      ? (formData.post_type === 'status' ? 'Editar Estado de Vitrina' : 'Editar Publicación') 
+                      : (formData.post_type === 'status' ? 'Nuevo Estado para tu Vitrina' : 'Crear Publicación para Axon Market')
                     }
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                       formData.post_type === 'status'
                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                         : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                     }`}>
-                      {formData.post_type === 'status' ? 'Carrusel Vitrina' : 'Sección Anuncios'}
+                      {formData.post_type === 'status' ? 'Carrusel Vitrina' : 'Feed Global'}
                     </span>
                   </h2>
                   <p className="text-xs text-gray-500 dark:text-zinc-400">
                     {formData.post_type === 'status'
-                      ? 'Se mostrará en la sección de Historias y Estados de tu vitrina digital'
-                      : 'Tu publicación aparecerá directamente en la pestaña Anuncios de tu vitrina'}
+                      ? 'Se mostrará en la sección "Estados y Promociones" de tu tienda online'
+                      : 'Tu post aparecerá en el feed interactivo de clientes de Axon Market'}
                   </p>
                 </div>
               </div>
@@ -1226,7 +1251,7 @@ export default function MerchantSocialFeedPage() {
                       }`}
                     >
                       <Share2 size={14} />
-                      Anuncio (Vitrina)
+                      Publicación (Feed Global)
                     </button>
                     <button
                       type="button"
@@ -1419,19 +1444,56 @@ export default function MerchantSocialFeedPage() {
                       ref={fileInputRef} 
                       multiple
                       onChange={handleImageFileSelect} 
-                      accept="image/jpeg,image/png,image/webp" 
+                      accept="image/*" 
+                      className="hidden" 
+                    />
+                    <input 
+                      type="file" 
+                      ref={videoRecordInputRef} 
+                      onChange={handleVideoUpload} 
+                      accept="video/*" 
+                      capture="environment" 
+                      className="hidden" 
+                    />
+                    <input 
+                      type="file" 
+                      ref={videoFileInputRef} 
+                      onChange={handleVideoUpload} 
+                      accept="video/mp4,video/webm,video/quicktime" 
                       className="hidden" 
                     />
 
-                    {/* Botón Subir Foto con Auto-centrado 9:16 y compresión WebP (Carrusel hasta 5 fotos) */}
+                    {/* Botón Subir Foto con Auto-centrado 9:16 (Carrusel múltiple) */}
                     <button
                       type="button"
-                      disabled={uploadingImage}
+                      disabled={uploadingImage || uploadingVideo}
                       onClick={() => fileInputRef.current?.click()}
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
                     >
                       {uploadingImage ? <Loader2 size={14} className="animate-spin text-amber-500" /> : <ImageIcon size={14} className="text-amber-500" />}
-                      Subir Fotos (Máx. 5 fotos · hasta 5 MB c/u)
+                      Subir Fotos (Carrusel / Hasta 10)
+                    </button>
+
+                    {/* Botón Grabar Video desde Cámara */}
+                    <button
+                      type="button"
+                      disabled={uploadingImage || uploadingVideo}
+                      onClick={() => videoRecordInputRef.current?.click()}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+                    >
+                      <Camera size={14} />
+                      Grabar Video
+                    </button>
+
+                    {/* Botón Subir Video MP4 */}
+                    <button
+                      type="button"
+                      disabled={uploadingImage || uploadingVideo}
+                      onClick={() => videoFileInputRef.current?.click()}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-500/30 bg-blue-500/10 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors cursor-pointer"
+                    >
+                      {uploadingVideo ? <Loader2 size={14} className="animate-spin text-blue-500" /> : <Video size={14} />}
+                      Subir Video MP4
                     </button>
 
                     {storeProducts.length > 0 && (
@@ -1452,7 +1514,7 @@ export default function MerchantSocialFeedPage() {
                       <div className="flex items-center justify-between text-[11px] font-bold text-gray-700 dark:text-zinc-300">
                         <span className="flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                          Fotos en carrusel ({formData.images.length}/5):
+                          Fotos en carrusel ({formData.images.length}/10):
                         </span>
                         <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                           La #1 es la portada
@@ -1550,12 +1612,30 @@ export default function MerchantSocialFeedPage() {
                     </div>
                   )}
 
-                  {/* Guía informativa de formato ligero y ahorro de datos */}
+                  {/* Indicador de video cargado si aplica */}
+                  {formData.media_type === 'video' && formData.image_url && (
+                    <div className="flex items-center justify-between p-3 bg-blue-500/10 border border-blue-500/30 rounded-2xl text-xs font-bold text-blue-600 dark:text-blue-400">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Video size={16} className="shrink-0 text-blue-500" />
+                        <span className="truncate">Video vertical cargado listo para publicar</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, image_url: '', media_type: 'image' }))}
+                        className="px-2 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-semibold cursor-pointer shrink-0"
+                        title="Quitar video"
+                      >
+                        ✕ Quitar
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Guía informativa de formato y centrado 9:16 */}
                   <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-start gap-2.5 mt-2">
                     <Sparkles size={16} className="text-amber-500 shrink-0 mt-0.5" />
                     <div className="text-[11px] text-zinc-700 dark:text-zinc-300 leading-relaxed">
-                      <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">Solo Fotografías Optimizadas (Máx. 5 MB c/u)</span>
-                      Tus fotos se centran automáticamente a formato vertical 9:16 y se comprimen en WebP ligero para que tu vitrina cargue al instante sin consumir datos innecesarios.
+                      <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">Encuadre Automático Inteligente (9:16)</span>
+                      Cualquier foto que subas o elijas de tu catálogo se centra y adapta automáticamente a la pantalla completa de tus clientes en proporción vertical 9:16 (1080 × 1920 px) sin cortes manuales ni necesidad de arrastrar.
                     </div>
                   </div>
                 </div>

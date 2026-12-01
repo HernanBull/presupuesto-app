@@ -115,7 +115,7 @@ export default function OnboardingChecklistPage() {
                     Creaste tu negocio
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {storeName} · Vitrina Digital Oficial
+                    {storeName} · Almacén y kiosco
                   </p>
                 </div>
               </div>
@@ -181,10 +181,10 @@ export default function OnboardingChecklistPage() {
                 </div>
                 <div className="min-w-0">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                    Tu Vitrina Digital está activa
+                    Vendiste desde el POS
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    Catálogo online listo para recibir pedidos
+                    Tu punto de venta e integración web están listos
                   </p>
                 </div>
               </div>
@@ -278,9 +278,9 @@ export default function OnboardingChecklistPage() {
                 <ChevronRight size={16} className="text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </div>
 
-              {/* Option 2: Libro de Ventas SENIAT */}
+              {/* Option 2: Facturar en ARCA / AxonPOS */}
               <div 
-                onClick={() => navigate('/invoicing')}
+                onClick={() => navigate('/preparation')}
                 className="p-3.5 rounded-2xl border border-slate-100 dark:border-white/5 hover:border-slate-200 dark:hover:border-white/10 hover:bg-slate-50/70 dark:hover:bg-white/5 transition-all cursor-pointer flex items-center justify-between group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -289,10 +289,10 @@ export default function OnboardingChecklistPage() {
                   </div>
                   <div className="min-w-0">
                     <h4 className="text-xs font-bold text-slate-800 dark:text-white leading-tight">
-                      Libro de Ventas SENIAT
+                      Facturar en ARCA / POS
                     </h4>
                     <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      Control fiscal de tus órdenes de vitrina
+                      Sincronizado con AxonPOS Desktop
                     </p>
                   </div>
                 </div>

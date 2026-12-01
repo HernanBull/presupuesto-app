@@ -202,7 +202,7 @@ export default function OffersManager() {
       setLoading(true);
       const { data, error } = await supabase
         .from('ecommerce_products')
-        .select('id, name, price, image_url, images, is_offer, discount_price, publish_status, unit_type, step_size, metadata')
+        .select('id, name, price, image_url, is_offer, discount_price, publish_status, unit_type, step_size, metadata')
         .eq('workspace_id', workspaceId)
         .eq('publish_status', 'Publicado')
         .order('name', { ascending: true });
@@ -463,8 +463,8 @@ export default function OffersManager() {
                       </div>
                       <div className="flex gap-3 mb-3 relative z-10">
                         <div className="w-14 h-14 bg-white dark:bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center border border-amber-100 dark:border-amber-500/20 shrink-0">
-                          {(p.image_url || p.images?.[0] || p.metadata?.images?.[0])
-                            ? <img src={p.image_url || p.images?.[0] || p.metadata?.images?.[0]} alt={p.name} className="w-full h-full object-cover" />
+                          {p.image_url
+                            ? <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
                             : <Tag size={22} className="text-amber-300" />
                           }
                         </div>
@@ -561,8 +561,8 @@ export default function OffersManager() {
                 >
                   <div className="flex gap-3 mb-3">
                     <div className="w-12 h-12 bg-slate-50 dark:bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center border border-slate-100 dark:border-slate-800 shrink-0">
-                      {(p.image_url || p.images?.[0] || p.metadata?.images?.[0])
-                        ? <img src={p.image_url || p.images?.[0] || p.metadata?.images?.[0]} alt={p.name} className="w-full h-full object-cover" />
+                      {p.image_url
+                        ? <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
                         : <Tag size={20} className="text-slate-300" />
                       }
                     </div>
@@ -615,8 +615,8 @@ export default function OffersManager() {
                 {/* Resumen del Producto */}
                 <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-200/60 dark:border-slate-700/60">
                   <div className="w-12 h-12 bg-white dark:bg-slate-700 rounded-xl overflow-hidden flex items-center justify-center shrink-0 border border-slate-200">
-                    {(editingProduct.image_url || editingProduct.images?.[0] || editingProduct.metadata?.images?.[0])
-                      ? <img src={editingProduct.image_url || editingProduct.images?.[0] || editingProduct.metadata?.images?.[0]} alt={editingProduct.name} className="w-full h-full object-cover" />
+                    {editingProduct.image_url
+                      ? <img src={editingProduct.image_url} alt={editingProduct.name} className="w-full h-full object-cover" />
                       : <Tag size={20} className="text-slate-300" />
                     }
                   </div>

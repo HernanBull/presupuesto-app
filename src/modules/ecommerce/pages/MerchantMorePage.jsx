@@ -1,19 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Rocket, Search, Copy, Share2, ArrowUpRight, ChevronRight,
-  Store, Building2, Users, PackageSearch, Tag, Gift,
-  DollarSign, Receipt, Settings, HelpCircle, LogOut,
+import { 
+  Rocket, Search, Copy, Share2, ArrowUpRight, ChevronRight, 
+  Store, Building2, Users, PackageSearch, Tag, Gift, 
+  DollarSign, Receipt, Settings, HelpCircle, LogOut, 
   ExternalLink, Check, Sparkles, X, Globe, Layers,
   ShieldCheck, CreditCard, ShoppingBag, Zap, Package,
   Database, Wallet, Bell, Clock, MessageSquare, Flame, FolderTree,
-  Briefcase, FileText, Download, Trash2, MessageCircle, MapPin
+  Briefcase, FileText, Download, Trash2, MessageCircle
 } from 'lucide-react';
 import ResponsiveModal from '../components/ResponsiveModal';
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
 import UserManagementModal from '../components/admin/UserManagementModal';
 import BackupManagerModal from '../components/admin/BackupManagerModal';
+import CashShiftModal from '../components/admin/CashShiftModal';
+import SubscriptionPaymentModal from '../components/SubscriptionPaymentModal';
 
 export default function MerchantMorePage() {
   const navigate = useNavigate();
@@ -21,10 +23,10 @@ export default function MerchantMorePage() {
     const localStoreName = localStorage.getItem('merchant_store_name') || 'Mi Comercio';
     const localSlug = localStorage.getItem('storeSlug') || '';
     const localFirstName = localStoreName.split(' ')[0] || 'Comerciante';
-    return {
-      name: localStoreName,
-      slug: localSlug,
-      plan: 'Vitrina Digital Oficial',
+    return { 
+      name: localStoreName, 
+      slug: localSlug, 
+      plan: 'Profesional',
       merchantName: localFirstName
     };
   });
@@ -41,6 +43,7 @@ export default function MerchantMorePage() {
   // Modales de administración crítica (AxonPOS ➔ AxonMarket)
   const [isUserManagementModalOpen, setIsUserManagementModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
+  const [isCashShiftModalOpen, setIsCashShiftModalOpen] = useState(false);
   const [isJobApplicationsModalOpen, setIsJobApplicationsModalOpen] = useState(false);
   const [jobApplicationsList, setJobApplicationsList] = useState([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(null);
@@ -64,7 +67,7 @@ export default function MerchantMorePage() {
         if (!error && data) {
           const rawSlug = data.store_slug || storeSlug || '';
           const rawName = data.name || localStorage.getItem('merchant_store_name') || 'Mi Comercio';
-          const cfg = typeof data.config === 'object' ? (data.config || {}) : (() => { try { return JSON.parse(data.config || '{}'); } catch (e) { return {}; } })();
+          const cfg = typeof data.config === 'object' ? (data.config || {}) : (() => { try { return JSON.parse(data.config || '{}'); } catch(e) { return {}; } })();
           const ownerOrContact = cfg.contact?.name || cfg.ownerName || cfg.adminName || cfg.contact?.ownerName || rawName.split(' ')[0] || 'Comerciante';
 
           if (data.store_slug) localStorage.setItem('storeSlug', data.store_slug);
@@ -112,7 +115,7 @@ export default function MerchantMorePage() {
           setStoreInfo({
             name: rawName,
             slug: rawSlug,
-            plan: 'Vitrina Digital Oficial',
+            plan: isPaid ? 'Plan VIP (Suscrito)' : 'Plan VIP (7 Días de Prueba)',
             merchantName: ownerOrContact
           });
         }
@@ -125,7 +128,7 @@ export default function MerchantMorePage() {
     ? window.location.origin
     : 'https://axonmarket.vip';
 
-  const storeUrl = storeInfo.slug
+  const storeUrl = storeInfo.slug 
     ? `${canonicalOrigin}/${storeInfo.slug}`
     : `${canonicalOrigin}`;
 
@@ -152,9 +155,9 @@ export default function MerchantMorePage() {
           url: storeUrl
         });
         return;
-      } catch (e) { }
+      } catch (e) {}
     }
-
+    
     // Fallback si no tiene Web Share API: abrir WhatsApp directamente con el enlace enriquecido
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${shareTitle}\n\n${shareText}`)}`;
     window.open(waUrl, '_blank');
@@ -162,7 +165,7 @@ export default function MerchantMorePage() {
 
   const handleLogout = async () => {
     if (window.confirm('¿Deseas cerrar tu sesión comercial en este dispositivo?')) {
-      await supabase.auth.signOut().catch(() => { });
+      await supabase.auth.signOut().catch(() => {});
       localStorage.removeItem('activeWorkspace');
       localStorage.removeItem('merchant_store_name');
       navigate('/merchant/login');
@@ -201,14 +204,25 @@ export default function MerchantMorePage() {
     },
     {
       id: 'social-feed',
-      name: 'Anuncios & Estados de Vitrina',
-      desc: 'Crea anuncios, carruseles de fotos y estados para tu vitrina digital',
+      name: 'Publicaciones & Redes Sociales',
+      desc: 'Crea posts, carruseles de fotos y estados para tu vitrina',
       path: '/social-feed',
       icon: Flame,
       color: 'text-rose-500',
       bg: 'bg-rose-50 dark:bg-rose-500/10',
-      badge: 'VITRINA',
-      keywords: ['anuncios', 'vitrina', 'publicaciones', 'fotos', 'estados', 'carrusel', 'noticias', 'videos', 'historias']
+      badge: 'FEED SOCIAL',
+      keywords: ['redes', 'social', 'feed', 'publicaciones', 'fotos', 'estados', 'carrusel', 'noticias', 'videos', 'historias']
+    },
+    {
+      id: 'caja-maestra',
+      name: 'Caja Maestra & Turnos',
+      desc: 'Ingresos consolidados, bimonetario, gavetas y arqueo de turnos',
+      path: '/cash-master',
+      icon: Wallet,
+      color: 'text-orange-500',
+      bg: 'bg-orange-50 dark:bg-orange-500/10',
+      badge: 'ACTIVO',
+      keywords: ['caja', 'turnos', 'arqueo', 'dinero', 'dolares', 'bolivares', 'gaveta', 'cierres']
     },
     {
       id: 'categorias',
@@ -273,14 +287,14 @@ export default function MerchantMorePage() {
       keywords: ['chat', 'mensajes', 'soporte', 'atencion', 'whatsapp']
     },
     {
-      id: 'ubicacion',
-      name: 'Ubicación',
-      desc: 'Configura la dirección y el punto GPS único de tu tienda',
+      id: 'sucursales',
+      name: 'Sucursales & Geolocalización',
+      desc: 'Visor general de sucursales y ubicación en el mapa',
       path: '/location',
-      icon: MapPin,
+      icon: Building2,
       color: 'text-indigo-500',
       bg: 'bg-indigo-50 dark:bg-indigo-500/10',
-      keywords: ['mapa', 'gps', 'ubicacion', 'direccion', 'tienda', 'locacion']
+      keywords: ['sucursales', 'mapa', 'gps', 'ubicacion', 'sedes', 'locacion']
     },
     {
       id: 'notificaciones',
@@ -338,7 +352,7 @@ export default function MerchantMorePage() {
 
   return (
     <div className="w-full min-h-screen bg-[#f4f7fb] dark:bg-black font-sans pb-32">
-
+      
       {/* ========================================================
           CABECERA SUPERIOR "MÁS" (ESTILO COMMERCY)
           ======================================================== */}
@@ -403,6 +417,132 @@ export default function MerchantMorePage() {
         </div>
 
         {/* ========================================================
+            BANNER: PLAN VIP & TEMPORIZADOR DE TRIAL 7 DÍAS
+            ======================================================== */}
+        <div 
+          onClick={() => navigate('/subscription')}
+          className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-5 text-white shadow-lg shadow-orange-500/20 relative overflow-hidden animate-in fade-in space-y-4 cursor-pointer hover:shadow-orange-500/30 transition-all group"
+        >
+          <div className="absolute top-0 right-0 p-3 opacity-15 pointer-events-none group-hover:scale-110 transition-transform">
+            <Sparkles size={80} />
+          </div>
+
+          <div className="relative z-10 space-y-3.5">
+            {/* Cabecera del Banner: Etiqueta Plan VIP y Badge de Estado */}
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-black uppercase tracking-wider">
+                <Sparkles size={12} />
+                <span>Plan VIP</span>
+              </div>
+              <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full shadow-xs ${
+                isSubscriptionPaid 
+                  ? 'bg-emerald-500 text-white' 
+                  : isPendingActivation
+                    ? 'bg-amber-400 text-amber-950 font-extrabold'
+                    : trialDaysRemaining > 2 
+                      ? 'bg-white text-orange-600 font-black' 
+                      : trialDaysRemaining > 0
+                        ? 'bg-amber-300 text-amber-950 font-black animate-pulse'
+                        : 'bg-red-500 text-white animate-pulse'
+              }`}>
+                {isSubscriptionPaid 
+                  ? 'Suscripción Activa' 
+                  : isPendingActivation
+                    ? 'Pre-registro (Por Activar)'
+                    : trialDaysRemaining > 0 
+                      ? `⏳ ${trialDaysRemaining} ${trialDaysRemaining === 1 ? 'día restante' : 'días restantes'}` 
+                      : 'Prueba Vencida'}
+              </span>
+            </div>
+
+            {/* TEMPORIZADOR PROMINENTE DE 7 DÍAS (ARRIBA EN LA TARJETA) */}
+            {!isSubscriptionPaid && (
+              <div className="bg-black/20 backdrop-blur-xs rounded-2xl p-3 border border-white/15 space-y-2">
+                <div className="flex items-center justify-between text-xs font-black">
+                  <span className="flex items-center gap-1.5 text-white">
+                    <Clock size={14} className="text-amber-300" />
+                    <span>Temporizador de Prueba (7 Días)</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-amber-200 bg-white/10 px-2 py-0.5 rounded-md">
+                    {isPendingActivation 
+                      ? '7 días listos al activar' 
+                      : trialDaysRemaining > 0 
+                        ? `Día ${Math.min(7, Math.max(1, 8 - trialDaysRemaining))} de 7` 
+                        : 'Culminado'}
+                  </span>
+                </div>
+
+                <div className="w-full bg-black/30 h-2.5 rounded-full overflow-hidden p-0.5">
+                  <div 
+                    className="bg-gradient-to-r from-amber-300 to-white h-full rounded-full transition-all duration-500 shadow-sm"
+                    style={{ 
+                      width: isPendingActivation 
+                        ? '100%' 
+                        : `${Math.min(100, Math.max(10, (trialDaysRemaining / 7) * 100))}%` 
+                    }}
+                  />
+                </div>
+
+                <div className="flex justify-between items-center text-[10px] font-bold text-white/90">
+                  <span>
+                    {isPendingActivation 
+                      ? 'Inicia al ser aprobado por SuperAdmin' 
+                      : 'Cortesía con acceso VIP total'}
+                  </span>
+                  <span className="font-mono text-amber-200">
+                    {isPendingActivation 
+                      ? '7 días completos' 
+                      : trialDaysRemaining > 0 
+                        ? `${trialDaysRemaining} ${trialDaysRemaining === 1 ? 'día restante' : 'días restantes'}` 
+                        : 'Prueba finalizada'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Texto Descriptivo */}
+            <div>
+              <h4 className="text-base sm:text-lg font-black leading-tight">
+                {isSubscriptionPaid 
+                  ? 'Tu comercio cuenta con Plan VIP Activo' 
+                  : isPendingActivation
+                    ? 'Cuenta en Pre-Registro'
+                    : trialDaysRemaining > 0 
+                      ? 'Plan VIP · 7 Días de Prueba Gratuita' 
+                      : 'Período de Prueba Culminado'}
+              </h4>
+              <p className="text-xs text-white/90 mt-1 leading-relaxed">
+                {isSubscriptionPaid
+                  ? `Disfruta de POS Mostrador, Facturación SENIAT, Caja F9, Catálogo Online y gestión de equipo sin límites. Válido hasta: ${subscriptionExpiresAt ? new Date(subscriptionExpiresAt).toLocaleDateString() : 'Activo'}.`
+                  : isPendingActivation
+                    ? 'Tu comercio fue registrado. Tan pronto como el SuperAdmin active tu cuenta comenzarán a correr tus 7 días de acceso completo.'
+                    : trialDaysRemaining > 0
+                      ? `Disfruta de POS Mostrador, Facturación SENIAT, Caja F9, Catálogo Online y gestión de equipo. Te quedan ${trialDaysRemaining} días de cortesía.`
+                      : 'Tu prueba gratuita de 7 días ha finalizado. Reporta tu Pago Móvil BNC ($30 mensual o $60 trimestral) para continuar.'
+                }
+              </p>
+            </div>
+
+            {/* Botón de Acción a Pantalla Completa de Suscripción */}
+            <div className="pt-0.5 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); navigate('/subscription'); }}
+                className="px-5 py-2.5 bg-white hover:bg-orange-50 text-orange-600 font-black rounded-xl text-xs uppercase tracking-wider transition-all shadow-md active:scale-95 flex items-center gap-2 cursor-pointer"
+              >
+                <CreditCard size={15} />
+                <span>
+                  {isSubscriptionPaid 
+                    ? 'Ver Planes & Datos de Pago' 
+                    : 'Ver Planes VIP & Pagar con BNC'}
+                </span>
+              </button>
+              <ChevronRight size={20} className="text-white/80 group-hover:translate-x-1 transition-transform" />
+            </div>
+          </div>
+        </div>
+
+        {/* ========================================================
             SECCIÓN: CUENTA Y NIVEL
             ======================================================== */}
         <div>
@@ -428,7 +568,7 @@ export default function MerchantMorePage() {
         {/* ========================================================
             DESTACADO: FEED SOCIAL DE TU COMERCIO
             ======================================================== */}
-        <div
+        <div 
           onClick={() => navigate('/social-feed')}
           className="bg-gradient-to-r from-rose-600 via-pink-600 to-amber-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg shadow-rose-500/20 relative overflow-hidden cursor-pointer hover:shadow-rose-500/30 transition-all group active:scale-[0.99]"
         >
@@ -487,10 +627,11 @@ export default function MerchantMorePage() {
                       {item.name}
                     </h4>
                     {item.badge && (
-                      <span className={`px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-full shadow-2xs ${item.id === 'social-feed'
-                        ? 'bg-rose-500 text-white animate-pulse'
-                        : 'bg-orange-500 text-white'
-                        }`}>
+                      <span className={`px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded-full shadow-2xs ${
+                        item.id === 'social-feed' 
+                          ? 'bg-rose-500 text-white animate-pulse'
+                          : 'bg-orange-500 text-white'
+                      }`}>
                         {item.badge}
                       </span>
                     )}
@@ -531,6 +672,12 @@ export default function MerchantMorePage() {
       {/* ========================================================
           MODALES MASTER CRÍTICOS (AXONPOS ➔ AXONMARKET)
           ======================================================== */}
+      <CashShiftModal 
+        isOpen={isCashShiftModalOpen}
+        onClose={() => setIsCashShiftModalOpen(false)}
+        storeName={storeInfo.name}
+      />
+
       <UserManagementModal
         isOpen={isUserManagementModalOpen}
         onClose={() => setIsUserManagementModalOpen(false)}
@@ -539,6 +686,15 @@ export default function MerchantMorePage() {
       <BackupManagerModal
         isOpen={isBackupModalOpen}
         onClose={() => setIsBackupModalOpen(false)}
+      />
+
+      <SubscriptionPaymentModal
+        isOpen={isSubscriptionModalOpen}
+        onClose={() => setIsSubscriptionModalOpen(false)}
+        storeInfo={storeInfo}
+        onPaymentReported={() => {
+          setWorkspaceStatus('Pago_En_Revision');
+        }}
       />
 
       {/* Modal Gerencial Móvil: Postulaciones y CVs Recibidos */}

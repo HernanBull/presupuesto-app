@@ -25,7 +25,9 @@ import CustomersManager from './pages/CustomersManager';
 import StoreProfileManager from './pages/StoreProfileManager';
 import StoreLocationManager from './pages/StoreLocationManager';
 import PublicStore from './pages/PublicStore';
+import MarketplaceDirectory from './pages/MarketplaceDirectory';
 import WelcomeLanding from './pages/WelcomeLanding';
+import StoreScannerMap from './pages/StoreScannerMap';
 import PricingPage from './pages/PricingPage';
 import MerchantFeaturesPage from './pages/MerchantFeaturesPage';
 import CustomerProfile from './pages/CustomerProfile';
@@ -36,9 +38,15 @@ import AuthCallback from './pages/AuthCallback';
 import MerchantLandingPage from './pages/MerchantLandingPage';
 import MerchantTrialPage from './pages/MerchantTrialPage';
 import OnboardingChecklistPage from './pages/OnboardingChecklistPage';
+import UnifiedPosPage from './pages/UnifiedPosPage';
+import QuickCashRegisterPage from './pages/QuickCashRegisterPage';
 import MerchantMorePage from './pages/MerchantMorePage';
 import MerchantLoginPage from './pages/MerchantLoginPage';
+import MerchantSubscriptionPage from './pages/MerchantSubscriptionPage';
+import MerchantCashMasterView from './pages/MerchantCashMasterView';
 import FiscalSalesBookPage from './pages/FiscalSalesBookPage';
+import { checkMerchantPlanStatus } from './services/planSecurityService';
+import MerchantPlanExpiredView from './components/MerchantPlanExpiredView';
 
 // ErrorBoundary para rutas críticas (POS, Picking) — evita pantalla en blanco ante errores fatales
 class PosErrorBoundary extends React.Component {
@@ -83,28 +91,74 @@ class PosErrorBoundary extends React.Component {
 
 const MerchantGuard = () => {
   const isMerchantLogged = localStorage.getItem('activeWorkspace');
+  const [checkingPlan, setCheckingPlan] = React.useState(true);
+  const [expiredWs, setExpiredWs] = React.useState(null);
 
   // Regla: Exclusión Mutua Automática
   // Si entra al panel de comerciante, cerramos automáticamente cualquier sesión de cliente
   localStorage.removeItem('ecommerce_current_customer');
   localStorage.removeItem('ecommerce_user');
 
-  // Limpiar cualquier modo cajero residual para operar exclusivamente con la Vitrina Digital y Picking
-  localStorage.removeItem('axon_cashier_mode');
-  if (localStorage.getItem('axonpos_active_user_role') === 'CASHIER') {
-    localStorage.removeItem('axonpos_active_user_role');
-  }
-
-  // AISLAMIENTO TOTAL: Bloqueo de rutas administrativas para Empacadores / Pickers
+  // AISLAMIENTO TOTAL: Bloqueo de rutas administrativas para Cajeros y Pickers (QR)
+  const isCashierKiosk = localStorage.getItem('axon_cashier_mode') === 'true' || localStorage.getItem('axonpos_active_user_role') === 'CASHIER';
   const isPickerKiosk = localStorage.getItem('axon_picker_mode') === 'true' || localStorage.getItem('axonpos_active_user_role') === 'PICKER';
   const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+
+  if (isCashierKiosk && currentPath !== '/pos' && !currentPath.startsWith('/pos')) {
+    return <Navigate to="/pos" replace />;
+  }
 
   if (isPickerKiosk && currentPath !== '/picking' && currentPath !== '/picker') {
     return <Navigate to="/picking" replace />;
   }
 
+  React.useEffect(() => {
+    if (!isMerchantLogged || isMerchantLogged === 'default_workspace') {
+      setCheckingPlan(false);
+      return;
+    }
+
+    supabase
+      .from('workspaces')
+      .select('id, name, store_slug, status, config, created_at')
+      .eq('id', isMerchantLogged)
+      .maybeSingle()
+      .then(({ data: ws, error }) => {
+        if (!error && ws) {
+          const planStatus = checkMerchantPlanStatus(ws);
+          if (planStatus.isExpired) {
+            setExpiredWs(ws);
+          }
+        }
+        setCheckingPlan(false);
+      })
+      .catch(() => setCheckingPlan(false));
+  }, [isMerchantLogged]);
+
   if (!isMerchantLogged) {
     return <Navigate to="/merchant/login" replace />;
+  }
+
+  if (checkingPlan) {
+    return (
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 p-6 select-none">
+        <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <span className="text-xs font-bold text-slate-500 animate-pulse">Verificando suscripción VIP...</span>
+      </div>
+    );
+  }
+
+  if (expiredWs) {
+    return (
+      <MerchantPlanExpiredView 
+        workspace={expiredWs} 
+        onLogout={() => {
+          localStorage.removeItem('activeWorkspace');
+          localStorage.removeItem('storeSlug');
+          window.location.href = '/merchant/login';
+        }} 
+      />
+    );
   }
 
   return <Outlet />;
@@ -402,20 +456,26 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
   return (
     <Routes>
       <Route path="auth/callback" element={<AuthCallback />} />
+      
+      {/* Acceso Rápido por Código QR o Enlace a Caja Registradora */}
+      <Route path="caja/:registerId" element={<QuickCashRegisterPage />} />
+      <Route path="caja" element={<QuickCashRegisterPage />} />
+      <Route path="pos/caja/:registerId" element={<QuickCashRegisterPage />} />
+      <Route path=":storeSlug/caja/:registerId" element={<QuickCashRegisterPage />} />
+      <Route path=":storeSlug/caja" element={<QuickCashRegisterPage />} />
 
       {/* Portal exclusivo de autenticación para comerciantes */}
       <Route path="merchant/login" element={<MerchantLoginPage />} />
       <Route path="comerciante/login" element={<MerchantLoginPage />} />
       <Route path="login-comerciante" element={<MerchantLoginPage />} />
 
-      {/* Rutas para clientes (Vitrina Individual del Comerciante) */}
+      {/* Rutas para clientes (Compradores) y Enrutamiento Inteligente */}
       <Route element={<CustomerGuard />}>
         <Route index element={<RootIndexResolver />} />
-        <Route path="explorar" element={<Navigate to="/" replace />} />
-        <Route path="feed" element={<Navigate to="/" replace />} />
-        <Route path="app" element={<Navigate to="/" replace />} />
-        <Route path="directorio" element={<Navigate to="/" replace />} />
-        <Route path="mapa" element={<Navigate to="/" replace />} />
+        <Route path="explorar" element={<MarketplaceDirectory />} />
+        <Route path="feed" element={<MarketplaceDirectory />} />
+        <Route path="app" element={<MarketplaceDirectory />} />
+        <Route path="directorio" element={<MarketplaceDirectory />} />
         <Route path="profile" element={<CustomerProfile />} />
         <Route path="chats" element={<CustomerChatsPage />} />
         <Route path="comerciantes" element={<MerchantLandingPage />} />
@@ -425,6 +485,7 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route path="negocios" element={<MerchantLandingPage />} />
         <Route path="funciones-comercios" element={<Navigate to="/comerciantes" replace />} />
         <Route path="pricing" element={<Navigate to="/comerciantes" replace />} />
+        <Route path="mapa" element={<StoreScannerMap />} />
         <Route path="legal/:tipo" element={<LegalPage />} />
         <Route path="tienda/:slug" element={<PublicStore />} />
         <Route path="vitrina/:slug" element={<PublicStore />} />
@@ -441,11 +502,15 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route element={<EcommerceLayout theme={theme} toggleTheme={toggleTheme} />}>
           {/* Rutas Principales de Operación (Acceso directo sin bloqueo por PIN) */}
           <Route path="dashboard" element={<EcommerceDashboard />} />
-          <Route path="credits" element={<Navigate to="/customers" replace />} />
+          <Route path="pos" element={<PosErrorBoundary><UnifiedPosPage /></PosErrorBoundary>} />
+          <Route path="shifts" element={<Navigate to="/pos?view=shifts" replace />} />
+          <Route path="credits" element={<UnifiedPosPage />} />
           <Route path="setup" element={<OnboardingChecklistPage />} />
           <Route path="puesta-en-marcha" element={<OnboardingChecklistPage />} />
           {/* Rutas Protegidas por PIN Administrativo (Seguridad y Acceso) */}
           <Route element={<AdminGuard />}>
+            <Route path="cash-master" element={<MerchantCashMasterView />} />
+            <Route path="caja-maestra" element={<MerchantCashMasterView />} />
             <Route path="store-profile" element={<StoreProfileManager />} />
             <Route path="analytics" element={<AnalyticsManager />} />
           </Route>
@@ -457,7 +522,7 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           <Route path="combos" element={<ProductsManager />} />
           <Route path="categories" element={<ProductsManager />} />
           <Route path="suggestions" element={<Navigate to="/inventory" replace />} />
-          <Route path="migrations" element={<Navigate to="/inventory" replace />} />
+          <Route path="migrations" element={<UnifiedPosPage />} />
           <Route path="product-studio" element={<Navigate to="/inventory" replace />} />
           <Route path="product-studio/:id" element={<Navigate to="/inventory" replace />} />
           <Route path="orders" element={<OrdersManager />} />
@@ -483,8 +548,8 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           <Route path="cart-settings" element={<CartSettings />} />
           <Route path="location" element={<StoreLocationManager />} />
           <Route path="more" element={<MerchantMorePage />} />
-          <Route path="subscription" element={<Navigate to="/dashboard" replace />} />
-          <Route path="plan-vip" element={<Navigate to="/dashboard" replace />} />
+          <Route path="subscription" element={<MerchantSubscriptionPage />} />
+          <Route path="plan-vip" element={<MerchantSubscriptionPage />} />
 
         </Route>
       </Route>
