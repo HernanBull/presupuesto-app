@@ -77,7 +77,7 @@ export default defineConfig({
               cacheName: 'carto-map-tiles-cache',
               expiration: {
                 maxEntries: 1200,
-                maxAgeSeconds: 60 * 60 * 24 * 30 // 30 días en caché local
+                maxAgeSeconds: 60 * 60 * 24 * 30
               },
               cacheableResponse: {
                 statuses: [0, 200]

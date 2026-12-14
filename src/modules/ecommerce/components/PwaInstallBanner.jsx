@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 const DISMISSED_KEY = 'axon_pwa_banner_dismissed_until';
 const DISMISS_DAYS = 7;
 // Pausado temporalmente: todavía no se requiere que los usuarios descarguen el nuevo PWA
-const PWA_INSTALL_BANNER_ENABLED = false;
+const PWA_INSTALL_BANNER_ENABLED = true;
 
 function isIOS() {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;

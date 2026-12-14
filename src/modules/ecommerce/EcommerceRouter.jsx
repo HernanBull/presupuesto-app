@@ -136,7 +136,7 @@ const MerchantGuard = () => {
   }, [isMerchantLogged]);
 
   if (!isMerchantLogged) {
-    return <Navigate to="/merchant/login" replace />;
+    return <Navigate to="/" replace />;
   }
 
   if (checkingPlan) {
@@ -464,29 +464,29 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
       <Route path=":storeSlug/caja/:registerId" element={<QuickCashRegisterPage />} />
       <Route path=":storeSlug/caja" element={<QuickCashRegisterPage />} />
 
-      {/* Portal exclusivo de autenticación para comerciantes */}
-      <Route path="merchant/login" element={<MerchantLoginPage />} />
-      <Route path="comerciante/login" element={<MerchantLoginPage />} />
-      <Route path="login-comerciante" element={<MerchantLoginPage />} />
+      {/* Acceso de Comerciantes bloqueado temporalmente */}
+      <Route path="merchant/login" element={<Navigate to="/" replace />} />
+      <Route path="comerciante/login" element={<Navigate to="/" replace />} />
+      <Route path="login-comerciante" element={<Navigate to="/" replace />} />
 
-      {/* Rutas para clientes (Compradores) y Enrutamiento Inteligente */}
+      {/* Rutas de clientes bloqueadas temporalmente */}
       <Route element={<CustomerGuard />}>
         <Route index element={<RootIndexResolver />} />
-        <Route path="portal" element={<MarketplaceDirectory />} />
-        <Route path="explorar" element={<MarketplaceDirectory />} />
-        <Route path="feed" element={<MarketplaceDirectory />} />
-        <Route path="app" element={<MarketplaceDirectory />} />
-        <Route path="directorio" element={<MarketplaceDirectory />} />
-        <Route path="profile" element={<CustomerProfile />} />
-        <Route path="chats" element={<CustomerChatsPage />} />
-        <Route path="comerciantes" element={<MerchantLandingPage />} />
-        <Route path="registro-comerciante" element={<MerchantTrialPage />} />
-        <Route path="probar-gratis" element={<MerchantTrialPage />} />
-        <Route path="merchants" element={<MerchantLandingPage />} />
-        <Route path="negocios" element={<MerchantLandingPage />} />
-        <Route path="funciones-comercios" element={<Navigate to="/comerciantes" replace />} />
-        <Route path="pricing" element={<Navigate to="/comerciantes" replace />} />
-        <Route path="mapa" element={<StoreScannerMap />} />
+        <Route path="portal" element={<Navigate to="/" replace />} />
+        <Route path="explorar" element={<Navigate to="/" replace />} />
+        <Route path="feed" element={<Navigate to="/" replace />} />
+        <Route path="app" element={<Navigate to="/" replace />} />
+        <Route path="directorio" element={<Navigate to="/" replace />} />
+        <Route path="profile" element={<Navigate to="/" replace />} />
+        <Route path="chats" element={<Navigate to="/" replace />} />
+        <Route path="comerciantes" element={<Navigate to="/" replace />} />
+        <Route path="registro-comerciante" element={<Navigate to="/" replace />} />
+        <Route path="probar-gratis" element={<Navigate to="/" replace />} />
+        <Route path="merchants" element={<Navigate to="/" replace />} />
+        <Route path="negocios" element={<Navigate to="/" replace />} />
+        <Route path="funciones-comercios" element={<Navigate to="/" replace />} />
+        <Route path="pricing" element={<Navigate to="/" replace />} />
+        <Route path="mapa" element={<Navigate to="/" replace />} />
         <Route path="legal/:tipo" element={<LegalPage />} />
         <Route path="tienda/:slug" element={<PublicStore />} />
         <Route path="vitrina/:slug" element={<PublicStore />} />
