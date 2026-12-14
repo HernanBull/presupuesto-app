@@ -4,6 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const DISMISSED_KEY = 'axon_pwa_banner_dismissed_until';
 const DISMISS_DAYS = 7;
+// Pausado temporalmente: todavía no se requiere que los usuarios descarguen el nuevo PWA
+const PWA_INSTALL_BANNER_ENABLED = false;
 
 function isIOS() {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
@@ -20,6 +22,7 @@ export default function PwaInstallBanner() {
   const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
+    if (!PWA_INSTALL_BANNER_ENABLED) return;
     // Si ya está instalada como PWA, no mostrar nada
     if (isInStandaloneMode()) return;
 
@@ -70,7 +73,7 @@ export default function PwaInstallBanner() {
     localStorage.setItem(DISMISSED_KEY, String(until));
   };
 
-  if (installed || isInStandaloneMode()) return null;
+  if (!PWA_INSTALL_BANNER_ENABLED || installed || isInStandaloneMode()) return null;
 
   return (
     <AnimatePresence>
@@ -93,11 +96,11 @@ export default function PwaInstallBanner() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl overflow-hidden shrink-0 shadow-lg shadow-amber-900/30 border border-amber-500/20">
-                    <img src="/icon-192x192.png" alt="AxonMarket" className="w-full h-full object-cover" />
+                    <img src="/icon-192x192.png" alt="Vitrina Digital" className="w-full h-full object-cover" />
                   </div>
                   <div>
-                    <p className="text-white font-extrabold text-sm leading-tight">AxonMarket</p>
-                    <p className="text-zinc-400 text-xs mt-0.5">Tu marketplace local</p>
+                    <p className="text-white font-extrabold text-sm leading-tight">Vitrina Digital</p>
+                    <p className="text-zinc-400 text-xs mt-0.5">Catálogo y pedidos en línea</p>
                   </div>
                 </div>
                 <button
@@ -113,7 +116,7 @@ export default function PwaInstallBanner() {
               {isIOSDevice ? (
                 <div className="mt-3 bg-zinc-900/60 rounded-2xl p-3 border border-white/5">
                   <p className="text-zinc-300 text-xs leading-relaxed">
-                    Instala AxonMarket en tu iPhone: toca{' '}
+                    Instala la app en tu iPhone: toca{' '}
                     <span className="inline-flex items-center gap-1 font-bold text-amber-400">
                       <Share size={12} /> Compartir
                     </span>{' '}

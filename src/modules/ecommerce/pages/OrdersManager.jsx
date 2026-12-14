@@ -78,7 +78,7 @@ export default function OrdersManager() {
   // Cargar pedidos desde el backend
   useEffect(() => {
     const workspaceId = localStorage.getItem('activeWorkspace') || 'default_workspace';
-    
+
     const loadOrders = async () => {
       setIsLoading(true);
       try {
@@ -93,8 +93,8 @@ export default function OrdersManager() {
           const targetDateStr = filterMode === 'today'
             ? currentLocalDate
             : filterMode === 'yesterday'
-            ? getYesterdayDateString()
-            : filterDate;
+              ? getYesterdayDateString()
+              : filterDate;
 
           const [y, m, d] = targetDateStr.split('-').map(Number);
           const start = new Date(y, m - 1, d, 0, 0, 0, 0);
@@ -103,9 +103,9 @@ export default function OrdersManager() {
         }
 
         const { data, error } = await query.order('date', { ascending: false });
-          
+
         if (error) throw error;
-        
+
         // Excluir ventas de mostrador (POS): el tablero Kanban es exclusivo para pedidos de clientes (delivery / pickup / tienda virtual)
         const onlineOrdersOnly = (data || []).filter(order => {
           const type = (order.order_type || '').toLowerCase();
@@ -129,7 +129,7 @@ export default function OrdersManager() {
           pickerId: order.picker_id || (typeof order.shipping_info === 'object' ? order.shipping_info?.picker_id : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.picker_id; } catch { return null; } })() : null),
           isMobile: order.ismobile
         }));
-        
+
         setOrders(mappedOrders);
       } catch (err) {
         console.error('Error fetching orders:', err);
@@ -138,10 +138,10 @@ export default function OrdersManager() {
         setIsLoading(false);
       }
     };
-    
+
     loadOrders();
   }, [filterMode, filterDate, currentLocalDate]);
-  
+
   // Modal de detalles
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showQrModal, setShowQrModal] = useState(false);
@@ -162,11 +162,11 @@ export default function OrdersManager() {
 
       const { data: ws } = await supabase.from('workspaces').select('id, name, map_address, latitude, longitude, config').eq('id', targetWsId).maybeSingle();
       if (!ws) return null;
-      
+
       const storeName = ws.config?.expediente?.storeName || ws.config?.expediente?.razonSocial || ws.name || 'Tienda AxonPOS';
       const storeAddress = ws.map_address || ws.config?.location?.address || ws.config?.address || ws.config?.expediente?.address || 'Mostrador Principal';
       const storePhone = ws.config?.expediente?.phone || ws.config?.expediente?.whatsapp || ws.config?.contact?.phone || '';
-      
+
       const lat = ws.latitude || ws.config?.location?.lat || ws.config?.expediente?.gps?.lat;
       const lng = ws.longitude || ws.config?.location?.lng || ws.config?.expediente?.gps?.lng;
       const location = (lat && lng) ? { lat: Number(lat), lng: Number(lng) } : null;
@@ -190,13 +190,13 @@ export default function OrdersManager() {
     let phone = 'No indicado';
     let docId = '';
     let address = order.address || 'Sin dirección';
-    
+
     try {
       const details = typeof order.paymentDetails === 'string' ? JSON.parse(order.paymentDetails) : (order.paymentDetails || {});
       if (details.phone) phone = details.phone;
       if (details.docId) docId = details.docId;
       if (details.address) address = details.address;
-    } catch(e) {}
+    } catch (e) { }
 
     const wsId = order.workspace_id || order.workspaceId || localStorage.getItem('activeWorkspace');
     const pickupInfo = await resolveStorePickupInfo(wsId);
@@ -278,40 +278,40 @@ export default function OrdersManager() {
           if (targetOrder && targetOrder.status !== 'Enviado') {
             handleSendToDelivery(targetOrder);
           }
-          return prevOrders.map(order => 
+          return prevOrders.map(order =>
             order.id === payload.payload.orderId ? { ...order, status: 'Enviado' } : order
           );
         });
       }
     })
-    .on('broadcast', { event: 'NEW_ECOMMERCE_ORDER' }, (payload) => {
-      if (payload?.payload) {
-        handleIncomingNewOrder(payload.payload);
-      }
-    })
-    .on('broadcast', { event: 'PICKER_ASSIGNED' }, (payload) => {
-      const { orderId, orderNumber, pickerName, pickerId } = payload.payload || {};
-      if (orderId || orderNumber) {
-        setOrders(prevOrders => prevOrders.map(order => {
-          if (order.id === orderId || order.orderNumber === orderNumber || order.id === orderNumber) {
-            const currentShipping = typeof order.shippingInfo === 'object' ? (order.shippingInfo || {}) : {};
-            const updatedShipping = {
-              ...currentShipping,
-              picker_name: pickerName,
-              picker_id: pickerId
-            };
-            return {
-              ...order,
-              pickerName: pickerName || order.pickerName,
-              pickerId: pickerId || order.pickerId,
-              status: order.status === 'Pendiente' ? 'Preparando' : order.status,
-              shippingInfo: updatedShipping
-            };
-          }
-          return order;
-        }));
-      }
-    }).subscribe();
+      .on('broadcast', { event: 'NEW_ECOMMERCE_ORDER' }, (payload) => {
+        if (payload?.payload) {
+          handleIncomingNewOrder(payload.payload);
+        }
+      })
+      .on('broadcast', { event: 'PICKER_ASSIGNED' }, (payload) => {
+        const { orderId, orderNumber, pickerName, pickerId } = payload.payload || {};
+        if (orderId || orderNumber) {
+          setOrders(prevOrders => prevOrders.map(order => {
+            if (order.id === orderId || order.orderNumber === orderNumber || order.id === orderNumber) {
+              const currentShipping = typeof order.shippingInfo === 'object' ? (order.shippingInfo || {}) : {};
+              const updatedShipping = {
+                ...currentShipping,
+                picker_name: pickerName,
+                picker_id: pickerId
+              };
+              return {
+                ...order,
+                pickerName: pickerName || order.pickerName,
+                pickerId: pickerId || order.pickerId,
+                status: order.status === 'Pendiente' ? 'Preparando' : order.status,
+                shippingInfo: updatedShipping
+              };
+            }
+            return order;
+          }));
+        }
+      }).subscribe();
 
     const onCustomNewOrder = (e) => {
       if (e.detail) {
@@ -329,7 +329,7 @@ export default function OrdersManager() {
   // Telegram Listener para Entregas
   useEffect(() => {
     const handleComplete = (completedOrderId) => {
-      setOrders(prevOrders => prevOrders.map(order => 
+      setOrders(prevOrders => prevOrders.map(order =>
         order.id === completedOrderId ? { ...order, status: 'Entregado' } : order
       ));
 
@@ -385,20 +385,20 @@ export default function OrdersManager() {
       const orderToMove = orders.find(o => o.id === draggedOrderId);
       if (!orderToMove || orderToMove.status === targetStatus) return;
       const previousStatus = orderToMove.status;
-      
+
       let newDeliveryPin = orderToMove.deliveryPin;
       if (!newDeliveryPin && (targetStatus === 'Preparando' || targetStatus === 'Enviado')) {
         newDeliveryPin = Math.floor(100000 + Math.random() * 900000).toString();
       }
-      
+
       // Update optimista
       const isNowApproved = previousStatus === 'Pendiente' && ['Preparando', 'Enviado', 'Entregado'].includes(targetStatus);
       const newPaymentStatus = isNowApproved ? 'approved' : orderToMove.paymentStatus;
 
-      setOrders(orders.map(order => 
+      setOrders(orders.map(order =>
         order.id === draggedOrderId ? { ...order, status: targetStatus, deliveryPin: newDeliveryPin, paymentStatus: newPaymentStatus } : order
       ));
-      
+
       try {
         const payload = { status: targetStatus };
         if (isNowApproved) {
@@ -410,7 +410,7 @@ export default function OrdersManager() {
           .from('ecommerce_orders_v2')
           .update(payload)
           .eq('id', draggedOrderId);
-        
+
         if (error) {
           alert('Error al actualizar pedido: ' + error.message);
           // Revertir
@@ -450,10 +450,10 @@ export default function OrdersManager() {
     const isNowApproved = orderToMove.status === 'Pendiente' && ['Preparando', 'Enviado', 'Entregado'].includes(newStatus);
     const newPaymentStatus = isNowApproved ? 'approved' : orderToMove.paymentStatus;
 
-    setOrders(orders.map(order => 
+    setOrders(orders.map(order =>
       order.id === id ? { ...order, status: newStatus, deliveryPin: newDeliveryPin, paymentStatus: newPaymentStatus } : order
     ));
-    
+
     const payload = { status: newStatus };
     if (isNowApproved) {
       payload.paymentstatus = 'approved';
@@ -461,7 +461,7 @@ export default function OrdersManager() {
     if (newDeliveryPin && newDeliveryPin !== orderToMove.deliveryPin) payload.delivery_pin = newDeliveryPin;
 
     // Update en backend
-    supabase.from('ecommerce_orders_v2').update(payload).eq('id', id).then(({error}) => {
+    supabase.from('ecommerce_orders_v2').update(payload).eq('id', id).then(({ error }) => {
       if (!error && isNowApproved) {
         deductInventory(orderToMove.items);
       }
@@ -480,7 +480,7 @@ export default function OrdersManager() {
   const verifyPayment = async (id, action) => {
     let newPaymentStatus;
     let newStatus = undefined;
-    
+
     if (action === 'approve') {
       newPaymentStatus = 'approved';
       newStatus = 'Preparando';
@@ -506,14 +506,14 @@ export default function OrdersManager() {
 
     setOrders(orders.map(order => {
       if (order.id === id) {
-        const updatedOrder = { 
-          ...order, 
+        const updatedOrder = {
+          ...order,
           paymentStatus: newPaymentStatus,
           ...(newStatus && { status: newStatus }),
           ...(newDeliveryPin && { deliveryPin: newDeliveryPin })
         };
         if (selectedOrder && selectedOrder.id === id) {
-           setSelectedOrder(updatedOrder);
+          setSelectedOrder(updatedOrder);
         }
         return updatedOrder;
       }
@@ -529,17 +529,17 @@ export default function OrdersManager() {
         .from('ecommerce_orders_v2')
         .update(updatePayload)
         .eq('id', id);
-        
+
       if (error) {
         alert('Error al actualizar pedido: ' + error.message);
         // Revertir
         setOrders(prev => prev.map(order => {
-           if (order.id === id) {
-              const reverted = { ...order, status: previousStatus, paymentStatus: previousPaymentStatus };
-              if (selectedOrder && selectedOrder.id === id) setSelectedOrder(reverted);
-              return reverted;
-           }
-           return order;
+          if (order.id === id) {
+            const reverted = { ...order, status: previousStatus, paymentStatus: previousPaymentStatus };
+            if (selectedOrder && selectedOrder.id === id) setSelectedOrder(reverted);
+            return reverted;
+          }
+          return order;
         }));
       } else {
         // Lógica Anti-Spam: Restar inventario al aprobar el pago (pasa de Pendiente a Preparando)
@@ -549,15 +549,15 @@ export default function OrdersManager() {
         // Notificar en vivo al Dashboard y vistas
         window.dispatchEvent(new CustomEvent('axon_order_updated', { detail: { id, status: newStatus || previousStatus, paymentstatus: newPaymentStatus } }));
       }
-    } catch(err) {
+    } catch (err) {
       console.error(err);
       setOrders(prev => prev.map(order => order.id === id ? { ...order, status: previousStatus, paymentStatus: previousPaymentStatus } : order));
     }
   };
 
   const filteredOrders = useMemo(() => {
-    const result = orders.filter(o => 
-      o.id.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    const result = orders.filter(o =>
+      o.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (o.customer || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
 
@@ -609,15 +609,6 @@ export default function OrdersManager() {
     <div className="p-3.5 sm:p-6 md:p-8 max-w-[1600px] mx-auto space-y-4 sm:space-y-6 pb-32 md:pb-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/pos')}
-            className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-orange-600 hover:border-orange-400 transition-colors cursor-pointer shadow-xs shrink-0 flex items-center justify-center gap-1.5 text-xs font-bold"
-            title="Volver al POS Kiosco"
-          >
-            <ArrowLeft size={16} />
-            <span className="hidden sm:inline">POS Kiosco</span>
-          </button>
           <div>
             <h2 className="text-2xl font-bold text-slate-800 dark:text-white tracking-tight">
               Gestión de Pedidos
@@ -625,12 +616,12 @@ export default function OrdersManager() {
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Arrastra y suelta las tarjetas para actualizar el estado del envío.</p>
           </div>
         </div>
-        
+
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-60 min-w-[180px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={17} />
-              <input 
+              <input
                 type="text"
                 placeholder="Buscar pedido o cliente..."
                 className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 transition-shadow dark:text-white shadow-sm"
@@ -638,7 +629,7 @@ export default function OrdersManager() {
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            
+
             {/* Filtro Hoy / Ayer / Todos + Calendario */}
             <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl shrink-0">
               <button
@@ -647,11 +638,10 @@ export default function OrdersManager() {
                   setFilterMode('today');
                   setFilterDate(currentLocalDate);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  filterMode === 'today'
-                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${filterMode === 'today'
+                  ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
                 title="Ver pedidos de hoy"
               >
                 Hoy
@@ -662,11 +652,10 @@ export default function OrdersManager() {
                   setFilterMode('yesterday');
                   setFilterDate(getYesterdayDateString());
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  filterMode === 'yesterday'
-                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${filterMode === 'yesterday'
+                  ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
                 title="Ver pedidos de ayer"
               >
                 Ayer
@@ -674,11 +663,10 @@ export default function OrdersManager() {
               <button
                 type="button"
                 onClick={() => setFilterMode('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  filterMode === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${filterMode === 'all'
+                  ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
                 title="Ver todos los pedidos sin filtro de fecha"
               >
                 Todos
@@ -686,7 +674,7 @@ export default function OrdersManager() {
 
               <div className="relative flex items-center pl-1 border-l border-slate-200 dark:border-slate-700">
                 <Calendar className="absolute left-2.5 text-slate-400 pointer-events-none" size={14} />
-                <input 
+                <input
                   type="date"
                   value={filterDate}
                   max={currentLocalDate}
@@ -703,16 +691,15 @@ export default function OrdersManager() {
                       }
                     }
                   }}
-                  className={`pl-7 pr-2 py-1 bg-transparent border-none text-xs font-bold outline-none cursor-pointer font-mono ${
-                    filterMode === 'specific' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'
-                  }`}
+                  className={`pl-7 pr-2 py-1 bg-transparent border-none text-xs font-bold outline-none cursor-pointer font-mono ${filterMode === 'specific' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'
+                    }`}
                   title="Seleccionar fecha específica en el calendario"
                 />
               </div>
             </div>
           </div>
-          
-          <button  
+
+          <button
             type="button"
             onClick={() => setShowQrModal(true)}
             className="flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm hover:shadow-md hover:shadow-amber-500/20 active:scale-95 transition-all shrink-0 whitespace-nowrap w-full sm:w-auto"
@@ -750,11 +737,10 @@ export default function OrdersManager() {
             <button
               type="button"
               onClick={() => setActiveTab('Pendiente')}
-              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${
-                activeTab === 'Pendiente'
-                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-400 ring-2 ring-amber-400/30 font-extrabold shadow-xs'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/50 hover:bg-amber-100'
-              }`}
+              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${activeTab === 'Pendiente'
+                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-400 ring-2 ring-amber-400/30 font-extrabold shadow-xs'
+                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/50 hover:bg-amber-100'
+                }`}
               title="Ver Nuevos Pedidos"
             >
               ⏳ Nuevos: <strong>{dayStats.pendingCount}</strong>
@@ -762,11 +748,10 @@ export default function OrdersManager() {
             <button
               type="button"
               onClick={() => setActiveTab('Preparando')}
-              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${
-                activeTab === 'Preparando'
-                  ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 border-blue-400 ring-2 ring-blue-400/30 font-extrabold shadow-xs'
-                  : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800/50 hover:bg-blue-100'
-              }`}
+              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${activeTab === 'Preparando'
+                ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 border-blue-400 ring-2 ring-blue-400/30 font-extrabold shadow-xs'
+                : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800/50 hover:bg-blue-100'
+                }`}
               title="Ver Pedidos en Preparación"
             >
               🧑‍🍳 Prep: <strong>{dayStats.preparingCount}</strong>
@@ -774,11 +759,10 @@ export default function OrdersManager() {
             <button
               type="button"
               onClick={() => setActiveTab('Enviado')}
-              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${
-                activeTab === 'Enviado'
-                  ? 'bg-violet-100 dark:bg-violet-950/60 text-violet-900 dark:text-violet-200 border-violet-400 ring-2 ring-violet-400/30 font-extrabold shadow-xs'
-                  : 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/50 hover:bg-violet-100'
-              }`}
+              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${activeTab === 'Enviado'
+                ? 'bg-violet-100 dark:bg-violet-950/60 text-violet-900 dark:text-violet-200 border-violet-400 ring-2 ring-violet-400/30 font-extrabold shadow-xs'
+                : 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200 dark:border-violet-800/50 hover:bg-violet-100'
+                }`}
               title="Ver Pedidos en Delivery"
             >
               🛵 Delivery: <strong>{dayStats.dispatchedCount}</strong>
@@ -786,11 +770,10 @@ export default function OrdersManager() {
             <button
               type="button"
               onClick={() => setActiveTab('Entregado')}
-              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${
-                activeTab === 'Entregado'
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 border-emerald-400 ring-2 ring-emerald-400/30 font-extrabold shadow-xs'
-                  : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/50 hover:bg-emerald-100'
-              }`}
+              className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 border ${activeTab === 'Entregado'
+                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 border-emerald-400 ring-2 ring-emerald-400/30 font-extrabold shadow-xs'
+                : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/50 hover:bg-emerald-100'
+                }`}
               title="Ver Pedidos Entregados"
             >
               ✅ Entregados: <strong>{dayStats.deliveredCount}</strong>
@@ -818,19 +801,17 @@ export default function OrdersManager() {
                 key={col.id}
                 type="button"
                 onClick={() => setActiveTab(col.id)}
-                className={`flex items-center justify-between p-3 rounded-2xl text-xs font-bold transition-all cursor-pointer border ${
-                  isCurrent
-                    ? `${col.bg} ${col.color} ${col.border} shadow-sm ring-2 ring-orange-500/20 font-black scale-[1.01]`
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
-                }`}
+                className={`flex items-center justify-between p-3 rounded-2xl text-xs font-bold transition-all cursor-pointer border ${isCurrent
+                  ? `${col.bg} ${col.color} ${col.border} shadow-sm ring-2 ring-orange-500/20 font-black scale-[1.01]`
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200/80 dark:border-slate-800 hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-center gap-2 truncate">
                   <col.icon size={16} className={col.color} />
                   <span className="truncate">{col.title}</span>
                 </div>
-                <span className={`text-xs font-black px-2 py-0.5 rounded-lg shrink-0 ${
-                  isCurrent ? 'bg-white/80 dark:bg-black/30 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                }`}>
+                <span className={`text-xs font-black px-2 py-0.5 rounded-lg shrink-0 ${isCurrent ? 'bg-white/80 dark:bg-black/30 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                  }`}>
                   {count}
                 </span>
               </button>
@@ -845,13 +826,12 @@ export default function OrdersManager() {
           const colOrders = filteredOrders.filter(o => o.status === col.id);
           // En móvil, solo mostrar la columna activa
           const isHiddenOnMobile = col.id !== activeTab;
-          
+
           return (
-            <div 
-              key={col.id} 
-              className={`bg-slate-50/50 dark:bg-slate-900/30 rounded-2xl border ${col.border} flex flex-col h-full min-h-[340px] md:min-h-[600px] ${
-                isHiddenOnMobile ? 'hidden md:flex' : 'flex'
-              }`}
+            <div
+              key={col.id}
+              className={`bg-slate-50/50 dark:bg-slate-900/30 rounded-2xl border ${col.border} flex flex-col h-full min-h-[340px] md:min-h-[600px] ${isHiddenOnMobile ? 'hidden md:flex' : 'flex'
+                }`}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, col.id)}
             >
@@ -864,10 +844,10 @@ export default function OrdersManager() {
                   {colOrders.length}
                 </span>
               </div>
-              
+
               <div className="p-3 flex-1 flex flex-col gap-3 overflow-y-auto">
                 {colOrders.map(order => (
-                  <div 
+                  <div
                     key={order.id}
                     draggable
                     onDragStart={(e) => handleDragStart(e, order.id)}
@@ -877,20 +857,19 @@ export default function OrdersManager() {
                       <span className="text-xs font-black text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-md">{order.id}</span>
                       <span className="text-sm font-black text-slate-800 dark:text-white">${order.total.toFixed(2)}</span>
                     </div>
-                    
+
                     <p className="text-sm font-bold text-slate-700 dark:text-slate-200 mb-1">
                       {order.isMobile ? <Smartphone size={12} className="inline mr-1" /> : null}
                       {order.customer}
                     </p>
                     <p className="text-xs text-slate-500 mb-2">{order.items?.length || 0} {(order.items?.length || 0) === 1 ? 'artículo' : 'artículos'} • 🕒 {formatOrderTime(order.dateRaw || order.date)}</p>
-                    
+
                     {/* Badge de Trazabilidad del Picker / Empacador */}
                     {(col.id === 'Preparando' || col.id === 'Enviado') && (
-                      <div className={`mb-2 px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs font-bold ${
-                        (order.pickerName || order.shippingInfo?.picker_name)
-                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
-                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60'
-                      }`}>
+                      <div className={`mb-2 px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs font-bold ${(order.pickerName || order.shippingInfo?.picker_name)
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60'
+                        }`}>
                         <div className="flex items-center gap-1.5 truncate">
                           <span>👷‍♂️</span>
                           <span className="truncate">
@@ -920,7 +899,7 @@ export default function OrdersManager() {
                         </span>
                       </div>
                     )}
-                    
+
                     {order.paymentMethod === 'pago_movil' && (order.paymentStatus === 'pending' || order.paymentStatus === 'review' || order.paymentStatus === 'fraud') && (
                       <div className={`mb-3 p-3 border rounded-xl flex flex-col gap-2 ${order.paymentStatus === 'review' ? 'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/50' : order.paymentStatus === 'fraud' ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50' : 'bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-700'}`}>
                         <div className="flex items-center gap-1.5 mb-1">
@@ -932,7 +911,7 @@ export default function OrdersManager() {
                             <><Clock size={14} className="text-amber-600 dark:text-amber-400" /><span className="text-xs font-bold text-amber-700 dark:text-amber-400">Pago por verificar</span></>
                           )}
                         </div>
-                        
+
                         <div className="flex justify-between items-start gap-2">
                           <div className="space-y-1 text-xs">
                             <p className="flex items-center gap-1"><span className="text-slate-500">Ref:</span> <span className="font-bold text-slate-800 dark:text-white">{order.paymentDetails?.ref || 'N/A'}</span>
@@ -946,7 +925,7 @@ export default function OrdersManager() {
                             {order.paymentDetails?.titular && <p><span className="text-slate-500">Titular:</span> <span className="font-bold text-slate-800 dark:text-white">{order.paymentDetails.titular}</span></p>}
                             {order.paymentDetails?.docId && <p><span className="text-slate-500">CI:</span> <span className="font-bold text-slate-800 dark:text-white">{order.paymentDetails.docId}</span></p>}
                           </div>
-                          
+
                           {order.paymentDetails?.capture && (
                             <a href={order.paymentDetails.capture} target="_blank" rel="noreferrer" className="w-12 h-12 rounded-lg bg-slate-200 dark:bg-slate-700 overflow-hidden flex-shrink-0 block hover:opacity-80 transition-opacity">
                               <img src={order.paymentDetails.capture} alt="Capture" className="w-full h-full object-cover" />
@@ -956,53 +935,53 @@ export default function OrdersManager() {
 
                         {order.paymentStatus === 'pending' && (
                           <div className="flex gap-1.5 mt-2">
-                             <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'approve'); }} className="flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors">
-                               <Check size={12} /> Aprobar
-                             </button>
-                             <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'review'); }} className="flex-1 bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/30 dark:text-orange-400 py-1.5 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center transition-colors leading-none text-center" title="Marcar como dudoso/tercero">
-                               <span>Revisión</span><span className="opacity-70">(Tercero)</span>
-                             </button>
+                            <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'approve'); }} className="flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors">
+                              <Check size={12} /> Aprobar
+                            </button>
+                            <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'review'); }} className="flex-1 bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/30 dark:text-orange-400 py-1.5 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center transition-colors leading-none text-center" title="Marcar como dudoso/tercero">
+                              <span>Revisión</span><span className="opacity-70">(Tercero)</span>
+                            </button>
                           </div>
                         )}
                         {order.paymentStatus === 'review' && (
                           <div className="flex gap-1.5 mt-2">
-                             <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'approve'); }} className="flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors">
-                               <Check size={12} /> Válido
-                             </button>
-                             <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'fraud'); }} className="flex-1 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors text-center" title="Denunciar Fraude">
-                               <AlertCircle size={12} /> Fraude
-                             </button>
+                            <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'approve'); }} className="flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors">
+                              <Check size={12} /> Válido
+                            </button>
+                            <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'fraud'); }} className="flex-1 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors text-center" title="Denunciar Fraude">
+                              <AlertCircle size={12} /> Fraude
+                            </button>
                           </div>
                         )}
                       </div>
                     )}
-                    
+
                     <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
-                      <button 
+                      <button
                         onClick={() => setSelectedOrder(order)}
                         className="text-xs font-bold text-violet-600 hover:text-violet-700 dark:text-violet-400 dark:hover:text-violet-300 flex items-center gap-1"
                       >
                         <Eye size={14} /> Ver Detalles
                       </button>
-                      
+
                       {/* Mobile quick-move buttons (hidden on desktop drag & drop) */}
                       <div className="lg:hidden flex gap-1">
-                         {col.id !== 'Entregado' && (
-                           <button 
-                             onClick={() => {
-                               const nextIdx = columns.findIndex(c => c.id === col.id) + 1;
-                               if(columns[nextIdx]) moveOrder(order.id, columns[nextIdx].id);
-                             }}
-                             className="p-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-400"
-                           >
-                             <ChevronRight size={14} />
-                           </button>
-                         )}
+                        {col.id !== 'Entregado' && (
+                          <button
+                            onClick={() => {
+                              const nextIdx = columns.findIndex(c => c.id === col.id) + 1;
+                              if (columns[nextIdx]) moveOrder(order.id, columns[nextIdx].id);
+                            }}
+                            className="p-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-400"
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
                 ))}
-                
+
                 {colOrders.length === 0 && (
                   <div className="h-full flex flex-col items-center justify-center text-center p-6 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl opacity-50">
                     <p className="text-xs font-medium text-slate-500">Arrastra pedidos aquí</p>
@@ -1025,13 +1004,12 @@ export default function OrdersManager() {
           <div className="space-y-6">
             <div className="flex justify-between items-start -mt-2">
               <p className="text-xs text-slate-500">{selectedOrder.date}</p>
-              <span className={`text-[10px] font-bold px-3 py-1 rounded-full ${
-                columns.find(c => c.id === selectedOrder.status)?.bg
-              } ${columns.find(c => c.id === selectedOrder.status)?.color}`}>
+              <span className={`text-[10px] font-bold px-3 py-1 rounded-full ${columns.find(c => c.id === selectedOrder.status)?.bg
+                } ${columns.find(c => c.id === selectedOrder.status)?.color}`}>
                 {selectedOrder.status}
               </span>
             </div>
-            
+
             <div>
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Cliente y Entrega</h4>
               <div className="bg-slate-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-slate-100 dark:border-white/5">
@@ -1042,13 +1020,13 @@ export default function OrdersManager() {
                 <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
                   <span className="font-bold">Dirección / Notas:</span> {selectedOrder.address}
                 </p>
-                
+
                 {(selectedOrder.shippingInfo && selectedOrder.shippingInfo.location) && (
-                   <a href={`https://maps.google.com/?q=${selectedOrder.shippingInfo.location.lat},${selectedOrder.shippingInfo.location.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 mt-4 text-xs font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-3 py-2 rounded-xl hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors w-full justify-center md:w-auto">
-                     <MapPin size={16} /> Ver en Google Maps
-                   </a>
+                  <a href={`https://maps.google.com/?q=${selectedOrder.shippingInfo.location.lat},${selectedOrder.shippingInfo.location.lng}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 mt-4 text-xs font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-3 py-2 rounded-xl hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors w-full justify-center md:w-auto">
+                    <MapPin size={16} /> Ver en Google Maps
+                  </a>
                 )}
-                
+
                 {/* Nuevos campos de E-commerce avanzado */}
                 {(selectedOrder.booking_date || selectedOrder.table_number || selectedOrder.order_type) && (
                   <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-800/30 rounded-xl text-sm text-amber-900 dark:text-amber-200">
@@ -1110,101 +1088,101 @@ export default function OrdersManager() {
                 </div>
               </div>
             </div>
-              
+
             {(selectedOrder.paymentMethod === 'pago_movil' || selectedOrder.paymentMethod === 'zelle') && (
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1"><CreditCard size={14}/> Detalles del Pago ({selectedOrder.paymentMethod === 'zelle' ? 'Zelle' : 'Pago Móvil'})</h4>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1"><CreditCard size={14} /> Detalles del Pago ({selectedOrder.paymentMethod === 'zelle' ? 'Zelle' : 'Pago Móvil'})</h4>
                 <div className="bg-slate-50 dark:bg-zinc-900/50 p-4 rounded-xl border border-slate-100 dark:border-white/5 flex flex-col sm:flex-row gap-4">
-                   <div className="flex-1 space-y-2">
-                      <div className="flex justify-between text-sm items-center">
-                        <span className="text-slate-500 dark:text-slate-400">Referencia:</span>
-                        <div className="flex items-center gap-1">
-                          <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.ref || 'N/A'}</span>
-                          {selectedOrder.paymentDetails?.ref && (
-                            <button onClick={() => { navigator.clipboard.writeText(selectedOrder.paymentDetails.ref); alert('Copiado: ' + selectedOrder.paymentDetails.ref); }} className="text-slate-400 hover:text-amber-500 p-1 rounded transition-colors" title="Copiar Referencia">
-                              <Copy size={16} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {selectedOrder.paymentMethod === 'pago_movil' && (
-                         <>
-                            <div className="flex justify-between text-sm">
-                              <span className="text-slate-500 dark:text-slate-400">Banco:</span>
-                              <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.bank || 'N/A'}</span>
-                            </div>
-                            <div className="flex justify-between text-sm">
-                              <span className="text-slate-500 dark:text-slate-400">Titular:</span>
-                              <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.titular || selectedOrder.customer || 'N/A'}</span>
-                            </div>
-                            <div className="flex justify-between text-sm">
-                              <span className="text-slate-500 dark:text-slate-400">CI/RIF:</span>
-                              <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.docId || 'N/A'}</span>
-                            </div>
-                            <div className="flex justify-between text-sm">
-                              <span className="text-slate-500 dark:text-slate-400">Teléfono:</span>
-                              <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.phone || 'N/A'}</span>
-                            </div>
-                         </>
-                      )}
-                      <div className="flex justify-between text-sm items-center pt-2 mt-2 border-t border-slate-200 dark:border-white/5">
-                        <span className="text-slate-500 dark:text-slate-400">Estado:</span>
-                        {selectedOrder.paymentStatus === 'pending' ? (
-                          <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1"><Clock size={14}/> Por Verificar</span>
-                        ) : selectedOrder.paymentStatus === 'review' ? (
-                          <span className="text-orange-600 dark:text-orange-400 font-bold flex items-center gap-1"><AlertCircle size={14}/> En Revisión</span>
-                        ) : selectedOrder.paymentStatus === 'fraud' ? (
-                          <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1"><AlertCircle size={14}/> Fraude</span>
-                        ) : selectedOrder.paymentStatus === 'approved' ? (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1"><CheckCircle2 size={14}/> Aprobado</span>
-                        ) : (
-                          <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1"><X size={14}/> Rechazado</span>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex justify-between text-sm items-center">
+                      <span className="text-slate-500 dark:text-slate-400">Referencia:</span>
+                      <div className="flex items-center gap-1">
+                        <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.ref || 'N/A'}</span>
+                        {selectedOrder.paymentDetails?.ref && (
+                          <button onClick={() => { navigator.clipboard.writeText(selectedOrder.paymentDetails.ref); alert('Copiado: ' + selectedOrder.paymentDetails.ref); }} className="text-slate-400 hover:text-amber-500 p-1 rounded transition-colors" title="Copiar Referencia">
+                            <Copy size={16} />
+                          </button>
                         )}
                       </div>
-                   </div>
-                   {selectedOrder.paymentDetails?.capture && (
-                     <a href={selectedOrder.paymentDetails.capture} target="_blank" rel="noreferrer" className="w-full sm:w-28 h-40 bg-slate-200 dark:bg-zinc-800 rounded-xl overflow-hidden flex-shrink-0 relative group block cursor-pointer">
-                       <img src={selectedOrder.paymentDetails.capture} alt="Capture" className="w-full h-full object-cover" />
-                       <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <FileImage size={24} className="text-white" />
-                       </div>
-                     </a>
-                   )}
+                    </div>
+                    {selectedOrder.paymentMethod === 'pago_movil' && (
+                      <>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-slate-500 dark:text-slate-400">Banco:</span>
+                          <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.bank || 'N/A'}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-slate-500 dark:text-slate-400">Titular:</span>
+                          <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.titular || selectedOrder.customer || 'N/A'}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-slate-500 dark:text-slate-400">CI/RIF:</span>
+                          <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.docId || 'N/A'}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-slate-500 dark:text-slate-400">Teléfono:</span>
+                          <span className="font-bold text-slate-800 dark:text-white">{selectedOrder.paymentDetails?.phone || 'N/A'}</span>
+                        </div>
+                      </>
+                    )}
+                    <div className="flex justify-between text-sm items-center pt-2 mt-2 border-t border-slate-200 dark:border-white/5">
+                      <span className="text-slate-500 dark:text-slate-400">Estado:</span>
+                      {selectedOrder.paymentStatus === 'pending' ? (
+                        <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1"><Clock size={14} /> Por Verificar</span>
+                      ) : selectedOrder.paymentStatus === 'review' ? (
+                        <span className="text-orange-600 dark:text-orange-400 font-bold flex items-center gap-1"><AlertCircle size={14} /> En Revisión</span>
+                      ) : selectedOrder.paymentStatus === 'fraud' ? (
+                        <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1"><AlertCircle size={14} /> Fraude</span>
+                      ) : selectedOrder.paymentStatus === 'approved' ? (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1"><CheckCircle2 size={14} /> Aprobado</span>
+                      ) : (
+                        <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1"><X size={14} /> Rechazado</span>
+                      )}
+                    </div>
+                  </div>
+                  {selectedOrder.paymentDetails?.capture && (
+                    <a href={selectedOrder.paymentDetails.capture} target="_blank" rel="noreferrer" className="w-full sm:w-28 h-40 bg-slate-200 dark:bg-zinc-800 rounded-xl overflow-hidden flex-shrink-0 relative group block cursor-pointer">
+                      <img src={selectedOrder.paymentDetails.capture} alt="Capture" className="w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <FileImage size={24} className="text-white" />
+                      </div>
+                    </a>
+                  )}
                 </div>
                 {selectedOrder.paymentStatus === 'pending' && (
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-2">
-                     <button onClick={() => openChat(selectedOrder)} className="w-full bg-violet-100 text-violet-700 hover:bg-violet-200 dark:bg-violet-900/20 dark:text-violet-400 dark:hover:bg-violet-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
-                       <MessageSquare size={16} /> Abrir Chat
-                     </button>
-                     <button onClick={() => verifyPayment(selectedOrder.id, 'approve')} className="w-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
-                       <Check size={16} /> Aprobar Pago
-                     </button>
-                     <button onClick={() => verifyPayment(selectedOrder.id, 'review')} className="w-full bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/20 dark:text-orange-400 dark:hover:bg-orange-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
-                       <AlertCircle size={16} /> Duda/Tercero
-                     </button>
+                    <button onClick={() => openChat(selectedOrder)} className="w-full bg-violet-100 text-violet-700 hover:bg-violet-200 dark:bg-violet-900/20 dark:text-violet-400 dark:hover:bg-violet-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <MessageSquare size={16} /> Abrir Chat
+                    </button>
+                    <button onClick={() => verifyPayment(selectedOrder.id, 'approve')} className="w-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <Check size={16} /> Aprobar Pago
+                    </button>
+                    <button onClick={() => verifyPayment(selectedOrder.id, 'review')} className="w-full bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/20 dark:text-orange-400 dark:hover:bg-orange-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <AlertCircle size={16} /> Duda/Tercero
+                    </button>
                   </div>
                 )}
                 {selectedOrder.paymentStatus === 'review' && (
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-2">
-                     <button onClick={() => verifyPayment(selectedOrder.id, 'approve')} className="w-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
-                       <Check size={16} /> Marcar Válido
-                     </button>
-                     <button onClick={() => verifyPayment(selectedOrder.id, 'fraud')} className="w-full bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
-                       <AlertCircle size={16} /> Denunciar Fraude
-                     </button>
+                    <button onClick={() => verifyPayment(selectedOrder.id, 'approve')} className="w-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <Check size={16} /> Marcar Válido
+                    </button>
+                    <button onClick={() => verifyPayment(selectedOrder.id, 'fraud')} className="w-full bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <AlertCircle size={16} /> Denunciar Fraude
+                    </button>
                   </div>
                 )}
               </div>
             )}
-            
+
             {selectedOrder.paymentMethod === 'cash' && (
-               <div>
-                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1"><CreditCard size={14}/> Método de Pago</h4>
-                 <div className="bg-slate-50 dark:bg-zinc-900/50 p-6 rounded-xl border border-slate-100 dark:border-white/5 flex flex-col items-center justify-center text-center">
-                   <span className="font-extrabold text-slate-800 dark:text-white text-lg">Efectivo / Contra Entrega</span>
-                   <span className="text-sm text-slate-500 mt-2">El cliente pagará al recibir el pedido en destino.</span>
-                 </div>
-               </div>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1"><CreditCard size={14} /> Método de Pago</h4>
+                <div className="bg-slate-50 dark:bg-zinc-900/50 p-6 rounded-xl border border-slate-100 dark:border-white/5 flex flex-col items-center justify-center text-center">
+                  <span className="font-extrabold text-slate-800 dark:text-white text-lg">Efectivo / Contra Entrega</span>
+                  <span className="text-sm text-slate-500 mt-2">El cliente pagará al recibir el pedido en destino.</span>
+                </div>
+              </div>
             )}
 
             <div>
@@ -1243,10 +1221,10 @@ export default function OrdersManager() {
                   </div>
                 ))}
                 {selectedOrder.shippingInfo?.cost !== undefined && (
-                   <div className="pt-3 flex justify-between items-center text-sm">
-                     <span className="text-slate-600 dark:text-slate-400 font-medium">Costo de Envío</span>
-                     <span className="font-bold text-slate-800 dark:text-white">${Number(selectedOrder.shippingInfo.cost).toFixed(2)}</span>
-                   </div>
+                  <div className="pt-3 flex justify-between items-center text-sm">
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">Costo de Envío</span>
+                    <span className="font-bold text-slate-800 dark:text-white">${Number(selectedOrder.shippingInfo.cost).toFixed(2)}</span>
+                  </div>
                 )}
                 <div className="pt-3 flex justify-between items-center text-base">
                   <span className="font-extrabold text-slate-800 dark:text-white">Total a Pagar</span>
@@ -1271,7 +1249,7 @@ export default function OrdersManager() {
           </div>
           <h3 className="text-lg font-extrabold text-slate-800 dark:text-white mb-2 tracking-tight">Vincular Dispositivo</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 mb-8">Escanea este código con el teléfono para preparar los pedidos.</p>
-          
+
           {(() => {
             const currentWs = localStorage.getItem('activeWorkspace') || '';
             const host = (window.location.hostname === 'localhost' ? '192.168.1.101' : window.location.hostname);
@@ -1280,16 +1258,16 @@ export default function OrdersManager() {
             return (
               <>
                 <div className="p-4 bg-white border border-slate-200 dark:border-white/10 rounded-2xl shadow-sm mb-4 relative">
-                  <img 
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(pickingUrl)}`} 
-                    alt="QR Code" 
-                    className="w-48 h-48 object-contain" 
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(pickingUrl)}`}
+                    alt="QR Code"
+                    className="w-48 h-48 object-contain"
                   />
                 </div>
 
-                <a 
-                  href={`/picking?workspace=${currentWs}&ws=${currentWs}`} 
-                  target="_blank" 
+                <a
+                  href={`/picking?workspace=${currentWs}&ws=${currentWs}`}
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold text-xs rounded-xl shadow-sm shadow-amber-500/20 active:scale-95 transition-all mb-6"
                 >
@@ -1299,7 +1277,7 @@ export default function OrdersManager() {
               </>
             );
           })()}
-          
+
           <div className="w-full p-4 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-xl text-xs font-medium text-left border border-amber-200 dark:border-amber-500/20">
             <AlertCircle size={14} className="inline mr-1 -mt-0.5" />
             Asegúrate de ejecutar el servidor con <strong>--host</strong> (ej: <code>npm run dev -- --host</code>) para que tu teléfono tenga acceso por Wi-Fi.

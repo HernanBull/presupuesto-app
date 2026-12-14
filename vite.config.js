@@ -101,15 +101,16 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: 'AxonMarket',
-        short_name: 'AxonMarket',
-        description: 'Tu marketplace local — compra, vende y crece con AxonMarket',
+        id: '/portal',
+        name: 'Vitrina Digital',
+        short_name: 'Vitrina',
+        description: 'Catálogo digital, ofertas y pedidos directos en línea',
         theme_color: '#09090b',
         background_color: '#ffffff',
         display: 'standalone',
         orientation: 'any',
         scope: '/',
-        start_url: '/',
+        start_url: '/portal',
         lang: 'es',
         categories: ['shopping', 'business'],
         icons: [
@@ -136,15 +137,15 @@ export default defineConfig({
             sizes: '512x512',
             type: 'image/png',
             form_factor: 'narrow',
-            label: 'AxonMarket Marketplace'
+            label: 'Vitrina Digital'
           }
         ],
         shortcuts: [
           {
-            name: "Punto de Venta (POS)",
-            short_name: "POS",
-            description: "Acceso al mostrador de ventas y caja",
-            url: "/pos",
+            name: "Portal Principal",
+            short_name: "Portal",
+            description: "Acceso directo a la ruta principal",
+            url: "/portal",
             icons: [{ src: "/icon-192x192.png", sizes: "192x192" }]
           },
           {

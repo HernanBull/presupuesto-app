@@ -17,7 +17,7 @@ export async function onRequest(context) {
   const reservedPaths = [
     'dashboard', 'pos', 'inventory', 'orders', 'more', 'setup', 
     'superadmin', 'merchant', 'notifications', 'prices', 'offers', 
-    'combos', 'customers', 'caja', 'facturacion', 'invoicing', 'shifts'
+    'combos', 'customers', 'caja', 'facturacion', 'invoicing', 'shifts', 'portal'
   ];
 
   let slug = path;
@@ -61,14 +61,14 @@ export async function onRequest(context) {
       }
 
       const title = `${storeName} — Catálogo & Vitrina Oficial`;
-      const description = `Tus precios y stock real en vivo. Armá tu pedido directo desde el catálogo oficial en AxonMarket.`;
+      const description = `Tus precios y stock real en vivo. Armá tu pedido directo desde el catálogo oficial.`;
       const canonicalUrl = `https://axonmarket.vip/${slug}`;
       const ogBanner = `https://axonmarket.vip/axonmarket-og-banner.jpg`;
 
       // Replace Open Graph and Twitter tags dynamically
       html = html
         .replace(/<title>.*?<\/title>/gi, `<title>${title}</title>`)
-        .replace(/<meta property="og:site_name"[^>]*>/gi, `<meta property="og:site_name" content="AxonMarket" />`)
+        .replace(/<meta property="og:site_name"[^>]*>/gi, `<meta property="og:site_name" content="Vitrina Digital" />`)
         .replace(/<meta property="og:title"[^>]*>/gi, `<meta property="og:title" content="${title}" />`)
         .replace(/<meta property="og:description"[^>]*>/gi, `<meta property="og:description" content="${description}" />`)
         .replace(/<meta property="og:url"[^>]*>/gi, `<meta property="og:url" content="${canonicalUrl}" />`)

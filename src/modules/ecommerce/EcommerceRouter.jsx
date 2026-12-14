@@ -472,6 +472,7 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
       {/* Rutas para clientes (Compradores) y Enrutamiento Inteligente */}
       <Route element={<CustomerGuard />}>
         <Route index element={<RootIndexResolver />} />
+        <Route path="portal" element={<MarketplaceDirectory />} />
         <Route path="explorar" element={<MarketplaceDirectory />} />
         <Route path="feed" element={<MarketplaceDirectory />} />
         <Route path="app" element={<MarketplaceDirectory />} />
