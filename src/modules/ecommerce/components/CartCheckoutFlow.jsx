@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../../supabaseClient';
 import ConfettiCelebration from './ConfettiCelebration';
+import { playCashRegisterSound } from '../utils/posAudioService';
+import { buildWhatsAppUrl, resolveStoreWhatsApp } from '../utils/whatsappHelper';
 
 /**
  * CartCheckoutFlow.jsx
@@ -98,6 +100,13 @@ export default function CartCheckoutFlow({
   useEffect(() => {
     setLiveOrder(lastPlacedOrder || null);
   }, [lastPlacedOrder]);
+
+  // Sonido de caja registradora al confirmar el pedido (Página 4)
+  useEffect(() => {
+    if (isOpen && flowStep === 4) {
+      playCashRegisterSound();
+    }
+  }, [isOpen, flowStep]);
 
   // Suscripción Realtime para Páginas 4 (Verificación de Pago) y 5 (Tracking en vivo)
   useEffect(() => {
@@ -827,67 +836,93 @@ export default function CartCheckoutFlow({
             </div>
           )}
 
-          {/* ================= PÁGINA 4: VERIFICACIÓN DE PAGO / ÉXITO ================= */}
-          {flowStep === 4 && (() => {
-            const isPaymentVerified =
-              liveOrder?.paymentstatus === 'approved' ||
-              (liveOrder?.status && String(liveOrder.status).toLowerCase() !== 'pendiente');
-            return (
-              <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2 relative">
-                {isPaymentVerified && <ConfettiCelebration duration={4000} />}
+          {/* ================= PÁGINA 4: PEDIDO REALIZADO CON ÉXITO ================= */}
+          {flowStep === 4 && (
+            <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2 relative">
+              <ConfettiCelebration duration={4000} />
 
-                {isPaymentVerified ? (
-                  <div
-                    className="w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl mb-6 animate-bounce"
-                    style={{ backgroundColor: primaryColor || '#2563eb' }}
-                  >
-                    <Check size={38} strokeWidth={3} />
-                  </div>
-                ) : (
-                  <div className="w-20 h-20 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shadow-md mb-6 animate-pulse">
-                    <Clock size={36} strokeWidth={2.5} />
-                  </div>
-                )}
-
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
-                  {isPaymentVerified ? '¡Pedido Realizado con Éxito!' : 'Verificando tu Pago'}
-                </h2>
-                <p className="text-sm text-slate-500 mb-1 max-w-xs">
-                  {isPaymentVerified
-                    ? 'Gracias por tu compra'
-                    : 'El comercio está validando tu comprobante. En cuanto lo apruebe, tu pedido quedará confirmado.'}
-                </p>
-                <p className="text-sm font-bold text-slate-800 mb-8">
-                  Tu número de orden es <span className="font-mono text-blue-600">#{lastPlacedOrder?.id}</span>
-                </p>
-
-                <div className="w-full max-w-xs space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setFlowStep(5)}
-                    className="w-full py-3.5 rounded-full text-sm font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
-                    style={{ backgroundColor: primaryColor || '#2563eb', color: primaryTextColor }}
-                  >
-                    Ver Detalles y Rastrear Pedido
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onContinueShopping}
-                    className="w-full py-3.5 rounded-full text-sm font-bold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    Seguir Comprando
-                  </button>
-                </div>
+              <div
+                className="w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl mb-6 animate-bounce"
+                style={{ backgroundColor: primaryColor || '#2563eb' }}
+              >
+                <Check size={38} strokeWidth={3} />
               </div>
-            );
-          })()}
+
+              <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
+                ¡Pedido Realizado con Éxito!
+              </h2>
+              <p className="text-sm text-slate-500 mb-1 max-w-xs">
+                Gracias por tu compra
+              </p>
+              <p className="text-sm font-bold text-slate-800 mb-8">
+                Tu número de orden es <span className="font-mono text-blue-600">#{lastPlacedOrder?.id}</span>
+              </p>
+
+              <div className="w-full max-w-xs space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setFlowStep(5)}
+                  className="w-full py-3.5 rounded-full text-sm font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+                  style={{ backgroundColor: primaryColor || '#2563eb', color: primaryTextColor }}
+                >
+                  Ver Detalles y Rastrear Pedido
+                </button>
+                <button
+                  type="button"
+                  onClick={onContinueShopping}
+                  className="w-full py-3.5 rounded-full text-sm font-bold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Seguir Comprando
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* ================= PÁGINA 5: RASTREA TU PEDIDO ================= */}
-          {flowStep === 5 && (
+          {flowStep === 5 && (() => {
+            const payStatus = String(liveOrder?.paymentstatus || liveOrder?.paymentStatus || '').toLowerCase();
+            const isPaymentRejected =
+              payStatus === 'rejected' ||
+              payStatus === 'fraud' ||
+              statusStr.includes('rechazad') ||
+              statusStr.includes('cancelad');
+            const supportWaPhone = resolveStoreWhatsApp(config);
+            const supportWaUrl = supportWaPhone
+              ? buildWhatsAppUrl(
+                  supportWaPhone,
+                  `Hola, necesito ayuda con la verificación de pago de mi pedido #${liveOrder?.id || lastPlacedOrder?.id}.`
+                )
+              : null;
+
+            return (
             <div className="space-y-4">
-              <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs">
+              {isPaymentRejected && (
+                <div className="bg-red-50 border border-red-300 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-start gap-2.5 text-red-800">
+                    <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-extrabold text-red-900">Pago no verificado / Comprobante inválido</p>
+                      <p className="text-xs text-red-700 mt-0.5">
+                        El comercio indicó que el comprobante enviado no es válido o no pudo verificarse. Contáctate con soporte para resolverlo.
+                      </p>
+                    </div>
+                  </div>
+                  {supportWaUrl && (
+                    <a
+                      href={supportWaUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Phone size={14} /> Contactar a Soporte (WhatsApp)
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className={`bg-white rounded-2xl p-4 border shadow-2xs ${isPaymentRejected ? 'border-red-300' : 'border-slate-100'}`}>
                 <p className="text-xs font-bold text-slate-400 mb-4">
-                  Orden <span className="text-slate-700 font-mono">#{liveOrder?.id || lastPlacedOrder?.id}</span>
+                  Orden <span className={`font-mono ${isPaymentRejected ? 'text-red-600' : 'text-slate-700'}`}>#{liveOrder?.id || lastPlacedOrder?.id}</span>
                 </p>
 
                 <div className="space-y-4">
@@ -896,20 +931,28 @@ export default function CartCheckoutFlow({
                       {idx < trackingSteps.length - 1 && (
                         <div
                           className={`absolute left-[11px] top-6 bottom-[-18px] w-[2px] ${
-                            st.done ? 'bg-blue-600' : 'bg-slate-200'
+                            isPaymentRejected && idx === 0
+                              ? 'bg-red-500'
+                              : st.done
+                                ? 'bg-blue-600'
+                                : 'bg-slate-200'
                           }`}
                         />
                       )}
                       <div
                         className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 z-10 ${
-                          st.done ? 'bg-blue-600 text-white' : 'bg-white border-2 border-slate-200'
+                          isPaymentRejected && idx === 0
+                            ? 'bg-red-600 text-white'
+                            : st.done
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-white border-2 border-slate-200'
                         }`}
                       >
-                        {st.done && <Check size={12} strokeWidth={3} />}
+                        {isPaymentRejected && idx === 0 ? <X size={12} strokeWidth={3} /> : st.done && <Check size={12} strokeWidth={3} />}
                       </div>
                       <div className="pb-1">
-                        <p className={`text-sm font-bold ${st.done ? 'text-slate-900' : 'text-slate-400'}`}>
-                          {st.title}
+                        <p className={`text-sm font-bold ${isPaymentRejected && idx === 0 ? 'text-red-700' : st.done ? 'text-slate-900' : 'text-slate-400'}`}>
+                          {isPaymentRejected && idx === 0 ? 'Pago Rechazado / No Verificado' : st.title}
                         </p>
                         <p className="text-xs text-slate-500">{st.subtitle}</p>
                       </div>
@@ -976,7 +1019,7 @@ export default function CartCheckoutFlow({
                 </div>
               </div>
 
-              {!isDelivered && liveOrder?.customer_confirmed !== 1 && onConfirmCustomerDelivery && (
+              {!isDelivered && !isPaymentRejected && liveOrder?.customer_confirmed !== 1 && onConfirmCustomerDelivery && (
                 <button
                   type="button"
                   onClick={() => onConfirmCustomerDelivery(liveOrder.id)}
@@ -986,7 +1029,8 @@ export default function CartCheckoutFlow({
                 </button>
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Footer fijo para Páginas 1, 2 y 3 */}

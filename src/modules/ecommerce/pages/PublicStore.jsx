@@ -3807,7 +3807,7 @@ export default function PublicStore() {
           <div className="flex items-center gap-2 sm:gap-2.5">
 
              
-             {/* Presupuesto de Compra + Carrito en todas las vistas (Catálogo, Pedidos, Ofertas) */}
+             {/* Presupuesto de Compra + Pedidos + Carrito en todas las vistas */}
              <div className="flex items-center gap-1.5 sm:gap-2">
                <button
                  type="button"
@@ -3843,7 +3843,34 @@ export default function PublicStore() {
 
                <button
                  type="button"
-                 onClick={() => setIsCartOpen(true)}
+                 onClick={() => {
+                   if (lastPlacedOrder?.id) {
+                     setCartFlowStep(5);
+                     setIsCartOpen(true);
+                   } else {
+                     setCurrentPage('orders');
+                   }
+                 }}
+                 className="relative w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200 flex items-center justify-center active:scale-95 shadow-xs cursor-pointer"
+                 title="Ver estado de mis pedidos"
+               >
+                 <ClipboardList size={16} />
+                 {activeStoreOrdersCount > 0 && (
+                   <span
+                     className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 font-black text-[9px] flex items-center justify-center rounded-full shadow-xs"
+                     style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                   >
+                     {activeStoreOrdersCount}
+                   </span>
+                 )}
+               </button>
+
+               <button
+                 type="button"
+                 onClick={() => {
+                   setCartFlowStep(1);
+                   setIsCartOpen(true);
+                 }}
                  className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white active:scale-95 shadow-sm border border-slate-700/80 cursor-pointer select-none"
                  title="Ver carrito de compras"
                >
@@ -6006,6 +6033,19 @@ export default function PublicStore() {
                               El PIN de seguridad se generará cuando el comercio valide tu pedido.
                             </div>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLastPlacedOrder(order);
+                              setCartFlowStep(5);
+                              setIsCartOpen(true);
+                            }}
+                            className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                            style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                          >
+                            <Bike size={15} /> Rastrear Pedido en Vivo
+                          </button>
                         </div>
 
                       </div>
@@ -6952,24 +6992,19 @@ export default function PublicStore() {
               <span className={`text-[10px] ${currentPage === 'offers' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'offers' ? { color: primaryColor } : {}}>{texts?.nav3 || 'Ofertas'}</span>
             </button>
 
-            {/* 4. Botón para Pedidos / Mis compras del Cliente (De último, con ícono de Moto/Delivery Bike) */}
+            {/* 4. Botón para Redes Sociales / Anuncios del Comercio */}
             <button
-              onClick={() => setCurrentPage('orders')}
+              onClick={() => {
+                setCurrentPage('home');
+                setTimeout(() => {
+                  window.scrollTo({ top: 320, behavior: 'smooth' });
+                }, 120);
+              }}
               className="flex-1 flex flex-col items-center gap-1 p-2 active:scale-90 transition-transform relative cursor-pointer"
-              style={currentPage === 'orders' ? { color: primaryColor } : { color: '#ffffff' }}
+              style={currentPage === 'home' ? { color: primaryColor } : { color: '#ffffff' }}
             >
-              <div className="relative">
-                <Bike size={22} className={currentPage === 'orders' ? "stroke-[2.4]" : "text-white opacity-95"} style={currentPage === 'orders' ? { color: primaryColor } : {}} />
-                {activeStoreOrdersCount > 0 && (
-                  <span 
-                    className="absolute -top-2 -right-2 min-w-4 h-4 px-1 font-black text-[9px] flex items-center justify-center rounded-full shadow-sm animate-pulse"
-                    style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                  >
-                    {activeStoreOrdersCount}
-                  </span>
-                )}
-              </div>
-              <span className={`text-[10px] ${currentPage === 'orders' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'orders' ? { color: primaryColor } : {}}>Pedidos</span>
+              <ShoppingBag size={22} className="text-white opacity-95" />
+              <span className="text-[10px] font-bold text-white">Mercado</span>
             </button>
 
             {/* Botón para cerrar la barra al instante y liberar pantalla */}
