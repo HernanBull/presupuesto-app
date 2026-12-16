@@ -1060,19 +1060,27 @@ export default function CartCheckoutFlow({
                 </div>
               </div>
 
-              {!isDelivered && !isPaymentRejected && liveOrder?.customer_confirmed !== 1 && onConfirmCustomerDelivery && (
-                <button
-                  type="button"
-                  onClick={() => onConfirmCustomerDelivery(liveOrder.id)}
-                  className="w-full py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider shadow-md cursor-pointer"
-                >
-                  Confirmar que Recibí mi Pedido
-                </button>
-              )}
             </div>
             );
           })()}
         </div>
+
+        {/* Footer fijo para Página 5 (Confirmar entrega siempre visible) */}
+        {flowStep === 5 && !isDelivered && !isPaymentRejected && liveOrder?.customer_confirmed !== 1 && onConfirmCustomerDelivery && (
+          <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                setLiveOrder(prev => prev ? { ...prev, customer_confirmed: 1 } : prev);
+                await onConfirmCustomerDelivery(liveOrder.id);
+              }}
+              className="w-full py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+            >
+              <CheckCircle2 size={18} />
+              <span>Confirmar que Recibí mi Pedido</span>
+            </button>
+          </div>
+        )}
 
         {/* Footer fijo para Páginas 1, 2 y 3 */}
         {(flowStep === 1 || flowStep === 2 || flowStep === 3) && totalCartItems > 0 && (

@@ -6501,7 +6501,10 @@ export default function PublicStore() {
         onConfirmCustomerDelivery={async (orderId) => {
           try {
             await supabase.from('ecommerce_orders_v2').update({ customer_confirmed: 1 }).eq('id', orderId);
-            toast.success('¡Entrega confirmada!');
+            await supabase.functions.invoke('telegram-bot', {
+              body: { type: 'customer_confirm', orderId }
+            }).catch(() => {});
+            toast.success('¡Entrega confirmada! Gracias por tu compra.');
           } catch (e) {
             toast.error('No se pudo confirmar la entrega');
           }
