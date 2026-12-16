@@ -207,6 +207,47 @@ export default function CartCheckoutFlow({
     };
   }, [isOpen, flowStep, lastPlacedOrder?.id]);
 
+  const storeLat = Number(config?.location?.lat || config?.expediente?.gps?.lat || 0);
+  const storeLng = Number(config?.location?.lng || config?.expediente?.gps?.lng || 0);
+  const destLat = Number(liveOrder?.shipping_info?.location?.lat || checkoutLocation?.lat || 0);
+  const destLng = Number(liveOrder?.shipping_info?.location?.lng || checkoutLocation?.lng || 0);
+  const hasStoreCoords = Boolean(storeLat && storeLng);
+  const hasDestCoords = Boolean(destLat && destLng);
+  const trackingMapsUrl = hasStoreCoords && hasDestCoords
+    ? `https://www.google.com/maps/dir/?api=1&origin=${storeLat},${storeLng}&destination=${destLat},${destLng}`
+    : hasDestCoords
+      ? `https://www.google.com/maps?q=${destLat},${destLng}`
+      : hasStoreCoords
+        ? `https://www.google.com/maps?q=${storeLat},${storeLng}`
+        : null;
+
+  // Calcular ruta real por calles una sola vez (OSRM gratuito) para ahorrar consumo
+  useEffect(() => {
+    if (!isOpen || flowStep !== 5 || !hasStoreCoords || !hasDestCoords) return;
+    const cacheKey = `${storeLat.toFixed(4)},${storeLng.toFixed(4)}->${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+    if (routeInfo?.key === cacheKey) return;
+
+    let cancelled = false;
+    fetch(`https://router.project-osrm.org/route/v1/driving/${storeLng},${storeLat};${destLng},${destLat}?overview=full&geometries=geojson`)
+      .then(r => r.json())
+      .then(data => {
+        if (cancelled) return;
+        const route = data?.routes?.[0];
+        if (route?.geometry?.coordinates?.length) {
+          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          setRouteCoords(latLngs);
+          setRouteInfo({
+            key: cacheKey,
+            distanceKm: (route.distance / 1000).toFixed(1),
+            durationMin: Math.max(1, Math.round(route.duration / 60))
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => { cancelled = true; };
+  }, [isOpen, flowStep, hasStoreCoords, hasDestCoords, storeLat, storeLng, destLat, destLng, routeInfo?.key]);
+
   if (!isOpen) return null;
 
   const effectiveRate = Number(bcvRate || config?.bcvRate || 36.5) || 36.5;
@@ -305,47 +346,6 @@ export default function CartCheckoutFlow({
       done: isDelivered
     }
   ];
-
-  const storeLat = Number(config?.location?.lat || config?.expediente?.gps?.lat || 0);
-  const storeLng = Number(config?.location?.lng || config?.expediente?.gps?.lng || 0);
-  const destLat = Number(liveOrder?.shipping_info?.location?.lat || checkoutLocation?.lat || 0);
-  const destLng = Number(liveOrder?.shipping_info?.location?.lng || checkoutLocation?.lng || 0);
-  const hasStoreCoords = Boolean(storeLat && storeLng);
-  const hasDestCoords = Boolean(destLat && destLng);
-  const trackingMapsUrl = hasStoreCoords && hasDestCoords
-    ? `https://www.google.com/maps/dir/?api=1&origin=${storeLat},${storeLng}&destination=${destLat},${destLng}`
-    : hasDestCoords
-      ? `https://www.google.com/maps?q=${destLat},${destLng}`
-      : hasStoreCoords
-        ? `https://www.google.com/maps?q=${storeLat},${storeLng}`
-        : null;
-
-  // Calcular ruta real por calles una sola vez (OSRM gratuito) para ahorrar consumo
-  useEffect(() => {
-    if (!isOpen || flowStep !== 5 || !hasStoreCoords || !hasDestCoords) return;
-    const cacheKey = `${storeLat.toFixed(4)},${storeLng.toFixed(4)}->${destLat.toFixed(4)},${destLng.toFixed(4)}`;
-    if (routeInfo?.key === cacheKey) return;
-
-    let cancelled = false;
-    fetch(`https://router.project-osrm.org/route/v1/driving/${storeLng},${storeLat};${destLng},${destLat}?overview=full&geometries=geojson`)
-      .then(r => r.json())
-      .then(data => {
-        if (cancelled) return;
-        const route = data?.routes?.[0];
-        if (route?.geometry?.coordinates?.length) {
-          const latLngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-          setRouteCoords(latLngs);
-          setRouteInfo({
-            key: cacheKey,
-            distanceKm: (route.distance / 1000).toFixed(1),
-            durationMin: Math.max(1, Math.round(route.duration / 60))
-          });
-        }
-      })
-      .catch(() => {});
-
-    return () => { cancelled = true; };
-  }, [isOpen, flowStep, hasStoreCoords, hasDestCoords, storeLat, storeLng, destLat, destLng, routeInfo?.key]);
 
   return (
     <div className="fixed inset-0 z-[120] flex flex-col justify-end md:flex-row md:justify-end">
