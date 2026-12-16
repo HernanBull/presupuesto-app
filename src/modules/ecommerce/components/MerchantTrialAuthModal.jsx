@@ -239,13 +239,18 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
         console.warn('Contact upsert notice:', contactError);
       }
 
-      // 4. Guardar sesión de comerciante en localStorage
+      // 4. Guardar sesión de comerciante en localStorage (limpiando modos kiosco previos)
       localStorage.setItem('activeWorkspace', userId);
       localStorage.setItem('storeSlug', generatedSlug);
       if (businessName.trim()) localStorage.setItem('merchant_store_name', businessName.trim());
       if (ownerName.trim()) localStorage.setItem('merchant_owner_name', ownerName.trim());
       localStorage.removeItem('ecommerce_current_customer');
       localStorage.removeItem('ecommerce_user');
+      localStorage.removeItem('axon_picker_mode');
+      localStorage.removeItem('axon_cashier_mode');
+      localStorage.removeItem('axonpos_active_user_role');
+      localStorage.removeItem('axonpos_active_user_name');
+      localStorage.removeItem('axon_active_shift');
 
       toast.success('¡Tienda creada exitosamente! Tu prueba de 7 días ha comenzado.', {
         duration: 5000,
@@ -297,6 +302,11 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
       localStorage.setItem('storeSlug', wsData.store_slug || '');
       localStorage.removeItem('ecommerce_current_customer');
       localStorage.removeItem('ecommerce_user');
+      localStorage.removeItem('axon_picker_mode');
+      localStorage.removeItem('axon_cashier_mode');
+      localStorage.removeItem('axonpos_active_user_role');
+      localStorage.removeItem('axonpos_active_user_name');
+      localStorage.removeItem('axon_active_shift');
 
       toast.success(`¡Bienvenido de nuevo, ${wsData.name}!`);
       if (onClose) onClose();
@@ -337,6 +347,11 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
         localStorage.setItem('storeSlug', wsData.store_slug || '');
         localStorage.removeItem('ecommerce_current_customer');
         localStorage.removeItem('ecommerce_user');
+        localStorage.removeItem('axon_picker_mode');
+        localStorage.removeItem('axon_cashier_mode');
+        localStorage.removeItem('axonpos_active_user_role');
+        localStorage.removeItem('axonpos_active_user_name');
+        localStorage.removeItem('axon_active_shift');
 
         toast.success(`¡Bienvenido de nuevo, ${wsData.name}!`);
         if (onClose) onClose();
@@ -409,6 +424,11 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
         }}
         onClose={onClose}
         onComplete={() => {
+          localStorage.removeItem('axon_picker_mode');
+          localStorage.removeItem('axon_cashier_mode');
+          localStorage.removeItem('axonpos_active_user_role');
+          localStorage.removeItem('axonpos_active_user_name');
+          localStorage.removeItem('axon_active_shift');
           if (onClose) onClose();
           navigate('/dashboard');
         }}

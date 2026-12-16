@@ -12,16 +12,16 @@ const generateVersionFile = () => {
     writeBundle() {
       const version = Date.now().toString()
       const versionInfo = { version, buildTime: new Date().toISOString() }
-      
+
       const distPath = path.resolve(process.cwd(), 'dist', 'version.json')
       const publicPath = path.resolve(process.cwd(), 'public', 'version.json')
-      
+
       try {
         fs.writeFileSync(distPath, JSON.stringify(versionInfo, null, 2))
-      } catch (e) {}
+      } catch (e) { }
       try {
         fs.writeFileSync(publicPath, JSON.stringify(versionInfo, null, 2))
-      } catch (e) {}
+      } catch (e) { }
 
       console.log('Version file generated with version:', version)
     }
@@ -110,7 +110,7 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'any',
         scope: '/',
-        start_url: '/portal',
+        start_url: '/dashboard',
         lang: 'es',
         categories: ['shopping', 'business'],
         icons: [
