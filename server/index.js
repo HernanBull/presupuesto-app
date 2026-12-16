@@ -163,8 +163,18 @@ app.post('/api/delivery/telegram/send', async (req, res) => {
     const telegramRes = await sendMessageToChat(chatId, message, replyMarkup);
     if (!telegramRes.ok) throw new Error("Error al enviar a Telegram");
 
-    // Save to pending
-    await supabase.from('delivery_pending_trips').insert([{ order_id: orderId, customer_data: JSON.stringify(customerData), delivery_pin: deliveryPin }]);
+    // Save to pending (upsert para evitar fallos silenciosos si se reenvía el viaje)
+    const { error: pendingErr } = await supabase
+      .from('delivery_pending_trips')
+      .upsert([{
+        order_id: orderId,
+        workspace_id: commerceId || null,
+        customer_data: JSON.stringify(customerData),
+        delivery_pin: deliveryPin
+      }], { onConflict: 'order_id' });
+    if (pendingErr) {
+      console.warn('Error guardando en delivery_pending_trips:', pendingErr.message);
+    }
 
 
     res.json({ success: true, orderId, deliveryPin });

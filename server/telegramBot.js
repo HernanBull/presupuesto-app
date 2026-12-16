@@ -15,7 +15,7 @@ const MENU_KEYBOARD = {
   is_persistent: true
 };
 
-const TELEGRAM_BOT_TOKEN = process.env.VITE_TELEGRAM_BOT_TOKEN || '8931657407:AAHJtYXikKfBtYowHHB0HBKhaRUskhyyfHo';
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || process.env.VITE_TELEGRAM_BOT_TOKEN || '';
 const TELEGRAM_BOT_USERNAME = process.env.VITE_TELEGRAM_BOT_USERNAME || 'DeliveryAxonbot';
 
 export const sendMessageToChat = async (chatId, text, replyMarkup = undefined) => {
@@ -49,6 +49,10 @@ export const isUserInGroup = async (userId, groupId) => {
 
 export const startTelegramEngine = (supabase, io) => {
   if (isEngineRunning) return;
+  if (!TELEGRAM_BOT_TOKEN) {
+    console.warn("⚠️ TELEGRAM_BOT_TOKEN no configurado en variables de entorno. Motor de Telegram en espera.");
+    return;
+  }
   isEngineRunning = true;
   console.log("🚀 Motor de Telegram iniciado en el backend.");
 
@@ -230,8 +234,41 @@ export const startTelegramEngine = (supabase, io) => {
             await sendMessageToChat(chatId, "👋 ¡Hola! Bienvenido al bot de Delivery. Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones. Si eres nuevo, escribe /registrar para comenzar.\n\n👇 Usa el menú de abajo para gestionar tu estado.", MENU_KEYBOARD);
           } else
           if (text.startsWith('/start accept_')) {
-            const orderId = text.replace('/start accept_', '');
-            const { data: pendingOrder } = await supabase.from('delivery_pending_trips').select('*').eq('order_id', orderId).single();
+            const orderId = text.replace('/start accept_', '').trim();
+            let { data: pendingOrder } = await supabase.from('delivery_pending_trips').select('*').eq('order_id', orderId).maybeSingle();
+
+            // Fallback: si no está en delivery_pending_trips, verificar directamente en ecommerce_orders_v2
+            if (!pendingOrder) {
+              const { data: activeAlready } = await supabase.from('delivery_active_trips').select('order_id').eq('order_id', orderId).maybeSingle();
+              if (!activeAlready) {
+                const { data: ordFallback } = await supabase
+                  .from('ecommerce_orders_v2')
+                  .select('*')
+                  .eq('id', orderId)
+                  .maybeSingle();
+                if (ordFallback && !ordFallback.delivery_driver_id && !['entregado', 'cancelado', 'rechazado'].includes(String(ordFallback.status || '').toLowerCase())) {
+                  const shipInfo = typeof ordFallback.shipping_info === 'string' ? JSON.parse(ordFallback.shipping_info || '{}') : (ordFallback.shipping_info || {});
+                  pendingOrder = {
+                    order_id: ordFallback.id,
+                    workspace_id: ordFallback.workspace_id,
+                    delivery_pin: ordFallback.delivery_pin,
+                    customer_data: {
+                      name: ordFallback.customer || 'Cliente',
+                      phone: ordFallback.paymentdetails?.phone || '',
+                      address: ordFallback.address || '',
+                      location: shipInfo.location || null,
+                      maps_url: shipInfo.maps_url || null,
+                      pickupInfo: {
+                        name: ordFallback.pickup_store_name || 'Tienda AxonPOS',
+                        address: ordFallback.pickup_address || 'Mostrador Principal',
+                        phone: ordFallback.pickup_phone || '',
+                        pickup_pin: shipInfo.pickup_pin || null
+                      }
+                    }
+                  };
+                }
+              }
+            }
 
             if (!pendingOrder) {
               await sendMessageToChat(chatId, "❌ Este viaje ya no está disponible o ya fue tomado.");
