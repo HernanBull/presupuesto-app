@@ -1809,17 +1809,28 @@ export default function PublicStore() {
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '');
 
-        const pmKeywords = /(pago\s*movil|pagomovil|referencia|ref\b|comprobante|operacion|exitos[ao]|aprobad[oa]|monto|bs\b|ves\b|bolivares|banco|banesco|mercantil|provincial|venezuela|bdv|bnc|bancamiga|bicentenario|tesoro|exterior|plaza|caroni|sofitasa|bancaribe|recibo|transaccion|c2p)/i;
-        const binanceKeywords = /(binance|binance\s*pay|usdt|busd|usdc|pay\s*id|order\s*id|id\s*de\s*orden|txid|successful|completed|completado|exitos[ao]|payment|pago\s*enviado|sent)/i;
-        const zelleKeywords = /(zelle|confirmation|confirmacion|sent|enviado|payment|completed|usd|amount|monto|ref)/i;
+        const pmKeywords = /(pago|movil|pagomovil|referencia|ref\b|nro|comprobante|operacion|exitos[ao]|aprobad[oa]|monto|bs\.?|ves\b|bolivares|banco|banesco|mercantil|provincial|venezuela|bdv|bnc|bancamiga|bicentenario|tesoro|exterior|plaza|caroni|sofitasa|bancaribe|banplus|bfc|activo|recibo|transaccion|transferencia|c2p|destino|origen|concepto|comision|fecha|hora|celular|telefono|cedula|rif)/i;
+        const binanceKeywords = /(binance|pay|usdt|busd|usdc|pay\s*id|order\s*id|id\s*de\s*orden|txid|successful|completed|completado|exitos[ao]|payment|pago|enviado|sent|cripto|crypto)/i;
+        const zelleKeywords = /(zelle|confirmation|confirmacion|sent|enviado|payment|pago|completed|usd|amount|monto|ref)/i;
 
         const hasDigits = /\d{4,}/.test(normalizedText);
+        const hasMoneyFormat = /\d+[.,]\d{2}\b/.test(normalizedText);
+        const hasVePhoneOrId = /(0?(412|414|416|424|426|212)[-.\s]?\d{7}|\b[vejgp][-.\s]?\d{6,9}\b)/i.test(normalizedText);
+        const hasDateOrTime = /(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{1,2}:\d{2})/.test(normalizedText);
+
+        let pmScore = 0;
+        if (pmKeywords.test(normalizedText)) pmScore += 1;
+        if (hasDigits) pmScore += 1;
+        if (hasMoneyFormat) pmScore += 1;
+        if (hasVePhoneOrId) pmScore += 1;
+        if (hasDateOrTime) pmScore += 1;
+
         const isReceiptValid =
           selectedPaymentMethod === 'binance'
-            ? (binanceKeywords.test(normalizedText) && (hasDigits || normalizedText.includes('usdt') || normalizedText.includes('binance')))
+            ? (binanceKeywords.test(normalizedText) && (hasDigits || hasMoneyFormat || normalizedText.includes('usdt') || normalizedText.includes('binance')))
             : selectedPaymentMethod === 'zelle'
-              ? (zelleKeywords.test(normalizedText) && hasDigits)
-              : (pmKeywords.test(normalizedText) && hasDigits);
+              ? (zelleKeywords.test(normalizedText) && (hasDigits || hasMoneyFormat))
+              : (pmScore >= 2);
 
         if (!isReceiptValid) {
           setReceiptFile(null);
