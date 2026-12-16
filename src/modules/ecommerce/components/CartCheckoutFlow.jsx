@@ -180,9 +180,24 @@ export default function CartCheckoutFlow({
     statusStr.includes('rechazad') ||
     statusStr.includes('cancelad');
   const isDelivered = !isPaymentRejected && statusStr.includes('entregado');
-  const isOutForDelivery = !isPaymentRejected && (isDelivered || Boolean(liveOrder?.delivery_driver_name) || statusStr.includes('camino'));
-  const isShipped = !isPaymentRejected && (isOutForDelivery || statusStr.includes('enviado'));
-  const isProcessing = !isPaymentRejected && (isShipped || statusStr.includes('preparando') || statusStr.includes('proceso'));
+  const isOutForDelivery =
+    !isPaymentRejected &&
+    (isDelivered ||
+      liveOrder?.delivery_telegram_status === 'picked_up' ||
+      statusStr.includes('camino'));
+  const isDriverAssigned =
+    !isPaymentRejected &&
+    (isOutForDelivery ||
+      Boolean(liveOrder?.delivery_driver_name) ||
+      liveOrder?.delivery_telegram_status === 'assigned');
+  const isProcessing =
+    !isPaymentRejected &&
+    (isDriverAssigned ||
+      statusStr.includes('preparando') ||
+      statusStr.includes('empacando') ||
+      statusStr.includes('listo') ||
+      statusStr.includes('enviado') ||
+      statusStr.includes('proceso'));
   const isPaymentApproved = !isPaymentRejected && (payStatusStr === 'approved' || isProcessing);
 
   const trackingSteps = [
@@ -203,19 +218,21 @@ export default function CartCheckoutFlow({
     },
     {
       title: 'En Preparación',
-      subtitle: isProcessing ? 'El comercio está alistando tu pedido' : 'Pendiente por confirmar en tienda',
+      subtitle: isProcessing ? 'El picker está empacando tu pedido' : 'Pendiente por confirmar en tienda',
       done: isProcessing
     },
     {
-      title: 'Despachado / Enviado',
+      title: 'Un delivery aceptó tu pedido',
       subtitle: liveOrder?.delivery_driver_name
         ? `Motorizado: ${liveOrder.delivery_driver_name}${liveOrder.delivery_driver_moto ? ` · ${liveOrder.delivery_driver_moto}` : ''}`
-        : (isShipped ? 'Listo para salir de tienda' : 'Esperando despacho'),
-      done: isShipped
+        : (isDriverAssigned ? 'Repartidor asignado en camino a la tienda' : 'Esperando que un repartidor acepte el viaje'),
+      done: isDriverAssigned
     },
     {
       title: 'En Camino hacia ti',
-      subtitle: isOutForDelivery ? 'Tu pedido va en ruta' : 'Próximamente en camino',
+      subtitle: isOutForDelivery
+        ? 'El repartidor ya retiró tu paquete en la tienda y va en ruta'
+        : 'Esperando que el repartidor retire el paquete en tienda',
       done: isOutForDelivery
     },
     {

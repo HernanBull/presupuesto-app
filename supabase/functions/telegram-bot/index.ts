@@ -620,7 +620,13 @@ async function handleTelegramUpdate(update, supabase) {
     }
   }
 
-  let { data: driverData } = await supabase.from('delivery_drivers').select('*').eq('id', chatId).single();
+  const driverKey = String(userId || chatId).trim();
+  let { data: driverData } = await supabase
+    .from('delivery_drivers')
+    .select('*')
+    .or(`id.eq.${driverKey},id.eq.${chatId}`)
+    .maybeSingle();
+  const effectiveDriverId = driverData?.id ? String(driverData.id) : driverKey;
 
   if (driverData && driverData.banned) {
     if (text.startsWith('/')) {
@@ -654,7 +660,7 @@ async function handleTelegramUpdate(update, supabase) {
     }
 
     if (validStatuses.includes(statusMatch)) {
-      const { error } = await supabase.from('delivery_drivers').update({ status: statusMatch }).eq('id', chatId);
+      const { error } = await supabase.from('delivery_drivers').update({ status: statusMatch }).eq('id', effectiveDriverId);
       if (error) {
         console.error("Error al actualizar estado:", error);
         await sendMessageToChat(chatId, `❌ Hubo un error al actualizar tu estado. Asegúrate de que la base de datos esté configurada correctamente.`);
@@ -718,10 +724,25 @@ async function handleTelegramUpdate(update, supabase) {
       const driverCode = 'REP-' + Math.floor(1000 + Math.random() * 9000);
       const defaultAgency = 'Agencia Principal';
 
-      if (!driverData) {
-        await supabase.from('delivery_drivers').insert([{ id: chatId, driver_code: driverCode, name: state.fullName, cedula: '', telefono: state.telefono, age: '', moto: state.moto, placa: '', agencia: defaultAgency, status: 'inactivo' }]);
-      } else {
-        await supabase.from('delivery_drivers').update({ driver_code: driverCode, name: state.fullName, telefono: state.telefono, moto: state.moto, agencia: defaultAgency, status: 'inactivo' }).eq('id', chatId);
+      const { error: regErr } = await supabase
+        .from('delivery_drivers')
+        .upsert([{
+          id: effectiveDriverId,
+          driver_code: driverCode,
+          name: state.fullName,
+          cedula: driverData?.cedula || '',
+          telefono: state.telefono,
+          age: driverData?.age || '',
+          moto: state.moto,
+          placa: driverData?.placa || '',
+          agencia: driverData?.agencia || defaultAgency,
+          status: 'inactivo'
+        }], { onConflict: 'id' });
+
+      if (regErr) {
+        console.error('Error guardando repartidor en /registrar:', regErr);
+        await sendMessageToChat(chatId, `❌ No se pudo guardar tu registro en la base de datos (${regErr.message}). Intenta nuevamente o contacta al administrador.`);
+        return new Response("OK", { headers: corsHeaders });
       }
       
       await supabase.from('platform_settings').delete().eq('key', botStateKey); // Clear state
@@ -947,6 +968,7 @@ async function handleTelegramUpdate(update, supabase) {
 ══════════════════════`;
     
     const replyButtons: any[] = [
+      [{ text: "📦 Ya recibí el paquete en tienda", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=pickup_${orderId}` }],
       [{ text: "✅ Marcar como Entregado", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=complete_${orderId}` }]
     ];
     const navRow: any[] = [];
@@ -963,6 +985,47 @@ async function handleTelegramUpdate(update, supabase) {
     if (setting && setting.value) {
       await sendMessageToChat(setting.value, `🔒 El pedido <b>#${orderId}</b> ha sido tomado por <b>${driverName}</b> (${driverData.moto || 'Moto'}).`);
     }
+  } else if (text.startsWith('/start pickup_')) {
+    const orderId = text.replace('/start pickup_', '').trim();
+    const { data: activeTrip } = await supabase
+      .from('delivery_active_trips')
+      .select('*')
+      .eq('order_id', orderId)
+      .maybeSingle();
+
+    if (!activeTrip) {
+      await sendMessageToChat(chatId, "❌ Este viaje ya no está activo o ya fue cerrado.");
+      return new Response("OK", { headers: corsHeaders });
+    }
+
+    await supabase.from('ecommerce_orders_v2').update({
+      delivery_telegram_status: 'picked_up',
+      status: 'En Camino'
+    }).eq('id', orderId);
+
+    const tripCustomer = typeof activeTrip.customer_data === 'string'
+      ? JSON.parse(activeTrip.customer_data || '{}')
+      : (activeTrip.customer_data || {});
+    let custMapsUrl = tripCustomer.maps_url || null;
+    if (!custMapsUrl && tripCustomer.location?.lat && tripCustomer.location?.lng) {
+      custMapsUrl = `https://maps.google.com/?q=${tripCustomer.location.lat},${tripCustomer.location.lng}`;
+    }
+
+    const pickupButtons: any[] = [
+      [{ text: "✅ Marcar como Entregado", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=complete_${orderId}` }]
+    ];
+    if (custMapsUrl) {
+      pickupButtons.push([{ text: "🏠 Navegar hacia el Cliente", url: custMapsUrl }]);
+    }
+    pickupButtons.push([{ text: "🚨 Abortar Viaje (Emergencia)", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=cancel_${orderId}` }]);
+
+    await sendMessageToChat(
+      chatId,
+      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
+      { inline_keyboard: pickupButtons }
+    );
+    await logEvent('info', `Repartidor retiró paquete en tienda para pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
+    return new Response("OK", { headers: corsHeaders });
   } else if (text.startsWith('/start complete_')) {
     const orderId = text.replace('/start complete_', '');
     const activeDriverName = driverData?.name || driverName || 'Repartidor';
