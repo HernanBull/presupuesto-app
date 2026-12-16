@@ -272,6 +272,25 @@ export default function CartCheckoutFlow({
     return () => { cancelled = true; };
   }, [isOpen, flowStep, hasRouteStart, hasDestCoords, routeStartLat, routeStartLng, destLat, destLng, routeInfo?.key]);
 
+  // Transición automática a pantalla "¡Gracias por tu compra!" y regreso a la vitrina tras entregarse
+  const liveStatusLower = String(liveOrder?.status || '').toLowerCase();
+  const isOrderDeliveredNow = liveStatusLower.includes('entregado');
+
+  useEffect(() => {
+    if (isOpen && flowStep === 5 && isOrderDeliveredNow) {
+      setFlowStep(6);
+    }
+  }, [isOpen, flowStep, isOrderDeliveredNow, setFlowStep]);
+
+  useEffect(() => {
+    if (!isOpen || flowStep !== 6) return;
+    const timer = setTimeout(() => {
+      if (onContinueShopping) onContinueShopping();
+      else onClose();
+    }, 3800);
+    return () => clearTimeout(timer);
+  }, [isOpen, flowStep, onContinueShopping, onClose]);
+
   if (!isOpen) return null;
 
   const effectiveRate = Number(bcvRate || config?.bcvRate || 36.5) || 36.5;
@@ -297,6 +316,7 @@ export default function CartCheckoutFlow({
     if (flowStep === 2) return 'Checkout';
     if (flowStep === 3) return 'Método de Pago';
     if (flowStep === 4) return 'Confirmación';
+    if (flowStep === 6) return 'Entrega Completada';
     return 'Rastrea tu Pedido';
   };
 
@@ -377,7 +397,7 @@ export default function CartCheckoutFlow({
 
       <div className="w-full h-[100dvh] md:h-full md:max-w-[460px] relative z-10 shadow-2xl flex flex-col overflow-hidden bg-[#f7f9fc] md:border-l border-slate-200/80">
         {/* Header limpio estilo app */}
-        {flowStep !== 4 && (
+        {flowStep !== 4 && flowStep !== 6 && (
           <div className="px-5 py-4 flex items-center justify-between bg-white border-b border-slate-100 shrink-0">
             <div className="flex items-center gap-3">
               <button
@@ -1043,19 +1063,6 @@ export default function CartCheckoutFlow({
 
             return (
             <div className="space-y-4">
-              {isDelivered && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3.5 shadow-2xs">
-                  <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                    <CheckCircle2 size={24} />
-                  </div>
-                  <div>
-                    <p className="text-base font-black text-emerald-900">¡Gracias por tu compra!</p>
-                    <p className="text-xs font-medium text-emerald-700">
-                      Tu pedido fue entregado con éxito.
-                    </p>
-                  </div>
-                </div>
-              )}
               {isPaymentRejected && (
                 <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-3">
                   <div className="flex items-start gap-2.5 text-red-800">
@@ -1275,6 +1282,32 @@ export default function CartCheckoutFlow({
             </div>
             );
           })()}
+
+          {/* ================= PÁGINA 6: ENTREGA COMPLETADA (AUTO-RETORNO) ================= */}
+          {flowStep === 6 && (
+            <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-4 relative">
+              <ConfettiCelebration duration={3800} />
+
+              <div className="w-24 h-24 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xl shadow-emerald-600/25 mb-6 animate-bounce">
+                <Check size={46} strokeWidth={3.2} />
+              </div>
+
+              <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
+                ¡Gracias por tu compra!
+              </h2>
+              <p className="text-sm text-slate-500 mb-6 max-w-xs">
+                Tu pedido fue entregado con éxito. Regresando a la vitrina de la tienda...
+              </p>
+
+              <button
+                type="button"
+                onClick={onContinueShopping}
+                className="w-full max-w-xs py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-lg cursor-pointer"
+              >
+                Volver a la Tienda
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Footer fijo para Página 5 (Confirmar entrega siempre visible en pantalla) */}
