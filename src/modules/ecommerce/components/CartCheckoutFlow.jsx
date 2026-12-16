@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Copy, CreditCard,
   Loader2, MapPin, Minus, Navigation, Package, Phone, Plus, ShieldCheck,
   Smartphone, Store, Trash2, Truck, UploadCloud, User, X, Zap, AlertTriangle,
-  Banknote, Calendar, Sparkles
+  Banknote, Calendar, Sparkles, Maximize2
 } from 'lucide-react';
 import L from 'leaflet';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
@@ -122,6 +122,7 @@ export default function CartCheckoutFlow({
   const [manualStreet, setManualStreet] = useState('');
   const [routeCoords, setRouteCoords] = useState(null);
   const [routeInfo, setRouteInfo] = useState(null); // { distanceKm, durationMin }
+  const [isFullMapOpen, setIsFullMapOpen] = useState(false);
 
   useEffect(() => {
     setLiveOrder(lastPlacedOrder || null);
@@ -1205,6 +1206,13 @@ export default function CartCheckoutFlow({
                         )}
                       </MapContainer>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsFullMapOpen(true)}
+                      className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Maximize2 size={14} /> Ver Mapa Completo
+                    </button>
                   </div>
                 ) : (
                   <div className="h-28 rounded-xl bg-gradient-to-br from-slate-100 via-blue-50 to-slate-100 border border-slate-200/70 flex flex-col items-center justify-center px-6 relative overflow-hidden gap-1.5">
@@ -1357,6 +1365,96 @@ export default function CartCheckoutFlow({
           </div>
         )}
       </div>
+
+      {/* Modal de Mapa Completo en Pantalla Completa */}
+      {isFullMapOpen && isOutForDelivery && (hasStoreCoords || hasDestCoords) && (
+        <div className="fixed inset-0 z-[200] bg-white flex flex-col">
+          <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div>
+              <p className="text-sm font-extrabold text-slate-900">Ruta de Entrega en Vivo</p>
+              {routeInfo && (
+                <p className="text-xs font-semibold text-blue-600">
+                  {routeInfo.distanceKm} km · ~{routeInfo.durationMin} min
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {trackingMapsUrl && (
+                <a
+                  href={trackingMapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-bold"
+                >
+                  Google Maps
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsFullMapOpen(false)}
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 w-full relative">
+            <MapContainer
+              center={
+                hasStoreCoords && hasDestCoords
+                  ? [(storeLat + destLat) / 2, (storeLng + destLng) / 2]
+                  : hasDestCoords
+                    ? [destLat, destLng]
+                    : [storeLat, storeLng]
+              }
+              zoom={14}
+              scrollWheelZoom={true}
+              style={{ height: '100%', width: '100%' }}
+            >
+              <TileLayer
+                attribution="&copy; OpenStreetMap"
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              />
+              {hasStoreCoords && hasDestCoords && (
+                <FitRouteBounds points={routeCoords || [[storeLat, storeLng], [destLat, destLng]]} />
+              )}
+              {hasStoreCoords && (
+                <Marker position={[storeLat, storeLng]} icon={storeMapIcon}>
+                  <Popup>Tienda: {config?.storeName || config?.name || 'Comercio'}</Popup>
+                </Marker>
+              )}
+              {hasStoreCoords && hasDestCoords && (
+                <Marker
+                  position={
+                    routeCoords && routeCoords.length > 2
+                      ? routeCoords[Math.floor(routeCoords.length / 2)]
+                      : [(storeLat + destLat) / 2, (storeLng + destLng) / 2]
+                  }
+                  icon={motoMapIcon}
+                >
+                  <Popup>
+                    {liveOrder?.delivery_driver_name
+                      ? `Repartidor: ${liveOrder.delivery_driver_name}`
+                      : 'Repartidor en camino'}
+                  </Popup>
+                </Marker>
+              )}
+              {hasDestCoords && (
+                <Marker position={[destLat, destLng]} icon={destMapIcon}>
+                  <Popup>Tu dirección de entrega</Popup>
+                </Marker>
+              )}
+              {hasStoreCoords && hasDestCoords && (
+                <Polyline
+                  positions={routeCoords || [[storeLat, storeLng], [destLat, destLng]]}
+                  pathOptions={{ color: '#2563eb', weight: 5 }}
+                />
+              )}
+            </MapContainer>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
