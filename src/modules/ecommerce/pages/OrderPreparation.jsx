@@ -1329,6 +1329,22 @@ export default function OrderPreparation() {
               <Lock size={13} color="#EA580C" />
               <span>Acceso SuperAdmin (Gestión de PINs)</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.removeItem('axon_picker_mode');
+                localStorage.removeItem('axon_cashier_mode');
+                localStorage.removeItem('axonpos_active_user_role');
+                localStorage.removeItem('axonpos_active_user_name');
+                localStorage.removeItem('axon_active_shift');
+                sessionStorage.removeItem('axon_active_picker');
+                localStorage.removeItem('axon_active_picker');
+                navigate(localStorage.getItem('activeWorkspace') ? '/dashboard' : '/');
+              }}
+              className="mt-3 text-xs font-bold text-slate-400 hover:text-white transition-colors cursor-pointer block mx-auto"
+            >
+              Salir de Picking / Volver al Panel
+            </button>
           </div>
         </div>
 

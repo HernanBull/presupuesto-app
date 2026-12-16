@@ -160,7 +160,15 @@ export default function WelcomeLanding() {
               type="button"
               disabled={!unlocked}
               aria-disabled={!unlocked}
-              onClick={() => unlocked && navigate('/merchant/login')}
+              onClick={() => {
+                if (!unlocked) return;
+                localStorage.removeItem('axon_picker_mode');
+                localStorage.removeItem('axon_cashier_mode');
+                localStorage.removeItem('axonpos_active_user_role');
+                localStorage.removeItem('axonpos_active_user_name');
+                localStorage.removeItem('axon_active_shift');
+                navigate('/merchant/login');
+              }}
               className={`py-4 px-5 rounded-2xl sm:rounded-3xl shadow-2xl border flex items-center gap-3.5 text-left transition-all ${
                 unlocked
                   ? 'bg-zinc-900/90 hover:bg-zinc-800 text-white border-amber-400/40 hover:scale-[1.02] active:scale-[0.98] cursor-pointer'
