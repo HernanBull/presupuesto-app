@@ -99,9 +99,9 @@ export default function CartCheckoutFlow({
     setLiveOrder(lastPlacedOrder || null);
   }, [lastPlacedOrder]);
 
-  // Suscripción Realtime para la Página 5 (Tracking en vivo)
+  // Suscripción Realtime para Páginas 4 (Verificación de Pago) y 5 (Tracking en vivo)
   useEffect(() => {
-    if (!isOpen || flowStep !== 5 || !lastPlacedOrder?.id) return;
+    if (!isOpen || (flowStep !== 4 && flowStep !== 5) || !lastPlacedOrder?.id) return;
 
     const fetchLatest = async () => {
       try {
@@ -827,49 +827,60 @@ export default function CartCheckoutFlow({
             </div>
           )}
 
-          {/* ================= PÁGINA 4: PEDIDO REALIZADO CON ÉXITO ================= */}
-          {flowStep === 4 && (
-            <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2 relative">
-              <ConfettiCelebration duration={4000} />
+          {/* ================= PÁGINA 4: VERIFICACIÓN DE PAGO / ÉXITO ================= */}
+          {flowStep === 4 && (() => {
+            const isPaymentVerified =
+              liveOrder?.paymentstatus === 'approved' ||
+              (liveOrder?.status && String(liveOrder.status).toLowerCase() !== 'pendiente');
+            return (
+              <div className="min-h-full flex flex-col items-center justify-center text-center py-8 px-2 relative">
+                {isPaymentVerified && <ConfettiCelebration duration={4000} />}
 
-              <div
-                className="w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl mb-6 animate-bounce"
-                style={{ backgroundColor: primaryColor || '#2563eb' }}
-              >
-                <Check size={38} strokeWidth={3} />
+                {isPaymentVerified ? (
+                  <div
+                    className="w-20 h-20 rounded-full flex items-center justify-center text-white shadow-xl mb-6 animate-bounce"
+                    style={{ backgroundColor: primaryColor || '#2563eb' }}
+                  >
+                    <Check size={38} strokeWidth={3} />
+                  </div>
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shadow-md mb-6 animate-pulse">
+                    <Clock size={36} strokeWidth={2.5} />
+                  </div>
+                )}
+
+                <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
+                  {isPaymentVerified ? '¡Pedido Realizado con Éxito!' : 'Verificando tu Pago'}
+                </h2>
+                <p className="text-sm text-slate-500 mb-1 max-w-xs">
+                  {isPaymentVerified
+                    ? 'Gracias por tu compra'
+                    : 'El comercio está validando tu comprobante. En cuanto lo apruebe, tu pedido quedará confirmado.'}
+                </p>
+                <p className="text-sm font-bold text-slate-800 mb-8">
+                  Tu número de orden es <span className="font-mono text-blue-600">#{lastPlacedOrder?.id}</span>
+                </p>
+
+                <div className="w-full max-w-xs space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => setFlowStep(5)}
+                    className="w-full py-3.5 rounded-full text-sm font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+                    style={{ backgroundColor: primaryColor || '#2563eb', color: primaryTextColor }}
+                  >
+                    Ver Detalles y Rastrear Pedido
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onContinueShopping}
+                    className="w-full py-3.5 rounded-full text-sm font-bold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Seguir Comprando
+                  </button>
+                </div>
               </div>
-
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold mb-3">
-                <Sparkles size={13} /> ¡Compra Confirmada!
-              </div>
-
-              <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
-                ¡Pedido Realizado con Éxito!
-              </h2>
-              <p className="text-sm text-slate-500 mb-1">Gracias por tu compra</p>
-              <p className="text-sm font-bold text-slate-800 mb-8">
-                Tu número de orden es <span className="font-mono text-blue-600">#{lastPlacedOrder?.id}</span>
-              </p>
-
-              <div className="w-full max-w-xs space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setFlowStep(5)}
-                  className="w-full py-3.5 rounded-full text-sm font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
-                  style={{ backgroundColor: primaryColor || '#2563eb', color: primaryTextColor }}
-                >
-                  Ver Detalles y Rastrear Pedido
-                </button>
-                <button
-                  type="button"
-                  onClick={onContinueShopping}
-                  className="w-full py-3.5 rounded-full text-sm font-bold bg-white border border-slate-200 text-blue-600 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Seguir Comprando
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ================= PÁGINA 5: RASTREA TU PEDIDO ================= */}
           {flowStep === 5 && (

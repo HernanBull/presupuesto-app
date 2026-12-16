@@ -169,8 +169,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         setTimeout(() => recentAlertedOrders.delete(orderId), 30000);
       }
 
-      // 1. Iniciar Alarma Sonora Continua en Bucle (suena cada 3.2s hasta que se acepte el pedido)
-      startOrderAlarmLoop(3200);
+      // 1. Reproducir sonido de notificación una sola vez por pedido nuevo
+      playNewOrderPlinPlin();
       setIsAlarmMuted(false);
 
       // 2. Incrementar contador de órdenes pendientes
