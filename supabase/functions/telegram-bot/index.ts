@@ -403,6 +403,61 @@ async function handleTelegramUpdate(update, supabase) {
     return await handleTelegramCallbackQuery(update.callback_query, supabase);
   }
 
+  const incomingMsg = update.message || update.edited_message;
+  if (incomingMsg?.location && incomingMsg.chat?.id) {
+    const locChatId = incomingMsg.chat.id.toString();
+    const locUserId = String(incomingMsg.from?.id || locChatId);
+    const lat = Number(incomingMsg.location.latitude);
+    const lng = Number(incomingMsg.location.longitude);
+
+    if (lat && lng) {
+      const { data: activeTrip } = await supabase
+        .from('delivery_active_trips')
+        .select('order_id')
+        .or(`driver_id.eq.${locUserId},driver_id.eq.${locChatId}`)
+        .maybeSingle();
+
+      if (activeTrip?.order_id) {
+        const { data: ordRow } = await supabase
+          .from('ecommerce_orders_v2')
+          .select('shipping_info')
+          .eq('id', activeTrip.order_id)
+          .maybeSingle();
+
+        const currentShip = typeof ordRow?.shipping_info === 'string'
+          ? JSON.parse(ordRow.shipping_info || '{}')
+          : (ordRow?.shipping_info || {});
+        const lastUpdated = currentShip?.driver_location?.updated_at
+          ? new Date(currentShip.driver_location.updated_at).getTime()
+          : 0;
+
+        // Throttle a 40 segundos para ahorrar recursos
+        if (Date.now() - lastUpdated >= 40000) {
+          const nextShip = {
+            ...currentShip,
+            driver_location: {
+              lat,
+              lng,
+              updated_at: new Date().toISOString()
+            }
+          };
+          await supabase
+            .from('ecommerce_orders_v2')
+            .update({ shipping_info: nextShip })
+            .eq('id', activeTrip.order_id);
+        }
+
+        if (update.message?.location) {
+          await sendMessageToChat(
+            locChatId,
+            `📍 <b>Ubicación vinculada</b> al pedido <b>#${activeTrip.order_id}</b>.\nEl cliente verá tu posición en el mapa (actualización cada ~40s).`
+          );
+        }
+      }
+    }
+    return new Response("OK", { status: 200, headers: corsHeaders });
+  }
+
   if (!update.message) {
     return new Response("OK", { status: 200, headers: corsHeaders });
   }
@@ -1041,7 +1096,7 @@ async function handleTelegramUpdate(update, supabase) {
 
     await sendMessageToChat(
       chatId,
-      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
+      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n📍 <i>Tip: Comparte tu <b>Ubicación en tiempo real</b> (clip 📎 → Ubicación) para que el cliente vea tu moto en el mapa.</i>\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
       { inline_keyboard: pickupButtons }
     );
     await logEvent('info', `Repartidor retiró paquete en tienda para pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);

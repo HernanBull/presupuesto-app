@@ -178,7 +178,7 @@ export default function CartCheckoutFlow({
     };
     fetchLatest();
 
-    const pollTimer = flowStep === 5 ? setInterval(fetchLatest, 15000) : null;
+    const pollTimer = flowStep === 5 ? setInterval(fetchLatest, 40000) : null;
 
     const channel = supabase
       .channel(`track-order-${lastPlacedOrder.id}`)
@@ -212,8 +212,27 @@ export default function CartCheckoutFlow({
   const storeLng = Number(config?.location?.lng || config?.expediente?.gps?.lng || 0);
   const destLat = Number(liveOrder?.shipping_info?.location?.lat || checkoutLocation?.lat || 0);
   const destLng = Number(liveOrder?.shipping_info?.location?.lng || checkoutLocation?.lng || 0);
+  const driverLat = Number(liveOrder?.shipping_info?.driver_location?.lat || 0);
+  const driverLng = Number(liveOrder?.shipping_info?.driver_location?.lng || 0);
   const hasStoreCoords = Boolean(storeLat && storeLng);
   const hasDestCoords = Boolean(destLat && destLng);
+  const hasDriverCoords = Boolean(driverLat && driverLng);
+
+  const calcKm = (lat1, lon1, lat2, lon2) => {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1);
+  };
+
+  const remainingKm =
+    hasDriverCoords && hasDestCoords
+      ? calcKm(driverLat, driverLng, destLat, destLng)
+      : routeInfo?.distanceKm || (hasStoreCoords && hasDestCoords ? calcKm(storeLat, storeLng, destLat, destLng) : null);
   const trackingMapsUrl = hasStoreCoords && hasDestCoords
     ? `https://www.google.com/maps/dir/?api=1&origin=${storeLat},${storeLng}&destination=${destLat},${destLng}`
     : hasDestCoords
@@ -1146,10 +1165,10 @@ export default function CartCheckoutFlow({
 
                 {isOutForDelivery && (hasStoreCoords || hasDestCoords) ? (
                   <div className="space-y-2">
-                    {routeInfo && (
+                    {remainingKm && (
                       <div className="flex items-center justify-between text-[11px] bg-blue-50 text-blue-800 px-3 py-1.5 rounded-xl font-bold">
-                        <span>Distancia de ruta: {routeInfo.distanceKm} km</span>
-                        <span>Tiempo aprox: ~{routeInfo.durationMin} min</span>
+                        <span>{hasDriverCoords ? 'Faltan por recorrer:' : 'Distancia total de ruta:'}</span>
+                        <span>{remainingKm} km</span>
                       </div>
                     )}
                     <div className="h-52 w-full rounded-xl overflow-hidden border border-slate-200 relative z-0">
@@ -1177,19 +1196,19 @@ export default function CartCheckoutFlow({
                             <Popup>Tienda: {config?.storeName || config?.name || 'Comercio'}</Popup>
                           </Marker>
                         )}
-                        {hasStoreCoords && hasDestCoords && (
+                        {(hasDriverCoords || hasStoreCoords) && (
                           <Marker
                             position={
-                              routeCoords && routeCoords.length > 2
-                                ? routeCoords[Math.floor(routeCoords.length / 2)]
-                                : [(storeLat + destLat) / 2, (storeLng + destLng) / 2]
+                              hasDriverCoords
+                                ? [driverLat, driverLng]
+                                : [storeLat, storeLng]
                             }
                             icon={motoMapIcon}
                           >
                             <Popup>
-                              {liveOrder?.delivery_driver_name
-                                ? `Repartidor: ${liveOrder.delivery_driver_name}`
-                                : 'Repartidor en camino'}
+                              {hasDriverCoords
+                                ? `${liveOrder?.delivery_driver_name || 'Repartidor'} (Ubicación real)`
+                                : `${liveOrder?.delivery_driver_name || 'Repartidor'} en tienda`}
                             </Popup>
                           </Marker>
                         )}
@@ -1372,9 +1391,9 @@ export default function CartCheckoutFlow({
           <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
             <div>
               <p className="text-sm font-extrabold text-slate-900">Ruta de Entrega en Vivo</p>
-              {routeInfo && (
+              {remainingKm && (
                 <p className="text-xs font-semibold text-blue-600">
-                  {routeInfo.distanceKm} km · ~{routeInfo.durationMin} min
+                  {hasDriverCoords ? `Faltan ${remainingKm} km` : `Distancia: ${remainingKm} km`}
                 </p>
               )}
             </div>
@@ -1424,19 +1443,19 @@ export default function CartCheckoutFlow({
                   <Popup>Tienda: {config?.storeName || config?.name || 'Comercio'}</Popup>
                 </Marker>
               )}
-              {hasStoreCoords && hasDestCoords && (
+              {(hasDriverCoords || hasStoreCoords) && (
                 <Marker
                   position={
-                    routeCoords && routeCoords.length > 2
-                      ? routeCoords[Math.floor(routeCoords.length / 2)]
-                      : [(storeLat + destLat) / 2, (storeLng + destLng) / 2]
+                    hasDriverCoords
+                      ? [driverLat, driverLng]
+                      : [storeLat, storeLng]
                   }
                   icon={motoMapIcon}
                 >
                   <Popup>
-                    {liveOrder?.delivery_driver_name
-                      ? `Repartidor: ${liveOrder.delivery_driver_name}`
-                      : 'Repartidor en camino'}
+                    {hasDriverCoords
+                      ? `${liveOrder?.delivery_driver_name || 'Repartidor'} (Ubicación real)`
+                      : `${liveOrder?.delivery_driver_name || 'Repartidor'} en tienda`}
                   </Popup>
                 </Marker>
               )}
