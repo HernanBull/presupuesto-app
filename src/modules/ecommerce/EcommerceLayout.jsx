@@ -473,7 +473,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       icon: ShoppingCart,
       isDropdown: true,
       items: [
-        { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}/500` },
+        { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}` },
         { name: 'POS Kiosco', path: '/pos', isPos: true },
         { name: 'Caja Maestra & Turnos', path: '/cash-master' },
       ]
@@ -593,7 +593,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     else alert('No se encontró el enlace de tu tienda.');
   };
 
-  if (isTrialExpired && workspaceStatus !== 'Activo' && workspaceStatus !== 'Pago_En_Revision') {
+  if (false && isTrialExpired && workspaceStatus !== 'Activo' && workspaceStatus !== 'Pago_En_Revision') {
     return (
       <div className="min-h-screen h-[100dvh] flex flex-col bg-gradient-to-b from-slate-900 via-zinc-950 to-black text-white font-sans items-center justify-center p-4 sm:p-6 text-center">
         <div className="max-w-md w-full bg-zinc-900 border border-orange-500/30 p-8 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-orange-500/10 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -982,24 +982,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 </h2>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="text-[11px] text-white/90 font-bold truncate">
-                    {isPaidSubscription ? 'Plan Profesional' : 'Plan Profesional'}
+                    {deliveredVitrinaCount} entregados
                   </span>
                   <span className="text-white/40 text-[9px]">•</span>
-                  <span className={`text-[10px] font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 ${
-                    trialDaysRemaining <= 3 
-                      ? 'bg-amber-400 text-orange-950 font-black' 
-                      : 'bg-white/20 text-white'
-                  }`}>
-                    {trialDaysRemaining > 0 
-                      ? `${trialDaysRemaining}d restantes` 
-                      : 'Vence hoy'}
-                  </span>
-                  <span className="text-white/40 text-[9px]">•</span>
-                  <span 
-                    title={`${deliveredVitrinaCount} pedidos online entregados de 500 incluidos`}
-                    className="text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 bg-white/20 text-white"
-                  >
-                    {deliveredVitrinaCount}/500
+                  <span className="text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 bg-white/20 text-white">
+                    ${(deliveredVitrinaCount * 0.20).toFixed(2)} USD
                   </span>
                 </div>
               </div>
@@ -1129,91 +1116,29 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         {/* 5. Bottom Section: Trial Card + Utilities + User Card */}
         <div className="shrink-0 pt-2 pb-3 border-t border-white/15 bg-black/5 backdrop-blur-xs">
           
-          {/* Tarjeta de Vigencia / Vencimiento del Plan Profesional y Prueba */}
-          <div className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md shadow-xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-white mb-1">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${trialDaysRemaining <= 3 ? 'bg-amber-300 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                <span className="truncate text-[11px]">
-                  {isPaidSubscription ? 'Plan Profesional' : 'Plan Profesional (Prueba)'}
-                </span>
+          {/* Tarjeta de Facturación por Pedidos Entregados ($0.20 USD c/u) */}
+          <div
+            onClick={() => navigate('/subscription')}
+            title="Ver detalle de pedidos facturados"
+            className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md shadow-xs space-y-2 cursor-pointer hover:bg-white/15 transition-colors select-none"
+          >
+            <div className="flex items-center justify-between text-[11px] font-bold text-white">
+              <span className="flex items-center gap-1.5">
+                <ShoppingBag size={13} className="text-amber-200" />
+                <span>Pedidos Entregados</span>
               </span>
-              <button 
-                type="button"
-                onClick={() => setIsSubscriptionModalOpen(true)}
-                className="bg-white hover:bg-orange-50 text-orange-600 font-black text-[10px] px-2.5 py-0.5 rounded-full shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
-              >
-                {isPaidSubscription ? 'Renovar' : 'Renovar'}
-              </button>
-            </div>
-            
-            <div className="flex items-center justify-between text-[10px] text-white/80 font-medium mb-1">
-              <span>{trialDaysRemaining > 0 ? `${trialDaysRemaining} días vigentes` : 'Vence hoy'}</span>
-              {expirationDateStr && <span className="font-mono text-white/90">Hasta {expirationDateStr}</span>}
+              <span className="font-mono text-sm font-black text-white">{deliveredVitrinaCount}</span>
             </div>
 
-            <div className="w-full h-1.5 bg-white/20 rounded-full overflow-hidden">
-              <div 
-                className={`h-full rounded-full transition-all duration-500 ${
-                  trialDaysRemaining <= 3 ? 'bg-amber-300' : 'bg-white'
-                }`}
-                style={{ 
-                  width: `${Math.min(100, Math.max(8, isPaidSubscription ? (trialDaysRemaining / 30) * 100 : (trialDaysRemaining / 7) * 100))}%` 
-                }}
-              />
+            <div className="flex items-center justify-between text-[10px] text-white/85 font-medium pt-1.5 border-t border-white/15">
+              <span>Comisión por pedido</span>
+              <span className="font-mono font-bold text-amber-200">$0.20 USD</span>
             </div>
 
-            {/* Consumo Oficial de Pedidos Entregados de Vitrina (500 pedidos / $0.10 comisión por exceso) */}
-            {(() => {
-              const limit = 500;
-              const excess = Math.max(0, deliveredVitrinaCount - limit);
-              const percent = Math.min(100, Math.round((deliveredVitrinaCount / limit) * 100));
-              const hasExcess = excess > 0;
-              const tariff = excess * 0.10;
-
-              return (
-                <div 
-                  onClick={() => navigate('/subscription')}
-                  title="Ver consumo de vitrina y reporte de comisiones"
-                  className="pt-2 border-t border-white/15 cursor-pointer group/pedidos select-none"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
-                    <span className="flex items-center gap-1.5">
-                      <ShoppingBag size={12} className="text-amber-200" />
-                      <span className="group-hover/pedidos:underline">Pedidos Vitrina</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-white">
-                      <strong className={hasExcess ? "text-amber-300 font-black" : "text-white font-black"}>
-                        {deliveredVitrinaCount}
-                      </strong>
-                      <span className="text-white/70"> / {limit}</span>
-                    </span>
-                  </div>
-
-                  <div className="w-full h-1.5 bg-black/25 rounded-full overflow-hidden p-[0.5px]">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        hasExcess 
-                          ? 'bg-gradient-to-r from-amber-300 to-rose-400' 
-                          : 'bg-gradient-to-r from-amber-300 to-emerald-300'
-                      }`}
-                      style={{ width: `${percent}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[9px] text-white/85 font-medium mt-1">
-                    {hasExcess ? (
-                      <span className="text-amber-200 font-extrabold">
-                        +{excess} exceso (${tariff.toFixed(2)} USD)
-                      </span>
-                    ) : (
-                      <span>{Math.max(0, limit - deliveredVitrinaCount)} pedidos libres</span>
-                    )}
-                    <span className="text-white/60 font-mono">+$0.10 c/u</span>
-                  </div>
-                </div>
-              );
-            })()}
+            <div className="flex items-center justify-between text-xs font-black text-white pt-1 border-t border-white/15">
+              <span>Total Facturado</span>
+              <span className="font-mono text-amber-300">${(deliveredVitrinaCount * 0.20).toFixed(2)} USD</span>
+            </div>
           </div>
 
           {/* Secondary Utility Links (Sucursales, Notificaciones, Chat, Personal & Usuarios, Configuración) */}

@@ -3,8 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0"
 import * as XLSX from "xlsx"
 import JSZip from "jszip"
 
-const TELEGRAM_BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') || Deno.env.get('VITE_TELEGRAM_BOT_TOKEN') || '8931657407:AAHJtYXikKfBtYowHHB0HBKhaRUskhyyfHo';
-const TELEGRAM_BOT_USERNAME = 'DeliveryAxonbot';
+const TELEGRAM_BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') || Deno.env.get('VITE_TELEGRAM_BOT_TOKEN') || '';
+const TELEGRAM_BOT_USERNAME = Deno.env.get('TELEGRAM_BOT_USERNAME') || 'DeliveryAxonbot';
 
 const MENU_KEYBOARD = {
   keyboard: [
@@ -56,6 +56,15 @@ const corsHeaders = {
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  if (req.method === 'GET') {
+    if (!TELEGRAM_BOT_TOKEN) {
+      return new Response(JSON.stringify({ ok: false, error: 'TELEGRAM_BOT_TOKEN no configurado' }), { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    const meRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe`);
+    const meData = await meRes.json();
+    return new Response(JSON.stringify({ ok: Boolean(meData.ok), bot: meData.result || null, error: meData.description || null }), { status: meData.ok ? 200 : 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   if (req.method !== 'POST') {
@@ -731,8 +740,40 @@ async function handleTelegramUpdate(update, supabase) {
     );
     return new Response("OK", { headers: corsHeaders });
   } else if (text.startsWith('/start accept_')) {
-    const orderId = text.replace('/start accept_', '');
-    const { data: pendingOrder } = await supabase.from('delivery_pending_trips').select('*').eq('order_id', orderId).single();
+    const orderId = text.replace('/start accept_', '').trim();
+    let { data: pendingOrder } = await supabase.from('delivery_pending_trips').select('*').eq('order_id', orderId).maybeSingle();
+
+    if (!pendingOrder) {
+      const { data: activeAlready } = await supabase.from('delivery_active_trips').select('order_id').eq('order_id', orderId).maybeSingle();
+      if (!activeAlready) {
+        const { data: ordFallback } = await supabase
+          .from('ecommerce_orders_v2')
+          .select('*')
+          .eq('id', orderId)
+          .maybeSingle();
+        if (ordFallback && !ordFallback.delivery_driver_id && !['entregado', 'cancelado', 'rechazado'].includes(String(ordFallback.status || '').toLowerCase())) {
+          const shipInfo = typeof ordFallback.shipping_info === 'string' ? JSON.parse(ordFallback.shipping_info || '{}') : (ordFallback.shipping_info || {});
+          pendingOrder = {
+            order_id: ordFallback.id,
+            workspace_id: ordFallback.workspace_id,
+            delivery_pin: ordFallback.delivery_pin,
+            customer_data: {
+              name: ordFallback.customer || 'Cliente',
+              phone: ordFallback.paymentdetails?.phone || '',
+              address: ordFallback.address || '',
+              location: shipInfo.location || null,
+              maps_url: shipInfo.maps_url || null,
+              pickupInfo: {
+                name: ordFallback.pickup_store_name || 'Tienda AxonPOS',
+                address: ordFallback.pickup_address || 'Mostrador Principal',
+                phone: ordFallback.pickup_phone || '',
+                pickup_pin: shipInfo.pickup_pin || null
+              }
+            }
+          };
+        }
+      }
+    }
 
     if (!pendingOrder) {
       await sendMessageToChat(chatId, "❌ Este viaje ya no está disponible o ya fue tomado.");

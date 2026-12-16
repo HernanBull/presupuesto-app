@@ -118,10 +118,8 @@ const MerchantGuard = () => {
       .maybeSingle()
       .then(({ data: ws, error }) => {
         if (!error && ws) {
-          const planStatus = checkMerchantPlanStatus(ws);
-          if (planStatus.isExpired) {
-            setExpiredWs(ws);
-          }
+          // Modelo por pedido entregado ($0.20 USD c/u): no bloquear por vencimiento de 7 días
+          checkMerchantPlanStatus(ws);
         }
         setCheckingPlan(false);
       })

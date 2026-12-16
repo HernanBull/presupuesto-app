@@ -115,7 +115,7 @@ export default function MerchantMorePage() {
           setStoreInfo({
             name: rawName,
             slug: rawSlug,
-            plan: isPaid ? 'Plan VIP (Suscrito)' : 'Plan VIP (7 Días de Prueba)',
+            plan: 'Comisión: $0.20 USD por pedido entregado',
             merchantName: ownerOrContact
           });
         }
