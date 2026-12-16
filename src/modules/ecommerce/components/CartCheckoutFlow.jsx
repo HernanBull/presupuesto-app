@@ -620,26 +620,28 @@ export default function CartCheckoutFlow({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setSelectedPaymentMethod('binance')}
-                className={`w-full p-4 rounded-2xl border bg-white flex items-center justify-between transition-all cursor-pointer ${
-                  selectedPaymentMethod === 'binance' ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                    selectedPaymentMethod === 'binance' ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-300'
-                  }`}>
-                    {selectedPaymentMethod === 'binance' && <Check size={12} />}
-                  </span>
-                  <div className="text-left">
-                    <p className="text-sm font-bold text-slate-900">Binance Pay (USDT)</p>
-                    <p className="text-[11px] text-slate-400">Pago directo sin comisión</p>
+              {(config?.paymentProfile?.binanceActive !== false) && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPaymentMethod('binance')}
+                  className={`w-full p-4 rounded-2xl border bg-white flex items-center justify-between transition-all cursor-pointer ${
+                    selectedPaymentMethod === 'binance' ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                      selectedPaymentMethod === 'binance' ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-300'
+                    }`}>
+                      {selectedPaymentMethod === 'binance' && <Check size={12} />}
+                    </span>
+                    <div className="text-left">
+                      <p className="text-sm font-bold text-slate-900">Binance Pay (USDT)</p>
+                      <p className="text-[11px] text-slate-400">Pago directo sin comisión</p>
+                    </div>
                   </div>
-                </div>
-                <span className="text-xs font-black px-2 py-1 rounded-lg bg-amber-100 text-amber-800">USDT</span>
-              </button>
+                  <span className="text-xs font-black px-2 py-1 rounded-lg bg-amber-100 text-amber-800">USDT</span>
+                </button>
+              )}
 
               {config?.paymentProfile?.zelleActive && (
                 <button
@@ -661,50 +663,6 @@ export default function CartCheckoutFlow({
                     </div>
                   </div>
                   <Zap size={20} className="text-purple-600" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setSelectedPaymentMethod('card')}
-                className={`w-full p-4 rounded-2xl border bg-white flex items-center justify-between transition-all cursor-pointer ${
-                  selectedPaymentMethod === 'card' ? 'border-blue-600 ring-2 ring-blue-600/10' : 'border-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                    selectedPaymentMethod === 'card' ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'
-                  }`}>
-                    {selectedPaymentMethod === 'card' && <Check size={12} />}
-                  </span>
-                  <div className="text-left">
-                    <p className="text-sm font-bold text-slate-900">Tarjeta Crédito / Débito</p>
-                    <p className="text-[11px] text-slate-400">VISA · Mastercard</p>
-                  </div>
-                </div>
-                <CreditCard size={20} className="text-slate-700" />
-              </button>
-
-              {config?.paymentProfile?.cashActive && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedPaymentMethod('cash')}
-                  className={`w-full p-4 rounded-2xl border bg-white flex items-center justify-between transition-all cursor-pointer ${
-                    selectedPaymentMethod === 'cash' ? 'border-emerald-600 ring-2 ring-emerald-600/10' : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                      selectedPaymentMethod === 'cash' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300'
-                    }`}>
-                      {selectedPaymentMethod === 'cash' && <Check size={12} />}
-                    </span>
-                    <div className="text-left">
-                      <p className="text-sm font-bold text-slate-900">Efectivo contra entrega</p>
-                      <p className="text-[11px] text-slate-400">Pagas al recibir tu pedido</p>
-                    </div>
-                  </div>
-                  <Banknote size={20} className="text-emerald-600" />
                 </button>
               )}
 
@@ -760,12 +718,33 @@ export default function CartCheckoutFlow({
                   )}
 
                   {selectedPaymentMethod === 'binance' && (
-                    <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 text-xs space-y-1">
-                      <p className="font-bold text-slate-900">Datos Binance Pay</p>
-                      <p className="text-slate-600">
-                        ID / Correo: <span className="font-bold text-slate-900">{config?.paymentProfile?.binanceEmail || config?.expediente?.email || 'Solicitar al comercio'}</span>
-                      </p>
-                      <p className="font-bold text-amber-800">Monto exacto: ${finalCartTotal.toFixed(2)} USDT</p>
+                    <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200 text-xs space-y-1.5">
+                      <p className="font-bold text-slate-900">Datos Binance Pay (USDT)</p>
+                      {config?.paymentProfile?.binanceId && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600">Binance Pay ID:</span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(config.paymentProfile.binanceId, 'binanceId')}
+                            className="font-bold text-amber-800 flex items-center gap-1 cursor-pointer"
+                          >
+                            {config.paymentProfile.binanceId}
+                            <Copy size={11} />
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-600">Correo Binance:</span>
+                        <button
+                          type="button"
+                          onClick={() => copyText(config?.paymentProfile?.binanceEmail || config?.expediente?.email, 'binanceEmail')}
+                          className="font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
+                        >
+                          {config?.paymentProfile?.binanceEmail || config?.expediente?.email || 'Solicitar al comercio'}
+                          {(config?.paymentProfile?.binanceEmail || config?.expediente?.email) && <Copy size={11} />}
+                        </button>
+                      </div>
+                      <p className="font-bold text-amber-800 pt-0.5">Monto exacto: ${finalCartTotal.toFixed(2)} USDT</p>
                     </div>
                   )}
 
@@ -805,73 +784,37 @@ export default function CartCheckoutFlow({
                     )}
                     {isCheckingRef && <p className="text-[11px] text-slate-400 mt-1">Verificando referencia...</p>}
                     {ocrMessage && ocrStatus !== 'analyzing' && (
-                      <p className="text-[11px] text-slate-500 mt-1">{ocrMessage}</p>
+                      <p className={`text-[11px] mt-1 font-medium ${ocrStatus === 'invalid' ? 'text-red-600 bg-red-50 border border-red-200 rounded-lg p-2' : 'text-slate-500'}`}>
+                        {ocrMessage}
+                      </p>
                     )}
                   </div>
 
                   <div>
                     <label className="text-[11px] font-semibold text-slate-500 block mb-1">Capture / Comprobante</label>
-                    <div className="relative p-4 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50 hover:bg-blue-50/40 text-center cursor-pointer">
+                    <div className={`relative p-4 border-2 border-dashed rounded-xl text-center cursor-pointer ${
+                      ocrStatus === 'invalid' ? 'border-red-300 bg-red-50/40' : 'border-slate-200 bg-slate-50 hover:bg-blue-50/40'
+                    }`}>
                       <input type="file" accept="image/*" onChange={handleFileUpload} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
                       {receiptUrl ? (
                         <div className="flex items-center justify-center gap-3">
                           <img src={receiptUrl} alt="Capture" className="w-12 h-12 rounded-lg object-cover border border-emerald-400" />
                           <div className="text-left">
-                            <p className="text-xs font-bold text-emerald-700">Comprobante cargado</p>
+                            <p className="text-xs font-bold text-emerald-700">Comprobante verificado</p>
                             <p className="text-[10px] text-slate-400">Toca para cambiar</p>
                           </div>
                         </div>
                       ) : receiptFile ? (
                         <div className="flex items-center justify-center gap-2 text-xs font-semibold text-slate-600">
-                          <Loader2 size={16} className="animate-spin" /> Procesando imagen...
+                          <Loader2 size={16} className="animate-spin" /> Validando comprobante...
                         </div>
                       ) : (
                         <div className="flex flex-col items-center gap-1">
                           <UploadCloud size={22} className="text-blue-600" />
-                          <span className="text-xs font-bold text-slate-700">Subir capture del comprobante</span>
+                          <span className="text-xs font-bold text-slate-700">Subir captura del comprobante</span>
+                          <span className="text-[10px] text-slate-400">Solo capturas de Pago Móvil, Binance Pay o Zelle</span>
                         </div>
                       )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedPaymentMethod === 'card' && (
-                <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3 mt-2">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">Número de Tarjeta</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={19}
-                      value={cardNumber}
-                      onChange={e => setCardNumber(e.target.value)}
-                      placeholder="1234 5678 9012 3456"
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-900 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">Fecha Exp.</label>
-                      <input
-                        type="text"
-                        maxLength={5}
-                        value={cardExpiry}
-                        onChange={e => setCardExpiry(e.target.value)}
-                        placeholder="04/28"
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-900 outline-none focus:border-blue-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">CVV</label>
-                      <input
-                        type="password"
-                        maxLength={4}
-                        value={cardCvv}
-                        onChange={e => setCardCvv(e.target.value)}
-                        placeholder="123"
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono text-slate-900 outline-none focus:border-blue-500"
-                      />
                     </div>
                   </div>
                 </div>

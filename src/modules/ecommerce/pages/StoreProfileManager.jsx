@@ -138,6 +138,11 @@ export default function StoreProfileManager() {
   const [zelleEmail, setZelleEmail] = useState('');
   const [zelleName, setZelleName] = useState('');
 
+  // Binance Pay
+  const [binanceActive, setBinanceActive] = useState(true);
+  const [binanceId, setBinanceId] = useState('');
+  const [binanceEmail, setBinanceEmail] = useState('');
+
   // Efectivo en Tienda / Delivery
   const [cashActive, setCashActive] = useState(false);
 
@@ -300,6 +305,9 @@ export default function StoreProfileManager() {
               setZelleActive(cfg.paymentProfile.zelleActive || false);
               setZelleEmail(cfg.paymentProfile.zelleEmail || '');
               setZelleName(cfg.paymentProfile.zelleName || '');
+              setBinanceActive(cfg.paymentProfile.binanceActive !== false);
+              setBinanceId(cfg.paymentProfile.binanceId || '');
+              setBinanceEmail(cfg.paymentProfile.binanceEmail || '');
               setCashActive(cfg.paymentProfile.cashActive || false);
             } else {
               if (resolvedWhatsapp) setPmPhone(resolvedWhatsapp);
@@ -585,6 +593,9 @@ export default function StoreProfileManager() {
           zelleActive,
           zelleEmail,
           zelleName,
+          binanceActive,
+          binanceId,
+          binanceEmail,
           cashActive
         },
         shippingProfile: {
@@ -1438,6 +1449,36 @@ export default function StoreProfileManager() {
                   <div>
                     <label className="text-xs font-bold text-slate-500 mb-1 block">Nombre del Titular</label>
                     <input type="text" value={zelleName} onChange={e => setZelleName(e.target.value)} placeholder="Ej. Juan Perez" className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none" />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Binance Pay */}
+            <div className="flex flex-col gap-3 p-4 border border-slate-100 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950/50">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-3">
+                  <DollarSign size={18} className="text-amber-500" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white">Binance Pay (USDT)</p>
+                    <p className="text-xs text-slate-500">Recibe pagos directos en USDT sin comisión.</p>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input type="checkbox" className="sr-only peer" checked={binanceActive} onChange={e => setBinanceActive(e.target.checked)} />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-amber-300 dark:peer-focus:ring-amber-800 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-amber-500"></div>
+                </label>
+              </div>
+
+              {binanceActive && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 mb-1 block">Binance Pay ID</label>
+                    <input type="text" value={binanceId} onChange={e => setBinanceId(e.target.value)} placeholder="Ej. 123456789" className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 mb-1 block">Correo de Binance</label>
+                    <input type="email" value={binanceEmail} onChange={e => setBinanceEmail(e.target.value)} placeholder="Ej. pagos@binance.com" className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-800 dark:text-white focus:outline-none" />
                   </div>
                 </div>
               )}

@@ -1788,32 +1788,58 @@ export default function PublicStore() {
     const file = e.target.files[0];
     if(!file) return;
     setReceiptFile(file);
+    setReceiptUrl('');
     
-    // Iniciar OCR
-    if (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle') {
+    // Iniciar OCR y validación de seguridad (solo comprobantes reales de pago)
+    if (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance') {
       setOcrStatus('analyzing');
-      setOcrMessage('Analizando comprobante con IA...');
+      setOcrMessage('Verificando comprobante con IA...');
       try {
         const worker = await Tesseract.createWorker('spa');
         const ret = await worker.recognize(file);
-        let text = ret.data.text;
+        let text = ret.data.text || '';
         await worker.terminate();
 
         // Fase 1: Limpieza Inteligente (Pre-procesamiento)
-        // Corregir confusión de OCR entre letras y números comunes si están cerca
         text = text.replace(/([0-9])[Oo]([0-9])/g, '$10$2')
                    .replace(/([0-9])[lI]([0-9])/g, '$11$2');
+
+        const normalizedText = text
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+
+        const pmKeywords = /(pago\s*movil|pagomovil|referencia|ref\b|comprobante|operacion|exitos[ao]|aprobad[oa]|monto|bs\b|ves\b|bolivares|banco|banesco|mercantil|provincial|venezuela|bdv|bnc|bancamiga|bicentenario|tesoro|exterior|plaza|caroni|sofitasa|bancaribe|recibo|transaccion|c2p)/i;
+        const binanceKeywords = /(binance|binance\s*pay|usdt|busd|usdc|pay\s*id|order\s*id|id\s*de\s*orden|txid|successful|completed|completado|exitos[ao]|payment|pago\s*enviado|sent)/i;
+        const zelleKeywords = /(zelle|confirmation|confirmacion|sent|enviado|payment|completed|usd|amount|monto|ref)/i;
+
+        const hasDigits = /\d{4,}/.test(normalizedText);
+        const isReceiptValid =
+          selectedPaymentMethod === 'binance'
+            ? (binanceKeywords.test(normalizedText) && (hasDigits || normalizedText.includes('usdt') || normalizedText.includes('binance')))
+            : selectedPaymentMethod === 'zelle'
+              ? (zelleKeywords.test(normalizedText) && hasDigits)
+              : (pmKeywords.test(normalizedText) && hasDigits);
+
+        if (!isReceiptValid) {
+          setReceiptFile(null);
+          setReceiptUrl('');
+          setOcrStatus('invalid');
+          setOcrMessage('⛔ La imagen no es un comprobante de pago válido. Sube la captura del banco o Binance Pay.');
+          toast.error('La imagen subida no parece ser un comprobante de pago válido.');
+          e.target.value = '';
+          return;
+        }
         
         let foundRef = null;
 
         // Fase 2: Búsqueda Basada en Contexto
-        if (selectedPaymentMethod === 'zelle') {
-          // Zelle: Busca palabras clave (Confirmation, Ref, ID)
-          const zelleKeywordRegex = /(?:confirmaci[oó]n|confirmation|ref|referencia|id)\s*[:#-]?\s*([A-Z0-9]{8,15})/i;
-          const match = text.match(zelleKeywordRegex);
+        if (selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance') {
+          const keywordRegex = /(?:confirmaci[oó]n|confirmation|order\s*id|pay\s*id|txid|ref(?:erencia)?|id)\s*[:#-]?\s*([A-Z0-9]{6,24})/i;
+          const match = text.match(keywordRegex);
           if (match && match[1]) foundRef = match[1];
         } else {
-          // Pago Móvil / Transferencia: Busca palabras clave seguidas de números (ignora espacios intermedios del OCR)
+          // Pago Móvil: Busca palabras clave seguidas de números (ignora espacios intermedios del OCR)
           const pmKeywordRegex = /(?:ref(?:erencia)?|recibo|operaci[oó]n|comprobante|aprobado)\s*[:#-]?\s*([\d\s]{4,20})/i;
           const match = text.match(pmKeywordRegex);
           if (match && match[1]) {
@@ -1831,27 +1857,21 @@ export default function PublicStore() {
           
           for (let b of blocks) {
             const numStr = b.replace(/\s+/g, '');
-            // Rango típico: 4 a 15 dígitos (Banesco ~7-9, BDV/Mercantil 12, BNC ~15)
             if (numStr.length >= 4 && numStr.length <= 15) {
-              // Descarte de Fechas recientes
               if (numStr.length === 4 && (numStr.startsWith('202') || numStr.startsWith('203'))) continue;
-              // Descarte de Teléfonos venezolanos (ej. 0414, 0424, 0412, o formato +58 omitido)
               if (numStr.length >= 10 && numStr.length <= 11 && (numStr.startsWith('04') || numStr.startsWith('41') || numStr.startsWith('42') || numStr.startsWith('02'))) continue;
-              // Descarte de montos redondos puros que suelen estar en Bs
               if (numStr.endsWith('000') && numStr.length < 8) continue;
               
               validCandidates.push(numStr);
             }
           }
 
-          if (selectedPaymentMethod === 'zelle' && validCandidates.length === 0) {
-            // Zelle Fallback alfanumérico
-            const zBlocks = text.match(/\b[A-Z0-9]{8,15}\b/gi) || [];
+          if ((selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance') && validCandidates.length === 0) {
+            const zBlocks = text.match(/\b[A-Z0-9]{8,20}\b/gi) || [];
             if (zBlocks.length > 0) validCandidates = zBlocks;
           }
 
           if (validCandidates.length > 0) {
-            // Tomamos el número válido más largo (las referencias suelen superar en longitud a las fechas y montos)
             foundRef = validCandidates.reduce((a, b) => a.length > b.length ? a : b);
           }
         }
@@ -1859,16 +1879,20 @@ export default function PublicStore() {
         if (foundRef) {
           setPaymentReference(foundRef);
           setOcrStatus('success');
-          setOcrMessage(`✅ Referencia detectada: ${foundRef}`);
+          setOcrMessage(`✅ Comprobante verificado · Ref: ${foundRef}`);
           checkDuplicateReference(foundRef);
         } else {
-          setOcrStatus('error');
-          setOcrMessage('ℹ️ Puedes escribir la referencia de pago manualmente abajo.');
+          setOcrStatus('success');
+          setOcrMessage('✅ Comprobante verificado. Ingresa el número de referencia manualmente.');
         }
       } catch (err) {
         console.error("Error en OCR:", err);
-        setOcrStatus('error');
-        setOcrMessage('ℹ️ Puedes ingresar la referencia de pago manualmente abajo.');
+        setReceiptFile(null);
+        setReceiptUrl('');
+        setOcrStatus('invalid');
+        setOcrMessage('⛔ No se pudo validar el comprobante. Intenta con una captura más nítida del pago.');
+        toast.error('No se pudo verificar la imagen del comprobante.');
+        return;
       }
     }
 
