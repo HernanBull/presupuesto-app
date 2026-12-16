@@ -8,7 +8,7 @@ import {
   Info, Settings, PlusCircle, Tag, ShoppingBag,
   Store, AlertCircle, RefreshCw, FileText, Receipt,
   Wifi, WifiOff, Smartphone, Landmark, Eye, EyeOff, Package,
-  Wallet, Users, Database, ShieldCheck, LogOut
+  Wallet, Users, Database, ShieldCheck, LogOut, Lock
 } from 'lucide-react';
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';

@@ -59,22 +59,9 @@ export default function PresupuestoDashboard({ session, toggleTheme, theme }) {
 
   const clientCode = localStorage.getItem('sdd_client_code');
 
-  if (clientCode) {
-    return <ClientTracker />;
-  }
-
   // Supabase auth effects removed as they are handled in App.jsx
 
   const results = useMemo(() => calculateProfitability(inputs), [inputs]);
-
-  const handleSelectWorkspace = (workspace) => {
-    setActiveWorkspace(workspace);
-    if (workspace.config && Object.keys(workspace.config).length > 0) {
-      setInputs(workspace.config);
-    } else {
-      setInputs(defaultInputs);
-    }
-  };
 
   // Autoguardado de configuración del workspace
   useEffect(() => {
@@ -89,6 +76,19 @@ export default function PresupuestoDashboard({ session, toggleTheme, theme }) {
     }, 1000);
     return () => clearTimeout(timer);
   }, [inputs, activeWorkspace]);
+
+  if (clientCode) {
+    return <ClientTracker />;
+  }
+
+  const handleSelectWorkspace = (workspace) => {
+    setActiveWorkspace(workspace);
+    if (workspace.config && Object.keys(workspace.config).length > 0) {
+      setInputs(workspace.config);
+    } else {
+      setInputs(defaultInputs);
+    }
+  };
 
   // Loading and Login are handled by App.jsx
 

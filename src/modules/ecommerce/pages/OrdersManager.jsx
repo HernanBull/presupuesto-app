@@ -1203,12 +1203,12 @@ export default function OrdersManager() {
                     </div>
 
                     {/* Desglose Picking / Empaque para combos */}
-                    {(item.is_combo || item.metadata?.is_combo) && Array.isArray(item.combo_items || item.metadata?.combo_items) && (item.combo_items || item.metadata?.combo_items).length > 0 && (
+                    {(item.is_combo || item.metadata?.is_combo) && Array.isArray(item.combo_items || item.metadata?.combo_items) && ((item.combo_items || item.metadata?.combo_items)?.length || 0) > 0 && (
                       <div className="mt-2 pl-3 py-1.5 border-l-2 border-orange-400 dark:border-orange-500 bg-orange-50/60 dark:bg-orange-950/20 rounded-r-lg space-y-1">
                         <p className="text-[10px] font-black uppercase tracking-wider text-orange-700 dark:text-orange-400 flex items-center gap-1">
                           <span>📦</span> Desglose para Picking / Empaque:
                         </p>
-                        {(item.combo_items || item.metadata?.combo_items).map((ci, cIdx) => (
+                        {(item.combo_items || item.metadata?.combo_items || []).map((ci, cIdx) => (
                           <div key={ci.id || cIdx} className="text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between pl-1">
                             <span>• {ci.name}</span>
                             <span className="font-bold text-slate-800 dark:text-slate-200">

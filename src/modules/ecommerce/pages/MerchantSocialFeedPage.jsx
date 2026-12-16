@@ -1711,7 +1711,7 @@ export default function MerchantSocialFeedPage() {
                     </div>
 
                     {/* Background Media 100% Pantalla Completa TikTok */}
-                    {Boolean(formData.image_url && (formData.media_type === 'video' || /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(formData.image_url))) ? (
+                    {formData.image_url && (formData.media_type === 'video' || /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(formData.image_url)) ? (
                       <video 
                         src={formData.image_url} 
                         autoPlay 

@@ -41,7 +41,7 @@ export default function StorePreview({
     const parts = String(rawText).split(/(\*\*.*?\*\*|<b>.*?<\/b>)/g);
     return parts.map((part, idx) => {
       if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('<b>') && part.endsWith('</b>'))) {
-        const clean = part.replace(/^\*\*|^\<b\>|\*\*$|\<\/b\>$/g, '');
+        const clean = part.replace(/^\*\*|^<b>|\*\*$|<\/b>$/g, '');
         return <strong key={idx} className="font-black">{clean}</strong>;
       }
       return <span key={idx}>{part}</span>;

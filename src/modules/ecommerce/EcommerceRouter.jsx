@@ -104,14 +104,6 @@ const MerchantGuard = () => {
   const isPickerKiosk = localStorage.getItem('axon_picker_mode') === 'true' || localStorage.getItem('axonpos_active_user_role') === 'PICKER';
   const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
 
-  if (isCashierKiosk && currentPath !== '/pos' && !currentPath.startsWith('/pos')) {
-    return <Navigate to="/pos" replace />;
-  }
-
-  if (isPickerKiosk && currentPath !== '/picking' && currentPath !== '/picker') {
-    return <Navigate to="/picking" replace />;
-  }
-
   React.useEffect(() => {
     if (!isMerchantLogged || isMerchantLogged === 'default_workspace') {
       setCheckingPlan(false);
@@ -134,6 +126,14 @@ const MerchantGuard = () => {
       })
       .catch(() => setCheckingPlan(false));
   }, [isMerchantLogged]);
+
+  if (isCashierKiosk && currentPath !== '/pos' && !currentPath.startsWith('/pos')) {
+    return <Navigate to="/pos" replace />;
+  }
+
+  if (isPickerKiosk && currentPath !== '/picking' && currentPath !== '/picker') {
+    return <Navigate to="/picking" replace />;
+  }
 
   if (!isMerchantLogged) {
     return <Navigate to="/" replace />;

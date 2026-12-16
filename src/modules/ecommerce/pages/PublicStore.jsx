@@ -1793,12 +1793,12 @@ export default function PublicStore() {
         // Fase 2: Búsqueda Basada en Contexto
         if (selectedPaymentMethod === 'zelle') {
           // Zelle: Busca palabras clave (Confirmation, Ref, ID)
-          const zelleKeywordRegex = /(?:confirmaci[oó]n|confirmation|ref|referencia|id)\s*[:#\-]?\s*([A-Z0-9]{8,15})/i;
+          const zelleKeywordRegex = /(?:confirmaci[oó]n|confirmation|ref|referencia|id)\s*[:#-]?\s*([A-Z0-9]{8,15})/i;
           const match = text.match(zelleKeywordRegex);
           if (match && match[1]) foundRef = match[1];
         } else {
           // Pago Móvil / Transferencia: Busca palabras clave seguidas de números (ignora espacios intermedios del OCR)
-          const pmKeywordRegex = /(?:ref(?:erencia)?|recibo|operaci[oó]n|comprobante|aprobado)\s*[:#\-]?\s*([\d\s]{4,20})/i;
+          const pmKeywordRegex = /(?:ref(?:erencia)?|recibo|operaci[oó]n|comprobante|aprobado)\s*[:#-]?\s*([\d\s]{4,20})/i;
           const match = text.match(pmKeywordRegex);
           if (match && match[1]) {
             const cleanedNum = match[1].replace(/\s+/g, '');
@@ -2876,7 +2876,7 @@ export default function PublicStore() {
     const parts = String(rawText).split(/(\*\*.*?\*\*|<b>.*?<\/b>)/g);
     return parts.map((part, idx) => {
       if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('<b>') && part.endsWith('</b>'))) {
-        const clean = part.replace(/^\*\*|^\<b\>|\*\*$|\<\/b\>$/g, '');
+        const clean = part.replace(/^\*\*|^<b>|\*\*$|<\/b>$/g, '');
         return (
           <strong key={idx} className="font-black">
             {clean}
@@ -5522,7 +5522,7 @@ export default function PublicStore() {
                             {((Array.isArray(p.images) && p.images.length > 1) || (Array.isArray(p.metadata?.images) && p.metadata.images.length > 1)) && (
                               <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm">
                                 <ImageIcon size={10} />
-                                <span>{(p.images || p.metadata?.images).length}</span>
+                                <span>{(p.images || p.metadata?.images)?.length || 0}</span>
                               </div>
                             )}
                           </div>

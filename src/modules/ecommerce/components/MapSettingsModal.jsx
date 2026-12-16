@@ -1,8 +1,6 @@
 import React from 'react';
 
 const MapSettingsModal = ({ isOpen, onClose, scanRadius, setScanRadius }) => {
-  if (!isOpen) return null;
-
   const [localRadius, setLocalRadius] = React.useState(scanRadius);
 
   React.useEffect(() => {
@@ -10,6 +8,8 @@ const MapSettingsModal = ({ isOpen, onClose, scanRadius, setScanRadius }) => {
       setLocalRadius(scanRadius);
     }
   }, [isOpen, scanRadius]);
+
+  if (!isOpen) return null;
 
   const handleApply = () => {
     setScanRadius(localRadius);
