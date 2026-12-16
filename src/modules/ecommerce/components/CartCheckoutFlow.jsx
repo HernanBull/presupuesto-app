@@ -1043,6 +1043,19 @@ export default function CartCheckoutFlow({
 
             return (
             <div className="space-y-4">
+              {isDelivered && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3.5 shadow-2xs">
+                  <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <CheckCircle2 size={24} />
+                  </div>
+                  <div>
+                    <p className="text-base font-black text-emerald-900">¡Gracias por tu compra!</p>
+                    <p className="text-xs font-medium text-emerald-700">
+                      Tu pedido fue entregado con éxito.
+                    </p>
+                  </div>
+                </div>
+              )}
               {isPaymentRejected && (
                 <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-3">
                   <div className="flex items-start gap-2.5 text-red-800">
@@ -1269,8 +1282,8 @@ export default function CartCheckoutFlow({
           <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100 shrink-0 space-y-1.5">
             {isDelivered || liveOrder?.customer_confirmed === 1 ? (
               <div className="w-full py-3.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm font-bold flex items-center justify-center gap-2">
-                <CheckCircle2 size={18} />
-                <span>{isDelivered ? 'Pedido Entregado' : 'Entrega Confirmada por ti'}</span>
+                <CheckCircle2 size={18} className="text-emerald-600" />
+                <span>{isDelivered ? '¡Gracias por tu compra! · Pedido Entregado' : 'Entrega Confirmada por ti'}</span>
               </div>
             ) : (
               <>

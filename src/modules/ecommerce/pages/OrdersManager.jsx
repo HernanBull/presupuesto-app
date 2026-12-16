@@ -959,10 +959,15 @@ export default function OrdersManager() {
                     <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                       <button
                         onClick={() => setSelectedOrder(order)}
-                        className="text-xs font-bold text-violet-600 hover:text-violet-700 dark:text-violet-400 dark:hover:text-violet-300 flex items-center gap-1"
+                        className="text-xs font-bold text-violet-600 hover:text-violet-700 dark:text-violet-400 dark:hover:text-violet-300 flex items-center gap-1 cursor-pointer"
                       >
-                        <Eye size={14} /> Ver Detalles
+                        <Eye size={14} /> Ver Rastreo y Detalles
                       </button>
+                      {order.status === 'Entregado' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          <CheckCircle2 size={11} className="text-emerald-600" /> Gracias por tu compra
+                        </span>
+                      )}
 
                       {/* Mobile quick-move buttons (hidden on desktop drag & drop) */}
                       <div className="lg:hidden flex gap-1">
@@ -1008,6 +1013,45 @@ export default function OrdersManager() {
                 } ${columns.find(c => c.id === selectedOrder.status)?.color}`}>
                 {selectedOrder.status}
               </span>
+            </div>
+
+            {selectedOrder.status === 'Entregado' && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 size={18} />
+                </div>
+                <div>
+                  <p className="text-sm font-black text-emerald-900">¡Gracias por tu compra! · Pedido Entregado</p>
+                  <p className="text-xs text-emerald-700">Ciclo de venta y entrega completado con éxito.</p>
+                </div>
+              </div>
+            )}
+
+            {/* Línea de Rastreo para Visión Comercial */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-zinc-900/50 border border-slate-100 dark:border-white/5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Rastreo del Pedido</h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                {[
+                  { label: 'Pedido Realizado', done: true },
+                  { label: 'Pago Verificado', done: selectedOrder.paymentStatus === 'approved' || selectedOrder.status !== 'Pendiente' },
+                  { label: 'En Preparación', done: ['Preparando', 'Enviado', 'En Camino', 'Entregado'].includes(selectedOrder.status) },
+                  { label: 'Delivery Asignado', done: Boolean(selectedOrder.deliveryDriverName) || ['Enviado', 'En Camino', 'Entregado'].includes(selectedOrder.status) },
+                  { label: 'En Camino', done: selectedOrder.deliveryTelegramStatus === 'picked_up' || ['En Camino', 'Entregado'].includes(selectedOrder.status) },
+                  { label: 'Entregado', done: selectedOrder.status === 'Entregado' }
+                ].map(step => (
+                  <div
+                    key={step.label}
+                    className={`px-2.5 py-2 rounded-lg border flex items-center gap-1.5 font-semibold ${
+                      step.done
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-400'
+                    }`}
+                  >
+                    <CheckCircle2 size={13} className={step.done ? 'text-emerald-600 shrink-0' : 'text-slate-300 shrink-0'} />
+                    <span className="truncate">{step.label}</span>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div>
