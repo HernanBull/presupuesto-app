@@ -5929,8 +5929,10 @@ export default function PublicStore() {
 
                 return (
                   <div className="space-y-4">
-                    {filtered.map(order => (
-                      <div key={order.id} className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-xs flex flex-col gap-4">
+                    {filtered.map(order => {
+                      const isCompleted = order.status === 'Entregado' || order.status === 'Completado';
+                      return (
+                      <div key={order.id} className={`bg-white rounded-3xl p-5 sm:p-6 border shadow-xs flex flex-col gap-4 ${isCompleted ? 'border-emerald-200' : 'border-slate-200'}`}>
                         
                         {/* Cabecera de la Orden: Código, Fecha, Estado */}
                         <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
@@ -5945,13 +5947,13 @@ export default function PublicStore() {
                           </div>
                           
                           <span className={`px-3 py-1 rounded-full text-xs font-black flex items-center gap-1 ${
-                            order.status === 'Entregado' || order.status === 'Completado' 
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200' 
+                            isCompleted
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : order.status === 'Cancelado'
                                 ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200 animate-pulse'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
                           }`}>
-                            {(order.status === 'Entregado' || order.status === 'Completado') && <CheckCircle2 size={13} />}
+                            {isCompleted && <CheckCircle2 size={13} />}
                             {order.status || 'Pendiente'}
                           </span>
                         </div>
@@ -5982,22 +5984,34 @@ export default function PublicStore() {
                         <div className="mt-2 border-t border-slate-100 pt-3">
                           <div className="flex items-center justify-between mb-2">
                             <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                              <Lock size={13} className="text-amber-500" />
+                              <Lock size={13} className={isCompleted ? 'text-emerald-500' : 'text-amber-500'} />
                               Seguridad de Entrega
                             </h4>
-                            <span className="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
-                              Código de Verificación
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              isCompleted
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              {isCompleted ? 'Entrega Verificada' : 'Código de Verificación'}
                             </span>
                           </div>
 
                           {order.deliveryPin ? (
-                            <div className="bg-amber-50/60 border-2 border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                            <div className={`border-2 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs ${
+                              isCompleted
+                                ? 'bg-emerald-50/60 border-emerald-300'
+                                : 'bg-amber-50/60 border-amber-300'
+                            }`}>
                               <div>
-                                <span className="block text-[10px] font-black text-amber-900 tracking-wider mb-1 uppercase">
+                                <span className={`block text-[10px] font-black tracking-wider mb-1 uppercase ${
+                                  isCompleted ? 'text-emerald-900' : 'text-amber-900'
+                                }`}>
                                   PIN Secreto de Entrega
                                 </span>
                                 <div className="flex items-center gap-3">
-                                  <span className="text-2xl sm:text-3xl font-black text-slate-900 tracking-[0.25em] font-mono bg-white px-3 py-1 rounded-xl border border-amber-200 shadow-inner">
+                                  <span className={`text-2xl sm:text-3xl font-black text-slate-900 tracking-[0.25em] font-mono bg-white px-3 py-1 rounded-xl border shadow-inner ${
+                                    isCompleted ? 'border-emerald-200' : 'border-amber-200'
+                                  }`}>
                                     {order.deliveryPin}
                                   </span>
                                   <button
@@ -6007,16 +6021,26 @@ export default function PublicStore() {
                                       setCopiedPinOrderId(order.id);
                                       setTimeout(() => setCopiedPinOrderId(null), 2500);
                                     }}
-                                    className="flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95 transition-all shadow-xs cursor-pointer"
+                                    className={`flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl active:scale-95 transition-all shadow-xs cursor-pointer ${
+                                      isCompleted
+                                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                                    }`}
                                   >
                                     {copiedPinOrderId === order.id ? <Check size={14} /> : <Copy size={14} />}
                                     <span>{copiedPinOrderId === order.id ? '¡Copiado!' : 'Copiar'}</span>
                                   </button>
                                 </div>
                               </div>
-                              <div className="sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-amber-200/60">
-                                <p className="text-[11px] sm:text-xs text-amber-950 font-medium leading-relaxed max-w-[220px]">
-                                  🛡️ Dicta este código al repartidor únicamente cuando recibas tu paquete en tus manos.
+                              <div className={`sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 ${
+                                isCompleted ? 'border-emerald-200/60' : 'border-amber-200/60'
+                              }`}>
+                                <p className={`text-[11px] sm:text-xs font-medium leading-relaxed max-w-[220px] ${
+                                  isCompleted ? 'text-emerald-950' : 'text-amber-950'
+                                }`}>
+                                  {isCompleted
+                                    ? '✅ Entrega confirmada y finalizada correctamente.'
+                                    : '🛡️ Dicta este código al repartidor únicamente cuando recibas tu paquete en tus manos.'}
                                 </p>
                               </div>
                             </div>
@@ -6027,22 +6051,37 @@ export default function PublicStore() {
                             </div>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLastPlacedOrder(order);
-                              setCartFlowStep(5);
-                              setIsCartOpen(true);
-                            }}
-                            className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                            style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                          >
-                            <Bike size={15} /> Rastrear Pedido en Vivo
-                          </button>
+                          {isCompleted ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLastPlacedOrder(order);
+                                setCartFlowStep(5);
+                                setIsCartOpen(true);
+                              }}
+                              className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              <CheckCircle2 size={15} /> Pedido Finalizado
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLastPlacedOrder(order);
+                                setCartFlowStep(5);
+                                setIsCartOpen(true);
+                              }}
+                              className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                              style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                            >
+                              <Bike size={15} /> Rastrear Pedido en Vivo
+                            </button>
+                          )}
                         </div>
 
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 );
               })()}
