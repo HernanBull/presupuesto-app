@@ -907,9 +907,9 @@ async function handleTelegramUpdate(update, supabase) {
       start_time: new Date().toISOString() 
     }]);
 
-    // Actualizar de inmediato ecommerce_orders_v2 para que AxonPOS lo reciba en vivo por WebSocket
+    // Actualizar de inmediato ecommerce_orders_v2 para que AxonPOS y el cliente lo reciban en vivo
     try {
-      await supabase.from('ecommerce_orders_v2').update({
+      const { error: updErr } = await supabase.from('ecommerce_orders_v2').update({
         status: 'Enviado', // Mueve la orden a "En Delivery" en AxonPOS
         delivery_driver_id: chatId.toString(),
         delivery_driver_name: driverData.name || driverName,
@@ -922,6 +922,23 @@ async function handleTelegramUpdate(update, supabase) {
         pickup_address: pickup.address || 'Mostrador Principal',
         pickup_phone: pickup.phone || null
       }).eq('id', orderId);
+
+      if (updErr) {
+        console.warn("Reintentando update ecommerce_orders_v2 sin columnas opcionales:", updErr.message);
+        const { error: retryErr } = await supabase.from('ecommerce_orders_v2').update({
+          status: 'Enviado',
+          delivery_driver_id: chatId.toString(),
+          delivery_driver_name: driverData.name || driverName,
+          delivery_driver_phone: driverData.telefono || 'Sin teléfono',
+          delivery_driver_moto: `${driverData.moto || 'Moto'} (${driverData.placa || 'Sin placa'})`,
+          delivery_driver_code: driverData.driver_code || 'REP',
+          delivery_telegram_status: 'assigned',
+          delivery_pin: ordDeliveryPin
+        }).eq('id', orderId);
+        if (retryErr) {
+          console.error("Error en reintento update ecommerce_orders_v2:", retryErr);
+        }
+      }
     } catch (err) {
       console.error("Error actualizando conductor en ecommerce_orders_v2:", err);
     }
@@ -998,10 +1015,13 @@ async function handleTelegramUpdate(update, supabase) {
       return new Response("OK", { headers: corsHeaders });
     }
 
-    await supabase.from('ecommerce_orders_v2').update({
+    const { error: pickupUpdErr } = await supabase.from('ecommerce_orders_v2').update({
       delivery_telegram_status: 'picked_up',
       status: 'En Camino'
     }).eq('id', orderId);
+    if (pickupUpdErr) {
+      console.error("Error actualizando estado En Camino en ecommerce_orders_v2:", pickupUpdErr);
+    }
 
     const tripCustomer = typeof activeTrip.customer_data === 'string'
       ? JSON.parse(activeTrip.customer_data || '{}')

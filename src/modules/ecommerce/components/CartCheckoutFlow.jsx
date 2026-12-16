@@ -5,6 +5,7 @@ import {
   Smartphone, Store, Trash2, Truck, UploadCloud, User, X, Zap, AlertTriangle,
   Banknote, Calendar, Sparkles
 } from 'lucide-react';
+import { MapContainer, TileLayer, Marker, Polyline, Popup } from 'react-leaflet';
 import { supabase } from '../../../supabaseClient';
 import ConfettiCelebration from './ConfettiCelebration';
 import { playCashRegisterSound } from '../utils/posAudioService';
@@ -108,28 +109,55 @@ export default function CartCheckoutFlow({
     }
   }, [isOpen, flowStep]);
 
-  // Suscripción Realtime para Páginas 4 (Verificación de Pago) y 5 (Tracking en vivo)
+  // Suscripción Realtime + respaldo polling cada 4s (ecommerce_orders_v2 + delivery_active_trips)
   useEffect(() => {
     if (!isOpen || (flowStep !== 4 && flowStep !== 5) || !lastPlacedOrder?.id) return;
 
     const fetchLatest = async () => {
       try {
-        const { data } = await supabase
-          .from('ecommerce_orders_v2')
-          .select('*')
-          .eq('id', lastPlacedOrder.id)
-          .maybeSingle();
-        if (data) {
-          setLiveOrder(prev => ({ ...prev, ...data }));
+        const [{ data: ordData }, { data: activeTripData }] = await Promise.all([
+          supabase
+            .from('ecommerce_orders_v2')
+            .select('*')
+            .eq('id', lastPlacedOrder.id)
+            .maybeSingle(),
+          supabase
+            .from('delivery_active_trips')
+            .select('*')
+            .eq('order_id', lastPlacedOrder.id)
+            .maybeSingle()
+        ]);
+
+        if (ordData || activeTripData) {
+          setLiveOrder(prev => {
+            const merged = { ...(prev || {}), ...(ordData || {}) };
+            if (activeTripData) {
+              if (!merged.delivery_driver_name && activeTripData.driver_name) {
+                merged.delivery_driver_name = activeTripData.driver_name;
+              }
+              if (!merged.delivery_driver_phone && activeTripData.driver_phone) {
+                merged.delivery_driver_phone = activeTripData.driver_phone;
+              }
+              if (!merged.delivery_driver_moto && activeTripData.driver_moto) {
+                merged.delivery_driver_moto = activeTripData.driver_moto;
+              }
+              if (!merged.delivery_telegram_status || merged.delivery_telegram_status === 'broadcasted' || merged.delivery_telegram_status === 'idle') {
+                merged.delivery_telegram_status = 'assigned';
+              }
+            }
+            return merged;
+          });
         }
       } catch (e) {}
     };
     fetchLatest();
 
+    const pollTimer = flowStep === 5 ? setInterval(fetchLatest, 4000) : null;
+
     const channel = supabase
       .channel(`track-order-${lastPlacedOrder.id}`)
       .on('postgres_changes', {
-        event: 'UPDATE',
+        event: '*',
         schema: 'public',
         table: 'ecommerce_orders_v2',
         filter: `id=eq.${lastPlacedOrder.id}`
@@ -138,9 +166,18 @@ export default function CartCheckoutFlow({
           setLiveOrder(prev => ({ ...prev, ...payload.new }));
         }
       })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'delivery_active_trips',
+        filter: `order_id=eq.${lastPlacedOrder.id}`
+      }, () => {
+        fetchLatest();
+      })
       .subscribe();
 
     return () => {
+      if (pollTimer) clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
   }, [isOpen, flowStep, lastPlacedOrder?.id]);
@@ -248,9 +285,15 @@ export default function CartCheckoutFlow({
   const storeLng = Number(config?.location?.lng || config?.expediente?.gps?.lng || 0);
   const destLat = Number(liveOrder?.shipping_info?.location?.lat || checkoutLocation?.lat || 0);
   const destLng = Number(liveOrder?.shipping_info?.location?.lng || checkoutLocation?.lng || 0);
-  const trackingMapsUrl = destLat && destLng
-    ? `https://www.google.com/maps?q=${destLat},${destLng}`
-    : (storeLat && storeLng ? `https://www.google.com/maps?q=${storeLat},${storeLng}` : null);
+  const hasStoreCoords = Boolean(storeLat && storeLng);
+  const hasDestCoords = Boolean(destLat && destLng);
+  const trackingMapsUrl = hasStoreCoords && hasDestCoords
+    ? `https://www.google.com/maps/dir/?api=1&origin=${storeLat},${storeLng}&destination=${destLat},${destLng}`
+    : hasDestCoords
+      ? `https://www.google.com/maps?q=${destLat},${destLng}`
+      : hasStoreCoords
+        ? `https://www.google.com/maps?q=${storeLat},${storeLng}`
+        : null;
 
   return (
     <div className="fixed inset-0 z-[120] flex flex-col justify-end md:flex-row md:justify-end">
@@ -1030,7 +1073,7 @@ export default function CartCheckoutFlow({
                 </div>
               </div>
 
-              {/* Tarjeta visual de Mapa */}
+              {/* Tarjeta visual / interactiva de Mapa de Ruta */}
               <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
@@ -1047,19 +1090,63 @@ export default function CartCheckoutFlow({
                     </a>
                   )}
                 </div>
-                <div className="h-28 rounded-xl bg-gradient-to-br from-slate-100 via-blue-50 to-slate-100 border border-slate-200/70 flex items-center justify-between px-6 relative overflow-hidden">
-                  <div className="flex flex-col items-center z-10">
-                    <Store size={20} className="text-slate-700" />
-                    <span className="text-[10px] font-bold text-slate-500 mt-1">Tienda</span>
+
+                {isOutForDelivery && (hasStoreCoords || hasDestCoords) ? (
+                  <div className="h-48 w-full rounded-xl overflow-hidden border border-slate-200 relative z-0">
+                    <MapContainer
+                      center={
+                        hasStoreCoords && hasDestCoords
+                          ? [(storeLat + destLat) / 2, (storeLng + destLng) / 2]
+                          : hasDestCoords
+                            ? [destLat, destLng]
+                            : [storeLat, storeLng]
+                      }
+                      zoom={hasStoreCoords && hasDestCoords ? 13 : 15}
+                      scrollWheelZoom={false}
+                      style={{ height: '100%', width: '100%' }}
+                    >
+                      <TileLayer
+                        attribution="&copy; OpenStreetMap"
+                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                      />
+                      {hasStoreCoords && (
+                        <Marker position={[storeLat, storeLng]}>
+                          <Popup>Tienda: {config?.storeName || config?.name || 'Comercio'}</Popup>
+                        </Marker>
+                      )}
+                      {hasDestCoords && (
+                        <Marker position={[destLat, destLng]}>
+                          <Popup>Destino de Entrega</Popup>
+                        </Marker>
+                      )}
+                      {hasStoreCoords && hasDestCoords && (
+                        <Polyline
+                          positions={[[storeLat, storeLng], [destLat, destLng]]}
+                          pathOptions={{ color: '#2563eb', weight: 4, dashArray: '8 6' }}
+                        />
+                      )}
+                    </MapContainer>
                   </div>
-                  <div className="flex-1 border-t-2 border-dashed border-blue-400 mx-3 relative">
-                    <Truck size={18} className="text-blue-600 absolute -top-2.5 left-1/2 -translate-x-1/2 bg-blue-50 px-0.5" />
+                ) : (
+                  <div className="h-28 rounded-xl bg-gradient-to-br from-slate-100 via-blue-50 to-slate-100 border border-slate-200/70 flex flex-col items-center justify-center px-6 relative overflow-hidden gap-1.5">
+                    <div className="w-full flex items-center justify-between">
+                      <div className="flex flex-col items-center z-10">
+                        <Store size={20} className="text-slate-700" />
+                        <span className="text-[10px] font-bold text-slate-500 mt-1">Tienda</span>
+                      </div>
+                      <div className="flex-1 border-t-2 border-dashed border-blue-400 mx-3 relative">
+                        <Truck size={18} className="text-blue-600 absolute -top-2.5 left-1/2 -translate-x-1/2 bg-blue-50 px-0.5" />
+                      </div>
+                      <div className="flex flex-col items-center z-10">
+                        <MapPin size={22} className="text-blue-600" />
+                        <span className="text-[10px] font-bold text-slate-500 mt-1">Destino</span>
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      El mapa de ruta se activará cuando el motorizado salga de la tienda.
+                    </span>
                   </div>
-                  <div className="flex flex-col items-center z-10">
-                    <MapPin size={22} className="text-blue-600" />
-                    <span className="text-[10px] font-bold text-slate-500 mt-1">Destino</span>
-                  </div>
-                </div>
+                )}
               </div>
 
             </div>
