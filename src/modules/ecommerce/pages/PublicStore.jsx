@@ -3843,14 +3843,7 @@ export default function PublicStore() {
 
                <button
                  type="button"
-                 onClick={() => {
-                   if (lastPlacedOrder?.id) {
-                     setCartFlowStep(5);
-                     setIsCartOpen(true);
-                   } else {
-                     setCurrentPage('orders');
-                   }
-                 }}
+                 onClick={() => setCurrentPage('orders')}
                  className="relative w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 border border-zinc-200 flex items-center justify-center active:scale-95 shadow-xs cursor-pointer"
                  title="Ver estado de mis pedidos"
                >
@@ -6496,6 +6489,7 @@ export default function PublicStore() {
         onContinueShopping={() => {
           setIsCartOpen(false);
           setCartFlowStep(1);
+          setLastPlacedOrder(null);
           setCurrentPage('products');
         }}
         onConfirmCustomerDelivery={async (orderId) => {
