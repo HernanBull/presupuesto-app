@@ -6052,17 +6052,9 @@ export default function PublicStore() {
                           )}
 
                           {isCompleted ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setLastPlacedOrder(order);
-                                setCartFlowStep(5);
-                                setIsCartOpen(true);
-                              }}
-                              className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                            >
-                              <CheckCircle2 size={15} /> Pedido Finalizado
-                            </button>
+                            <div className="mt-3 w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs bg-emerald-600 text-white select-none cursor-default">
+                              <CheckCircle2 size={15} /> Pedido Entregado
+                            </div>
                           ) : (
                             <button
                               type="button"
