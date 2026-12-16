@@ -22,6 +22,7 @@ import BackupManagerModal from './components/admin/BackupManagerModal';
 import ResponsiveModal from './components/ResponsiveModal';
 import { playNewOrderPlinPlin, startOrderAlarmLoop, stopOrderAlarmLoop, isOrderAlarmPlaying } from './utils/posAudioService';
 import { buildWhatsAppUrl } from './utils/whatsappHelper';
+import logoAxon from '../presupuesto/logo/logo-sin-fondo.png';
 
 function cn(...inputs) {
   return twMerge(clsx(inputs));
@@ -669,26 +670,33 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
 
   if (workspaceStatus === 'Pendiente') {
     return (
-      <div className="min-h-screen h-[100dvh] flex flex-col bg-gradient-to-b from-slate-50 via-white to-slate-100 text-slate-900 font-sans items-center justify-center p-4 sm:p-6 text-center">
-        <div className="max-w-md w-full bg-white border border-slate-200/90 p-8 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-slate-200/60 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-200/70 text-orange-600 flex items-center justify-center mx-auto mb-6 shadow-sm">
-            <ShieldAlert size={32} />
+      <div className="min-h-screen h-[100dvh] flex flex-col bg-gradient-to-br from-orange-500 via-orange-600 to-amber-500 text-slate-900 font-sans items-center justify-center p-4 sm:p-6 text-center">
+        <div className="max-w-md w-full bg-white p-8 sm:p-10 rounded-[2.5rem] shadow-2xl shadow-orange-950/25 relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <div className="flex flex-col items-center mb-6">
+            <div className="w-20 h-20 rounded-2xl bg-orange-50 border border-orange-100 p-2.5 flex items-center justify-center mb-4 shadow-xs">
+              <img src={logoAxon} alt="AxonMarket" className="w-full h-full object-contain" />
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-700 text-[11px] font-black uppercase tracking-widest">
+              AxonMarket · Verificación
+            </span>
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 mb-3 tracking-tight">
+
+          <h2 className="text-2xl font-black text-slate-900 mb-3 tracking-tight">
             Cuenta en Revisión
           </h2>
           <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-            Tu tienda ha sido pre-registrada con éxito. Para proteger la seguridad de nuestros clientes, un representante de AxonMarket verificará tu negocio y procesará tu suscripción.
+            Tu tienda ha sido pre-registrada con éxito. Nuestro equipo verificará tu comercio y activará tu vitrina digital en breve.
           </p>
-          <div className="bg-orange-50/70 border border-orange-200/60 rounded-2xl p-4 mb-6 text-left flex items-start gap-3">
+          <div className="bg-orange-50/80 border border-orange-200/70 rounded-2xl p-4 mb-6 text-left flex items-start gap-3">
             <div className="w-2 h-2 rounded-full bg-orange-500 mt-1.5 shrink-0" />
             <p className="text-xs text-orange-950 leading-relaxed font-medium">
-              Nos pondremos en contacto contigo pronto por correo o teléfono para activar tu vitrina oficial.
+              Nos pondremos en contacto contigo pronto por correo o teléfono para confirmar la activación de tu cuenta.
             </p>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={() => { localStorage.removeItem('activeWorkspace'); localStorage.removeItem('storeSlug'); navigate('/'); }}
-            className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 rounded-2xl transition-all text-sm flex items-center justify-center gap-2 shadow-md shadow-slate-900/10 active:scale-98"
+            className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black py-3.5 rounded-2xl transition-all text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25 active:scale-98 cursor-pointer"
           >
             <ArrowLeft size={16} /> Volver al Inicio
           </button>

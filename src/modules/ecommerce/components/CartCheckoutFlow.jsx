@@ -91,6 +91,9 @@ export default function CartCheckoutFlow({
 }) {
   const [liveOrder, setLiveOrder] = useState(lastPlacedOrder || null);
   const [copiedField, setCopiedField] = useState('');
+  const [addressMode, setAddressMode] = useState('gps'); // 'gps' | 'manual'
+  const [manualParish, setManualParish] = useState('');
+  const [manualStreet, setManualStreet] = useState('');
 
   useEffect(() => {
     setLiveOrder(lastPlacedOrder || null);
@@ -416,69 +419,134 @@ export default function CartCheckoutFlow({
                       />
                     </div>
 
+                    {/* Selector claro de 2 modos: GPS o Manual */}
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-semibold text-slate-400">Dirección escrita o por GPS</label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-semibold text-slate-400">¿Cómo deseas indicar tu ubicación?</label>
                         {currentCustomer?.addresses?.length > 0 && (
                           <button type="button" onClick={() => setIsAddingNewAddress(false)} className="text-[11px] font-bold text-blue-600 cursor-pointer">
                             Ver guardadas
                           </button>
                         )}
                       </div>
-                      <textarea
-                        rows={2}
-                        value={checkoutAddress}
-                        onChange={e => setCheckoutAddress(e.target.value)}
-                        placeholder="Calle, edificio, casa, punto de referencia..."
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none resize-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={getLocationFromGPS}
-                        disabled={gpsLoading}
-                        className={`mt-2 w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                          checkoutLocation
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-900 text-white hover:bg-slate-800'
-                        }`}
-                      >
-                        {gpsLoading ? <Loader2 size={14} className="animate-spin" /> : <Navigation size={14} />}
-                        <span>
-                          {gpsLoading
-                            ? 'Localizando GPS...'
-                            : checkoutLocation
-                              ? 'Ubicación GPS capturada (Actualizar)'
-                              : 'Localizarme con GPS'}
-                        </span>
-                      </button>
-                      {gpsError && (
-                        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">
-                          {gpsError}
-                        </p>
-                      )}
+                      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => setAddressMode('gps')}
+                          className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            addressMode === 'gps' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                          }`}
+                        >
+                          <Navigation size={13} /> Usar GPS
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddressMode('manual');
+                            setCheckoutLocation(null);
+                          }}
+                          className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            addressMode === 'manual' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                          }`}
+                        >
+                          <MapPin size={13} /> Dirección Manual
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Ciudad / Zona</label>
-                        <input
-                          type="text"
-                          value={checkoutCity}
-                          onChange={e => setCheckoutCity(e.target.value)}
-                          placeholder="Ej. Valencia"
-                          className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none"
-                        />
+                    {addressMode === 'gps' ? (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={getLocationFromGPS}
+                          disabled={gpsLoading}
+                          className={`w-full py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                            checkoutLocation
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-900 text-white hover:bg-slate-800'
+                          }`}
+                        >
+                          {gpsLoading ? <Loader2 size={15} className="animate-spin" /> : checkoutLocation ? <CheckCircle2 size={15} /> : <Navigation size={15} />}
+                          <span>
+                            {gpsLoading
+                              ? 'Obteniendo tu ubicación actual...'
+                              : checkoutLocation
+                                ? 'Ubicación actual capturada (Toca para actualizar)'
+                                : 'Usar mi ubicación actual'}
+                          </span>
+                        </button>
+                        {checkoutLocation && (
+                          <p className="text-[11px] text-emerald-700 font-medium text-center">
+                            Coordenadas listas para el repartidor.
+                          </p>
+                        )}
+                        {gpsError && (
+                          <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                            {gpsError}
+                          </p>
+                        )}
                       </div>
-                      <div>
-                        <label className="text-[11px] font-semibold text-slate-400 block mb-1">Teléfono (Opcional)</label>
-                        <input
-                          type="tel"
-                          value={checkoutPhone}
-                          onChange={e => setCheckoutPhone(e.target.value)}
-                          placeholder="0414-0000000"
-                          className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none"
-                        />
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Ciudad</label>
+                            <input
+                              type="text"
+                              value={checkoutCity}
+                              onChange={e => {
+                                const cityVal = e.target.value;
+                                setCheckoutCity(cityVal);
+                                const parts = [manualStreet, manualParish, cityVal].map(s => s.trim()).filter(Boolean);
+                                setCheckoutAddress(parts.join(', '));
+                              }}
+                              placeholder="Ej. Cagua"
+                              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-semibold text-slate-400 block mb-1">Parroquia / Sector</label>
+                            <input
+                              type="text"
+                              value={manualParish}
+                              onChange={e => {
+                                const parishVal = e.target.value;
+                                setManualParish(parishVal);
+                                const parts = [manualStreet, parishVal, checkoutCity].map(s => s.trim()).filter(Boolean);
+                                setCheckoutAddress(parts.join(', '));
+                              }}
+                              placeholder="Ej. Ciudad Jardín"
+                              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-400 block mb-1">Dirección exacta (Calle, casa/edificio, referencia)</label>
+                          <textarea
+                            rows={2}
+                            value={manualStreet}
+                            onChange={e => {
+                              const streetVal = e.target.value;
+                              setManualStreet(streetVal);
+                              const parts = [streetVal, manualParish, checkoutCity].map(s => s.trim()).filter(Boolean);
+                              setCheckoutAddress(parts.join(', '));
+                            }}
+                            placeholder="Ej. Calle Bolívar, Casa #14, frente a la panadería..."
+                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none resize-none"
+                          />
+                        </div>
                       </div>
+                    )}
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">Teléfono para el delivery (Opcional)</label>
+                      <input
+                        type="tel"
+                        value={checkoutPhone}
+                        onChange={e => setCheckoutPhone(e.target.value)}
+                        placeholder="0414-0000000"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 font-medium focus:bg-white focus:border-blue-500 outline-none"
+                      />
                     </div>
                   </div>
                 )}
