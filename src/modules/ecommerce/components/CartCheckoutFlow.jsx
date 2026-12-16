@@ -1065,20 +1065,31 @@ export default function CartCheckoutFlow({
           })()}
         </div>
 
-        {/* Footer fijo para Página 5 (Confirmar entrega siempre visible) */}
+        {/* Footer fijo para Página 5 (Confirmar entrega visible y habilitado al ir En Camino hacia ti) */}
         {flowStep === 5 && !isDelivered && !isPaymentRejected && liveOrder?.customer_confirmed !== 1 && onConfirmCustomerDelivery && (
-          <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100 shrink-0">
+          <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100 shrink-0 space-y-1.5">
             <button
               type="button"
+              disabled={!isOutForDelivery}
               onClick={async () => {
+                if (!isOutForDelivery) return;
                 setLiveOrder(prev => prev ? { ...prev, customer_confirmed: 1 } : prev);
                 await onConfirmCustomerDelivery(liveOrder.id);
               }}
-              className="w-full py-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              className={`w-full py-3.5 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                isOutForDelivery
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
             >
               <CheckCircle2 size={18} />
               <span>Confirmar que Recibí mi Pedido</span>
             </button>
+            {!isOutForDelivery && (
+              <p className="text-[11px] text-center text-slate-400 font-medium">
+                Se habilitará cuando tu pedido esté en camino hacia ti.
+              </p>
+            )}
           </div>
         )}
 
