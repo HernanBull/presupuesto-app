@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShoppingCart, Clock, Package, Truck, CheckCircle2, Search, Filter, Eye, ChevronRight, AlertCircle, FileImage, CreditCard, Check, X, QrCode, Smartphone, Copy, MapPin, MessageSquare, Calendar, ExternalLink, ArrowLeft } from 'lucide-react';
+import { ShoppingCart, Clock, Package, Truck, CheckCircle2, Search, Filter, Eye, ChevronRight, AlertCircle, FileImage, CreditCard, Check, X, QrCode, Smartphone, Copy, MapPin, MessageSquare, Calendar, ExternalLink, ArrowLeft, RefreshCw } from 'lucide-react';
 import { supabase } from '../../presupuesto/utils/supabaseClient';
 import { sendDeliveryRequest, globalListeners } from '../../delivery/utils/telegramService';
 import ResponsiveModal from '../components/ResponsiveModal';
@@ -49,6 +49,8 @@ export default function OrdersManager() {
   const [orders, setOrders] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
   const [filterMode, setFilterMode] = useState('today'); // 'today' | 'yesterday' | 'specific' | 'all'
   const [currentLocalDate, setCurrentLocalDate] = useState(getLocalDateString());
   const [filterDate, setFilterDate] = useState(getLocalDateString());
@@ -75,72 +77,112 @@ export default function OrdersManager() {
     };
   }, [filterMode]);
 
-  // Cargar pedidos desde el backend
+  // Cargar pedidos desde el backend (reutilizable para botón manual y auto-refresco cada 1 min)
+  const loadOrders = useCallback(async ({ silent = false } = {}) => {
+    const workspaceId = localStorage.getItem('activeWorkspace') || 'default_workspace';
+    if (!silent) setIsLoading(true);
+    setIsRefreshing(true);
+    try {
+      let query = supabase
+        .from('ecommerce_orders_v2')
+        .select('*')
+        .eq('workspace_id', workspaceId);
+
+      if (filterMode === 'all') {
+        query = query.limit(200);
+      } else {
+        const targetDateStr = filterMode === 'today'
+          ? currentLocalDate
+          : filterMode === 'yesterday'
+            ? getYesterdayDateString()
+            : filterDate;
+
+        const [y, m, d] = targetDateStr.split('-').map(Number);
+        const start = new Date(y, m - 1, d, 0, 0, 0, 0);
+        const end = new Date(y, m - 1, d, 23, 59, 59, 999);
+        query = query.gte('date', start.toISOString()).lte('date', end.toISOString());
+      }
+
+      const { data, error } = await query.order('date', { ascending: false });
+
+      if (error) throw error;
+
+      // Excluir ventas de mostrador (POS): el tablero Kanban es exclusivo para pedidos de clientes (delivery / pickup / tienda virtual)
+      const onlineOrdersOnly = (data || []).filter(order => {
+        const type = (order.order_type || '').toLowerCase();
+        const addr = (order.address || '').toLowerCase();
+        return type !== 'pos' && !addr.includes('venta en mostrador') && !addr.includes('(pos)');
+      });
+
+      // Map snake_case from DB to camelCase for UI
+      const mappedOrders = onlineOrdersOnly.map(order => ({
+        ...order,
+        dateRaw: order.date,
+        date: new Date(order.date).toLocaleString(),
+        paymentMethod: order.paymentmethod,
+        paymentStatus: order.paymentstatus,
+        paymentDetails: typeof order.paymentdetails === 'string' ? JSON.parse(order.paymentdetails) : order.paymentdetails,
+        shippingInfo: typeof order.shipping_info === 'string' ? JSON.parse(order.shipping_info) : order.shipping_info,
+        items: typeof order.items === 'string' ? JSON.parse(order.items) : order.items,
+        deliveryPin: order.delivery_pin,
+        pickupPin: (typeof order.shipping_info === 'object' ? order.shipping_info?.pickup_pin : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.pickup_pin; } catch { return null; } })() : null) || order.pickup_pin || null,
+        pickerName: order.picker_name || (typeof order.shipping_info === 'object' ? order.shipping_info?.picker_name : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.picker_name; } catch { return null; } })() : null),
+        pickerId: order.picker_id || (typeof order.shipping_info === 'object' ? order.shipping_info?.picker_id : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.picker_id; } catch { return null; } })() : null),
+        isMobile: order.ismobile
+      }));
+
+      setOrders(mappedOrders);
+      setLastUpdatedAt(new Date());
+    } catch (err) {
+      console.error('Error fetching orders:', err);
+      if (!silent) setOrders([]);
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, [filterMode, filterDate, currentLocalDate]);
+
+  useEffect(() => {
+    loadOrders({ silent: false });
+  }, [loadOrders]);
+
+  // Auto-refresco cada 1 minuto (60,000 ms) para sincronizar entregas desde Telegram sin recargar la página
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      loadOrders({ silent: true });
+    }, 60000);
+    return () => clearInterval(intervalId);
+  }, [loadOrders]);
+
+  // Sincronización Realtime con cambios en BD (cuando Telegram o el cliente marcan Entregado)
   useEffect(() => {
     const workspaceId = localStorage.getItem('activeWorkspace') || 'default_workspace';
-
-    const loadOrders = async () => {
-      setIsLoading(true);
-      try {
-        let query = supabase
-          .from('ecommerce_orders_v2')
-          .select('*')
-          .eq('workspace_id', workspaceId);
-
-        if (filterMode === 'all') {
-          query = query.limit(200);
-        } else {
-          const targetDateStr = filterMode === 'today'
-            ? currentLocalDate
-            : filterMode === 'yesterday'
-              ? getYesterdayDateString()
-              : filterDate;
-
-          const [y, m, d] = targetDateStr.split('-').map(Number);
-          const start = new Date(y, m - 1, d, 0, 0, 0, 0);
-          const end = new Date(y, m - 1, d, 23, 59, 59, 999);
-          query = query.gte('date', start.toISOString()).lte('date', end.toISOString());
+    const dbChannel = supabase
+      .channel(`orders-db-sync-${workspaceId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'ecommerce_orders_v2', filter: `workspace_id=eq.${workspaceId}` },
+        (payload) => {
+          const updated = payload?.new;
+          if (!updated?.id) return;
+          setOrders(prev => prev.map(o => (o.id === updated.id ? {
+            ...o,
+            status: updated.status ?? o.status,
+            paymentStatus: updated.paymentstatus ?? o.paymentStatus,
+            delivery_telegram_status: updated.delivery_telegram_status ?? o.delivery_telegram_status,
+            delivery_driver_name: updated.delivery_driver_name ?? o.delivery_driver_name,
+            delivery_driver_phone: updated.delivery_driver_phone ?? o.delivery_driver_phone,
+            driver_confirmed: updated.driver_confirmed ?? o.driver_confirmed,
+            customer_confirmed: updated.customer_confirmed ?? o.customer_confirmed
+          } : o)));
         }
+      )
+      .subscribe();
 
-        const { data, error } = await query.order('date', { ascending: false });
-
-        if (error) throw error;
-
-        // Excluir ventas de mostrador (POS): el tablero Kanban es exclusivo para pedidos de clientes (delivery / pickup / tienda virtual)
-        const onlineOrdersOnly = (data || []).filter(order => {
-          const type = (order.order_type || '').toLowerCase();
-          const addr = (order.address || '').toLowerCase();
-          return type !== 'pos' && !addr.includes('venta en mostrador') && !addr.includes('(pos)');
-        });
-
-        // Map snake_case from DB to camelCase for UI
-        const mappedOrders = onlineOrdersOnly.map(order => ({
-          ...order,
-          dateRaw: order.date,
-          date: new Date(order.date).toLocaleString(),
-          paymentMethod: order.paymentmethod,
-          paymentStatus: order.paymentstatus,
-          paymentDetails: typeof order.paymentdetails === 'string' ? JSON.parse(order.paymentdetails) : order.paymentdetails,
-          shippingInfo: typeof order.shipping_info === 'string' ? JSON.parse(order.shipping_info) : order.shipping_info,
-          items: typeof order.items === 'string' ? JSON.parse(order.items) : order.items,
-          deliveryPin: order.delivery_pin,
-          pickupPin: (typeof order.shipping_info === 'object' ? order.shipping_info?.pickup_pin : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.pickup_pin; } catch { return null; } })() : null) || order.pickup_pin || null,
-          pickerName: order.picker_name || (typeof order.shipping_info === 'object' ? order.shipping_info?.picker_name : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.picker_name; } catch { return null; } })() : null),
-          pickerId: order.picker_id || (typeof order.shipping_info === 'object' ? order.shipping_info?.picker_id : null) || (typeof order.shipping_info === 'string' ? (() => { try { return JSON.parse(order.shipping_info)?.picker_id; } catch { return null; } })() : null),
-          isMobile: order.ismobile
-        }));
-
-        setOrders(mappedOrders);
-      } catch (err) {
-        console.error('Error fetching orders:', err);
-        setOrders([]);
-      } finally {
-        setIsLoading(false);
-      }
+    return () => {
+      supabase.removeChannel(dbChannel);
     };
-
-    loadOrders();
-  }, [filterMode, filterDate, currentLocalDate]);
+  }, []);
 
   // Modal de detalles
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -699,15 +741,31 @@ export default function OrdersManager() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowQrModal(true)}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm hover:shadow-md hover:shadow-amber-500/20 active:scale-95 transition-all shrink-0 whitespace-nowrap w-full sm:w-auto"
-            title="Abrir App de Picking (QR y enlace)"
-          >
-            <QrCode size={16} className="shrink-0" />
-            <span>App de Picking</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => loadOrders({ silent: true })}
+              disabled={isRefreshing}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs sm:text-sm rounded-xl shadow-xs active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              title={lastUpdatedAt ? `Última actualización: ${lastUpdatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} (Auto cada 1 min)` : 'Actualizar pedidos ahora (Auto cada 1 min)'}
+            >
+              <RefreshCw size={15} className={`shrink-0 text-orange-500 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+              <span className="hidden md:inline text-[10px] font-semibold text-slate-400 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/60 px-1.5 py-0.5 rounded-md">
+                1m
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm hover:shadow-md hover:shadow-amber-500/20 active:scale-95 transition-all shrink-0 whitespace-nowrap flex-1 sm:flex-initial"
+              title="Abrir App de Picking (QR y enlace)"
+            >
+              <QrCode size={16} className="shrink-0" />
+              <span>App de Picking</span>
+            </button>
+          </div>
         </div>
       </div>
 

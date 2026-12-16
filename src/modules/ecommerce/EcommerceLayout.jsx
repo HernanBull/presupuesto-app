@@ -710,28 +710,28 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
   return (
     <div className="h-[100dvh] flex flex-col md:flex-row bg-[#f4f7fb] dark:bg-black text-slate-900 dark:text-slate-50 overflow-hidden font-sans relative">
       
-      {/* Modal / Toast Flotante de Alta Prioridad "¡Nuevo Pedido Recibido!" (Alarma Continua en Bucle) */}
+      {/* Notificación Flotante Profesional "¡Nuevo Pedido Recibido!" */}
       {incomingOrderBanner && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] max-w-lg w-[95%] sm:w-full bg-slate-950/95 dark:bg-black/95 text-white p-4 rounded-2xl shadow-[0_20px_50px_rgba(249,115,22,0.35)] border-2 border-orange-500 backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300 ring-4 ring-orange-500/30 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] max-w-lg w-[95%] sm:w-full bg-white/95 dark:bg-zinc-900/95 text-slate-900 dark:text-white p-4 rounded-2xl shadow-[0_18px_45px_rgba(15,23,42,0.14)] border border-orange-200 dark:border-orange-500/40 backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300 ring-4 ring-orange-500/10 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-lg shadow-orange-500/40 animate-bounce">
-              <Bell size={24} className="animate-pulse" />
+            <div className="w-11 h-11 rounded-xl bg-orange-50 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0 shadow-xs">
+              <Bell size={22} />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-orange-400 uppercase tracking-widest flex items-center gap-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-black text-orange-600 dark:text-orange-400 uppercase tracking-wider flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-orange-500 animate-ping" />
-                  ¡NUEVO PEDIDO RECIBIDO!
+                  ¡Nuevo Pedido Recibido!
                 </span>
-                <span className="text-[11px] font-mono font-black bg-white/10 px-2 py-0.5 rounded text-white truncate">
+                <span className="text-[11px] font-mono font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 px-2 py-0.5 rounded-md truncate">
                   #{incomingOrderBanner.orderId}
                 </span>
               </div>
-              <p className="text-sm font-extrabold text-slate-100 truncate mt-0.5">
+              <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
                 {incomingOrderBanner.customer} {incomingOrderBanner.total ? `• ${incomingOrderBanner.total}` : ''}
               </p>
               {incomingOrderBanner.address && (
-                <p className="text-[11px] text-slate-400 truncate font-medium">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-medium">
                   📍 {incomingOrderBanner.address}
                 </p>
               )}
@@ -745,29 +745,13 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 href={buildWhatsAppUrl(incomingOrderBanner.phone, `¡Hola ${incomingOrderBanner.customer}! Recibimos con éxito tu pedido #${incomingOrderBanner.orderId} en AxonMarket. Ya está siendo preparado en nuestra tienda.`)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                 title="Abrir WhatsApp del cliente"
               >
                 <MessageCircle size={15} />
                 <span className="hidden sm:inline">WhatsApp</span>
               </a>
             )}
-
-            {/* Botón Silenciar Alarma Sonora */}
-            <button
-              onClick={() => {
-                stopOrderAlarmLoop();
-                setIsAlarmMuted(true);
-              }}
-              className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                isAlarmMuted 
-                  ? 'bg-zinc-800 text-zinc-400 border-zinc-700' 
-                  : 'bg-orange-500/20 text-orange-400 border-orange-500/40 hover:bg-orange-500/30'
-              }`}
-              title={isAlarmMuted ? 'Alarma silenciada' : 'Silenciar sonido continuo'}
-            >
-              {isAlarmMuted ? <VolumeX size={17} /> : <Volume2 size={17} className="animate-pulse" />}
-            </button>
 
             {/* Botón Principal: Aceptar y Tomar Pedido */}
             <button
@@ -776,7 +760,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 setIncomingOrderBanner(null);
                 navigate('/orders');
               }}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-black transition-all active:scale-95 shadow-lg shadow-orange-500/30 cursor-pointer whitespace-nowrap flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-black transition-all active:scale-95 shadow-md shadow-orange-500/20 cursor-pointer whitespace-nowrap flex items-center gap-1.5"
             >
               <CheckSquare size={15} />
               Aceptar Pedido
@@ -788,7 +772,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 stopOrderAlarmLoop();
                 setIncomingOrderBanner(null);
               }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
               title="Cerrar notificación"
             >
               <X size={16} />

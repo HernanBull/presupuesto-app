@@ -6,6 +6,15 @@ import JSZip from "jszip"
 const TELEGRAM_BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') || Deno.env.get('VITE_TELEGRAM_BOT_TOKEN') || '';
 const TELEGRAM_BOT_USERNAME = Deno.env.get('TELEGRAM_BOT_USERNAME') || 'DeliveryAxonbot';
 
+const ACTIVE_TRIP_KEYBOARD = {
+  keyboard: [
+    [{ text: "📍 Actualizar mi Ubicación", request_location: true }],
+    [{ text: "📞 Teléfono / WhatsApp" }, { text: "✅ Marcar como Entregado" }]
+  ],
+  resize_keyboard: true,
+  is_persistent: true
+};
+
 const MENU_KEYBOARD = {
   keyboard: [
     [{ text: "🟢 Disponible" }, { text: "🔴 Ocupado" }],
@@ -532,6 +541,57 @@ async function handleTelegramUpdate(update, supabase) {
   if (text === "👤 Mi Perfil") text = "/perfil";
   if (text === "🛠️ Ayuda") text = "/ayuda";
 
+  // --- BOTÓN OPERATIVO DE VIAJE ACTIVO: TELÉFONO / WHATSAPP DEL CLIENTE ---
+  if (text === "📞 Teléfono / WhatsApp") {
+    const { data: activeTrips } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id, customer_info')
+      .eq('driver_id', chatId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const activeTrip = activeTrips?.[0];
+    if (!activeTrip) {
+      await sendMessageToChat(chatId, "ℹ️ No tienes ningún viaje activo en este momento.", MENU_KEYBOARD);
+      return new Response("OK", { headers: corsHeaders });
+    }
+
+    const cust = activeTrip.customer_info || {};
+    const rawPhone = (cust.phone || '').toString().trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    const waPhone = digits.startsWith('0') ? `58${digits.slice(1)}` : (digits.length === 10 ? `58${digits}` : digits);
+
+    const inlineRows: any[] = [];
+    if (waPhone.length >= 10) {
+      const msg = encodeURIComponent(`Hola ${cust.name || ''}, soy tu repartidor de AxonMarket con el pedido #${activeTrip.order_id}. ¡Ya voy en camino!`);
+      inlineRows.push([{ text: "💬 Abrir WhatsApp del Cliente", url: `https://wa.me/${waPhone}?text=${msg}` }]);
+    }
+
+    await sendMessageToChat(
+      chatId,
+      `📞 <b>CONTACTO DEL CLIENTE (Pedido #${activeTrip.order_id})</b>\n\n👤 <b>Cliente:</b> ${cust.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${rawPhone ? `<code>${rawPhone}</code>` : 'No registrado'}\n\n<i>Toca el número para copiarlo o usa el botón de WhatsApp:</i>`,
+      inlineRows.length > 0 ? { inline_keyboard: inlineRows } : ACTIVE_TRIP_KEYBOARD
+    );
+    return new Response("OK", { headers: corsHeaders });
+  }
+
+  // --- BOTÓN OPERATIVO DE VIAJE ACTIVO: MARCAR COMO ENTREGADO ---
+  if (text === "✅ Marcar como Entregado") {
+    const { data: activeTrips } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id')
+      .eq('driver_id', chatId)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const activeTrip = activeTrips?.[0];
+    if (!activeTrip) {
+      await sendMessageToChat(chatId, "ℹ️ No tienes ningún pedido activo para marcar como entregado.", MENU_KEYBOARD);
+      return new Response("OK", { headers: corsHeaders });
+    }
+    text = `/start complete_${activeTrip.order_id}`;
+  }
+
   // --- RECONOCIMIENTO DE SUPERUSUARIO / DUEÑO DE AGENCIA (ENMINUTOS) ---
   const agencySuperuser = await isAgencySuperuser((userId || chatId).toString(), supabase);
 
@@ -1055,6 +1115,11 @@ async function handleTelegramUpdate(update, supabase) {
 
     const replyMarkup = { inline_keyboard: replyButtons };
     await sendMessageToChat(chatId, privateMessage, replyMarkup);
+    await sendMessageToChat(
+      chatId,
+      `🛵 <b>Controles de viaje activos para #${orderId}:</b>\nUsa el teclado inferior para contactar al cliente, actualizar tu GPS o marcar como entregado.`,
+      ACTIVE_TRIP_KEYBOARD
+    );
     await logEvent('info', `Repartidor tomó el pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
 
     const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
@@ -1106,14 +1171,7 @@ async function handleTelegramUpdate(update, supabase) {
     await sendMessageToChat(
       chatId,
       `📍 Presiona el botón de abajo <b>"Actualizar mi Ubicación"</b> (o comparte tu <i>Ubicación en tiempo real</i>) para que el cliente vea tu posición exacta en el mapa:`,
-      {
-        keyboard: [
-          [{ text: "📍 Actualizar mi Ubicación", request_location: true }],
-          [{ text: "🟢 Disponible" }, { text: "🔴 Ocupado" }]
-        ],
-        resize_keyboard: true,
-        is_persistent: true
-      }
+      ACTIVE_TRIP_KEYBOARD
     );
     await logEvent('info', `Repartidor retiró paquete en tienda para pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
     return new Response("OK", { headers: corsHeaders });
@@ -1132,7 +1190,7 @@ async function handleTelegramUpdate(update, supabase) {
     const { data: order } = await supabase.from('ecommerce_orders_v2').select('customer_confirmed').eq('id', orderId).single();
     if (order && order.customer_confirmed === 1) {
       await supabase.from('delivery_active_trips').delete().eq('order_id', orderId);
-      await sendMessageToChat(chatId, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`);
+      await sendMessageToChat(chatId, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`, MENU_KEYBOARD);
 
       const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
       if (setting && setting.value) {
