@@ -241,14 +241,18 @@ export default function CartCheckoutFlow({
         ? `https://www.google.com/maps?q=${storeLat},${storeLng}`
         : null;
 
-  // Calcular ruta real por calles una sola vez (OSRM gratuito) para ahorrar consumo
+  const routeStartLat = hasDriverCoords ? driverLat : storeLat;
+  const routeStartLng = hasDriverCoords ? driverLng : storeLng;
+  const hasRouteStart = Boolean(routeStartLat && routeStartLng);
+
+  // Calcular ruta real por calles (OSRM gratuito) desde la moto (o tienda) hasta el cliente
   useEffect(() => {
-    if (!isOpen || flowStep !== 5 || !hasStoreCoords || !hasDestCoords) return;
-    const cacheKey = `${storeLat.toFixed(4)},${storeLng.toFixed(4)}->${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+    if (!isOpen || flowStep !== 5 || !hasRouteStart || !hasDestCoords) return;
+    const cacheKey = `${routeStartLat.toFixed(4)},${routeStartLng.toFixed(4)}->${destLat.toFixed(4)},${destLng.toFixed(4)}`;
     if (routeInfo?.key === cacheKey) return;
 
     let cancelled = false;
-    fetch(`https://router.project-osrm.org/route/v1/driving/${storeLng},${storeLat};${destLng},${destLat}?overview=full&geometries=geojson`)
+    fetch(`https://router.project-osrm.org/route/v1/driving/${routeStartLng},${routeStartLat};${destLng},${destLat}?overview=full&geometries=geojson`)
       .then(r => r.json())
       .then(data => {
         if (cancelled) return;
@@ -266,7 +270,7 @@ export default function CartCheckoutFlow({
       .catch(() => {});
 
     return () => { cancelled = true; };
-  }, [isOpen, flowStep, hasStoreCoords, hasDestCoords, storeLat, storeLng, destLat, destLng, routeInfo?.key]);
+  }, [isOpen, flowStep, hasRouteStart, hasDestCoords, routeStartLat, routeStartLng, destLat, destLng, routeInfo?.key]);
 
   if (!isOpen) return null;
 
@@ -1188,8 +1192,8 @@ export default function CartCheckoutFlow({
                           attribution="&copy; OpenStreetMap"
                           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                         />
-                        {hasStoreCoords && hasDestCoords && (
-                          <FitRouteBounds points={routeCoords || [[storeLat, storeLng], [destLat, destLng]]} />
+                        {hasRouteStart && hasDestCoords && (
+                          <FitRouteBounds points={routeCoords || [[routeStartLat, routeStartLng], [destLat, destLng]]} />
                         )}
                         {hasStoreCoords && (
                           <Marker position={[storeLat, storeLng]} icon={storeMapIcon}>
@@ -1217,9 +1221,9 @@ export default function CartCheckoutFlow({
                             <Popup>Tu dirección de entrega</Popup>
                           </Marker>
                         )}
-                        {hasStoreCoords && hasDestCoords && (
+                        {hasRouteStart && hasDestCoords && (
                           <Polyline
-                            positions={routeCoords || [[storeLat, storeLng], [destLat, destLng]]}
+                            positions={routeCoords || [[routeStartLat, routeStartLng], [destLat, destLng]]}
                             pathOptions={{ color: '#2563eb', weight: 4 }}
                           />
                         )}
@@ -1435,8 +1439,8 @@ export default function CartCheckoutFlow({
                 attribution="&copy; OpenStreetMap"
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              {hasStoreCoords && hasDestCoords && (
-                <FitRouteBounds points={routeCoords || [[storeLat, storeLng], [destLat, destLng]]} />
+              {hasRouteStart && hasDestCoords && (
+                <FitRouteBounds points={routeCoords || [[routeStartLat, routeStartLng], [destLat, destLng]]} />
               )}
               {hasStoreCoords && (
                 <Marker position={[storeLat, storeLng]} icon={storeMapIcon}>
@@ -1464,9 +1468,9 @@ export default function CartCheckoutFlow({
                   <Popup>Tu dirección de entrega</Popup>
                 </Marker>
               )}
-              {hasStoreCoords && hasDestCoords && (
+              {hasRouteStart && hasDestCoords && (
                 <Polyline
-                  positions={routeCoords || [[storeLat, storeLng], [destLat, destLng]]}
+                  positions={routeCoords || [[routeStartLat, routeStartLng], [destLat, destLng]]}
                   pathOptions={{ color: '#2563eb', weight: 5 }}
                 />
               )}

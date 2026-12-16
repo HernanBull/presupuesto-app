@@ -431,8 +431,9 @@ async function handleTelegramUpdate(update, supabase) {
           ? new Date(currentShip.driver_location.updated_at).getTime()
           : 0;
 
-        // Throttle a 40 segundos para ahorrar recursos
-        if (Date.now() - lastUpdated >= 40000) {
+        const isLiveUpdate = Boolean(update.edited_message?.location);
+        // Throttle de 40s solo para actualizaciones automáticas de Live Location; el botón manual guarda al instante
+        if (!isLiveUpdate || Date.now() - lastUpdated >= 40000) {
           const nextShip = {
             ...currentShip,
             driver_location: {
@@ -441,16 +442,19 @@ async function handleTelegramUpdate(update, supabase) {
               updated_at: new Date().toISOString()
             }
           };
-          await supabase
+          const { error: locUpdErr } = await supabase
             .from('ecommerce_orders_v2')
             .update({ shipping_info: nextShip })
             .eq('id', activeTrip.order_id);
+          if (locUpdErr) {
+            console.error('Error guardando driver_location:', locUpdErr);
+          }
         }
 
         if (update.message?.location) {
           await sendMessageToChat(
             locChatId,
-            `📍 <b>Ubicación vinculada</b> al pedido <b>#${activeTrip.order_id}</b>.\nEl cliente verá tu posición en el mapa (actualización cada ~40s).`
+            `📍 <b>Ubicación actualizada</b> para el pedido <b>#${activeTrip.order_id}</b>.\nEl cliente ya ve tu posición real en el mapa.`
           );
         }
       }
@@ -1096,8 +1100,20 @@ async function handleTelegramUpdate(update, supabase) {
 
     await sendMessageToChat(
       chatId,
-      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n📍 <i>Tip: Comparte tu <b>Ubicación en tiempo real</b> (clip 📎 → Ubicación) para que el cliente vea tu moto en el mapa.</i>\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
+      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
       { inline_keyboard: pickupButtons }
+    );
+    await sendMessageToChat(
+      chatId,
+      `📍 Presiona el botón de abajo <b>"Actualizar mi Ubicación"</b> (o comparte tu <i>Ubicación en tiempo real</i>) para que el cliente vea tu posición exacta en el mapa:`,
+      {
+        keyboard: [
+          [{ text: "📍 Actualizar mi Ubicación", request_location: true }],
+          [{ text: "🟢 Disponible" }, { text: "🔴 Ocupado" }]
+        ],
+        resize_keyboard: true,
+        is_persistent: true
+      }
     );
     await logEvent('info', `Repartidor retiró paquete en tienda para pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
     return new Response("OK", { headers: corsHeaders });
