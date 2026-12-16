@@ -612,7 +612,7 @@ export default function CartCheckoutFlow({
                       {selectedPaymentMethod === 'pago_movil' && <Check size={12} />}
                     </span>
                     <div className="text-left">
-                      <p className="text-sm font-bold text-slate-900">Pago Móvil / Transferencia</p>
+                      <p className="text-sm font-bold text-slate-900">Pago Móvil</p>
                       <p className="text-[11px] text-slate-400">Bs. {(finalCartTotal * effectiveRate).toFixed(2)} (Tasa {effectiveRate})</p>
                     </div>
                   </div>
@@ -713,28 +713,13 @@ export default function CartCheckoutFlow({
                 <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3 mt-2">
                   {selectedPaymentMethod === 'pago_movil' && (
                     <>
-                      <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
-                        {['pago_movil', 'transferencia'].map(mode => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => setPmTransferType(mode)}
-                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              pmTransferType === mode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
-                            }`}
-                          >
-                            {mode === 'pago_movil' ? 'Pago Móvil' : 'Transferencia'}
-                          </button>
-                        ))}
-                      </div>
-
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs space-y-1">
                         <div className="flex justify-between">
                           <span className="text-slate-500">Banco:</span>
                           <span className="font-bold text-slate-900">{config?.paymentProfile?.pmBank || 'Consultar'}</span>
                         </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-slate-500">Teléfono / Cuenta:</span>
+                          <span className="text-slate-500">Teléfono:</span>
                           <button
                             type="button"
                             onClick={() => copyText(config?.paymentProfile?.pmPhone || config?.expediente?.whatsapp, 'phone')}
