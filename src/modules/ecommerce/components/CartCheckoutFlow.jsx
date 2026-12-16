@@ -173,16 +173,33 @@ export default function CartCheckoutFlow({
 
   // Mapeo de hitos para la Página 5
   const statusStr = String(liveOrder?.status || 'Pendiente').toLowerCase();
-  const isDelivered = statusStr.includes('entregado');
-  const isOutForDelivery = isDelivered || Boolean(liveOrder?.delivery_driver_name) || statusStr.includes('camino');
-  const isShipped = isOutForDelivery || statusStr.includes('enviado');
-  const isProcessing = isShipped || statusStr.includes('preparando') || statusStr.includes('proceso');
+  const payStatusStr = String(liveOrder?.paymentstatus || liveOrder?.paymentStatus || 'pending').toLowerCase();
+  const isPaymentRejected =
+    payStatusStr === 'rejected' ||
+    payStatusStr === 'fraud' ||
+    statusStr.includes('rechazad') ||
+    statusStr.includes('cancelad');
+  const isDelivered = !isPaymentRejected && statusStr.includes('entregado');
+  const isOutForDelivery = !isPaymentRejected && (isDelivered || Boolean(liveOrder?.delivery_driver_name) || statusStr.includes('camino'));
+  const isShipped = !isPaymentRejected && (isOutForDelivery || statusStr.includes('enviado'));
+  const isProcessing = !isPaymentRejected && (isShipped || statusStr.includes('preparando') || statusStr.includes('proceso'));
+  const isPaymentApproved = !isPaymentRejected && (payStatusStr === 'approved' || isProcessing);
 
   const trackingSteps = [
     {
       title: 'Pedido Realizado',
       subtitle: liveOrder?.date ? new Date(liveOrder.date).toLocaleString('es-VE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Recién registrado',
       done: true
+    },
+    {
+      title: isPaymentRejected ? 'Revisión de Pago Móvil (Rechazado)' : 'Revisión de Pago Móvil',
+      subtitle: isPaymentRejected
+        ? 'El comercio marcó el comprobante como inválido o falso'
+        : isPaymentApproved
+          ? 'Pago móvil verificado por el comercio'
+          : 'El comercio está verificando tu comprobante de pago',
+      done: isPaymentApproved,
+      isPaymentStep: true
     },
     {
       title: 'En Preparación',
@@ -880,58 +897,62 @@ export default function CartCheckoutFlow({
 
           {/* ================= PÁGINA 5: RASTREA TU PEDIDO ================= */}
           {flowStep === 5 && (() => {
-            const payStatus = String(liveOrder?.paymentstatus || liveOrder?.paymentStatus || '').toLowerCase();
-            const isPaymentRejected =
-              payStatus === 'rejected' ||
-              payStatus === 'fraud' ||
-              statusStr.includes('rechazad') ||
-              statusStr.includes('cancelad');
-            const supportWaPhone = resolveStoreWhatsApp(config);
-            const supportWaUrl = supportWaPhone
-              ? buildWhatsAppUrl(
-                  supportWaPhone,
-                  `Hola, necesito ayuda con la verificación de pago de mi pedido #${liveOrder?.id || lastPlacedOrder?.id}.`
-                )
-              : null;
+            const storeWaPhone = resolveStoreWhatsApp(config);
+            const orderCode = liveOrder?.id || lastPlacedOrder?.id;
+            const disputeMsg = `Hola, tengo una disputa con la verificación del pago de mi pedido #${orderCode}.`;
+            const storeWaUrl = storeWaPhone ? buildWhatsAppUrl(storeWaPhone, disputeMsg) : null;
+            const platformWaUrl = buildWhatsAppUrl('04243592392', disputeMsg);
 
             return (
             <div className="space-y-4">
               {isPaymentRejected && (
-                <div className="bg-red-50 border border-red-300 rounded-2xl p-4 space-y-3">
+                <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-3">
                   <div className="flex items-start gap-2.5 text-red-800">
                     <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm font-extrabold text-red-900">Pago no verificado / Comprobante inválido</p>
+                      <p className="text-sm font-extrabold text-red-900">Disputa de Pago — Comprobante no verificado</p>
                       <p className="text-xs text-red-700 mt-0.5">
-                        El comercio indicó que el comprobante enviado no es válido o no pudo verificarse. Contáctate con soporte para resolverlo.
+                        El comercio indicó que el pago móvil enviado es incorrecto o falso. Comunícate directamente por nuestros canales de WhatsApp para resolver esta disputa.
                       </p>
                     </div>
                   </div>
-                  {supportWaUrl && (
+                  <div className="grid grid-cols-1 gap-2">
+                    {storeWaUrl && (
+                      <a
+                        href={storeWaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <Phone size={14} /> WhatsApp del Comercio
+                      </a>
+                    )}
                     <a
-                      href={supportWaUrl}
+                      href={platformWaUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                      className="w-full py-2.5 rounded-xl bg-white hover:bg-red-100 text-red-700 border border-red-300 text-xs font-bold flex items-center justify-center gap-2 shadow-2xs"
                     >
-                      <Phone size={14} /> Contactar a Soporte (WhatsApp)
+                      <Phone size={14} /> Soporte AxonMarket (WhatsApp)
                     </a>
-                  )}
+                  </div>
                 </div>
               )}
 
               <div className={`bg-white rounded-2xl p-4 border shadow-2xs ${isPaymentRejected ? 'border-red-300' : 'border-slate-100'}`}>
                 <p className="text-xs font-bold text-slate-400 mb-4">
-                  Orden <span className={`font-mono ${isPaymentRejected ? 'text-red-600' : 'text-slate-700'}`}>#{liveOrder?.id || lastPlacedOrder?.id}</span>
+                  Orden <span className={`font-mono ${isPaymentRejected ? 'text-red-600' : 'text-slate-700'}`}>#{orderCode}</span>
                 </p>
 
                 <div className="space-y-4">
-                  {trackingSteps.map((st, idx) => (
+                  {trackingSteps.map((st, idx) => {
+                    const isRejectedStep = isPaymentRejected && st.isPaymentStep;
+                    return (
                     <div key={st.title} className="flex gap-3.5 relative">
                       {idx < trackingSteps.length - 1 && (
                         <div
                           className={`absolute left-[11px] top-6 bottom-[-18px] w-[2px] ${
-                            isPaymentRejected && idx === 0
+                            isRejectedStep
                               ? 'bg-red-500'
                               : st.done
                                 ? 'bg-blue-600'
@@ -941,23 +962,26 @@ export default function CartCheckoutFlow({
                       )}
                       <div
                         className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 z-10 ${
-                          isPaymentRejected && idx === 0
+                          isRejectedStep
                             ? 'bg-red-600 text-white'
                             : st.done
                               ? 'bg-blue-600 text-white'
-                              : 'bg-white border-2 border-slate-200'
+                              : st.isPaymentStep
+                                ? 'bg-amber-100 border-2 border-amber-400 text-amber-600'
+                                : 'bg-white border-2 border-slate-200'
                         }`}
                       >
-                        {isPaymentRejected && idx === 0 ? <X size={12} strokeWidth={3} /> : st.done && <Check size={12} strokeWidth={3} />}
+                        {isRejectedStep ? <X size={12} strokeWidth={3} /> : st.done ? <Check size={12} strokeWidth={3} /> : st.isPaymentStep ? <Clock size={12} /> : null}
                       </div>
                       <div className="pb-1">
-                        <p className={`text-sm font-bold ${isPaymentRejected && idx === 0 ? 'text-red-700' : st.done ? 'text-slate-900' : 'text-slate-400'}`}>
-                          {isPaymentRejected && idx === 0 ? 'Pago Rechazado / No Verificado' : st.title}
+                        <p className={`text-sm font-bold ${isRejectedStep ? 'text-red-700' : st.done ? 'text-slate-900' : st.isPaymentStep ? 'text-amber-700' : 'text-slate-400'}`}>
+                          {st.title}
                         </p>
-                        <p className="text-xs text-slate-500">{st.subtitle}</p>
+                        <p className={`text-xs ${isRejectedStep ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>{st.subtitle}</p>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
