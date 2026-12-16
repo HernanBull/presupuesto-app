@@ -9,6 +9,7 @@ import ProfileWizardModal from '../components/ProfileWizardModal';
 import CustomerAuthModal from '../components/CustomerAuthModal';
 import ResponsiveModal from '../components/ResponsiveModal';
 import MerchantStatusViewerModal from '../components/MerchantStatusViewerModal';
+import CartCheckoutFlow from '../components/CartCheckoutFlow';
 import { getStoreFollowState, toggleFollowStore, getStoreRealMetrics, getStoreFollowersList, recordPostView, getPostRealViews, formatRealViews, resolvePostImages, recordStoreVisit } from '../services/socialService';
 import { buildWhatsAppUrl, resolveStoreWhatsApp } from '../utils/whatsappHelper';
 import { 
@@ -439,8 +440,16 @@ export default function PublicStore() {
   const [lastPlacedOrder, setLastPlacedOrder] = useState(null);
   const [pinCopied, setPinCopied] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState(1);
+  const [cartFlowStep, setCartFlowStep] = useState(1);
   const [isCheckoutMode, setIsCheckoutMode] = useState(false);
+  const [checkoutName, setCheckoutName] = useState('');
+  const [checkoutPhone, setCheckoutPhone] = useState('');
+  const [checkoutCity, setCheckoutCity] = useState('');
   const [checkoutAddress, setCheckoutAddress] = useState('');
+  const [pmTransferType, setPmTransferType] = useState('pago_movil');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
   const [checkoutLocation, setCheckoutLocation] = useState(null);
   const [gpsDetails, setGpsDetails] = useState(null);
   const [isAddingNewAddress, setIsAddingNewAddress] = useState(false);
@@ -676,7 +685,7 @@ export default function PublicStore() {
   }, [config]);
 
   useEffect(() => {
-    if (checkoutStep === 2 && !selectedPaymentMethod) {
+    if ((checkoutStep === 2 || cartFlowStep === 3) && !selectedPaymentMethod) {
       if (config?.paymentProfile?.paymentMobile !== false) {
         setSelectedPaymentMethod('pago_movil');
       } else if (config?.paymentProfile?.zelleActive) {
@@ -687,7 +696,14 @@ export default function PublicStore() {
         setSelectedPaymentMethod('pago_movil');
       }
     }
-  }, [checkoutStep, selectedPaymentMethod, config]);
+  }, [checkoutStep, cartFlowStep, selectedPaymentMethod, config]);
+
+  useEffect(() => {
+    if (currentCustomer) {
+      setCheckoutName(prev => prev || currentCustomer.name || '');
+      setCheckoutPhone(prev => prev || currentCustomer.phone || '');
+    }
+  }, [currentCustomer]);
   
   const cartIconRef = useRef(null);
   const [flyingItems, setFlyingItems] = useState([]);
@@ -1578,13 +1594,14 @@ export default function PublicStore() {
       alert("Por favor selecciona un método de pago");
       return;
     }
-    if (!receiptUrl && (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle')) {
-      alert(`Por favor sube la captura del comprobante de tu ${selectedPaymentMethod === 'zelle' ? 'Zelle' : 'Pago Móvil'}`);
+    if (!receiptUrl && (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance')) {
+      const methodLabel = selectedPaymentMethod === 'zelle' ? 'Zelle' : selectedPaymentMethod === 'binance' ? 'Binance' : (pmTransferType === 'transferencia' ? 'Transferencia' : 'Pago Móvil');
+      alert(`Por favor sube la captura del comprobante de tu ${methodLabel}`);
       return;
     }
 
     // Verificación Estricta Anti-Fraude: Detector de Referencia Duplicada
-    if (paymentReference && (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle')) {
+    if (paymentReference && (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance')) {
       const isDupe = await checkDuplicateReference(paymentReference);
       if (isDupe) {
         setIsSubmittingOrder(false);
@@ -1649,24 +1666,25 @@ export default function PublicStore() {
     const orderData = {
       id: 'ORD-' + Math.floor(Math.random() * 1000000),
       workspace_id: workspaceId,
-      customer: currentCustomer.name,
+      customer: checkoutName || currentCustomer.name,
       customer_email: currentCustomer.email,
-      address: checkoutAddress,
+      address: checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress,
       discount_code: appliedDiscount ? appliedDiscount.code : null,
       total: finalTotal,
       items: orderItems,
       status: 'Pendiente',
       delivery_pin: generatedDeliveryPin,
-      paymentmethod: selectedPaymentMethod,
+      paymentmethod: selectedPaymentMethod === 'pago_movil' && pmTransferType === 'transferencia' ? 'transferencia' : selectedPaymentMethod,
       paymentstatus: selectedPaymentMethod === 'cash' ? 'approved' : 'pending',
       paymentdetails: {
         capture: receiptUrl,
         ref: paymentReference,
-        bank: selectedPaymentMethod === 'zelle' ? 'Zelle' : (paymentBank || (selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx]?.bank) || 'Pago Móvil'),
-        phone: selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].phone : (currentCustomer.phone || ''),
+        bank: selectedPaymentMethod === 'zelle' ? 'Zelle' : selectedPaymentMethod === 'binance' ? 'Binance Pay' : (paymentBank || (selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx]?.bank) || (pmTransferType === 'transferencia' ? 'Transferencia' : 'Pago Móvil')),
+        phone: checkoutPhone || (selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].phone : (currentCustomer.phone || '')),
         docId: selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].cedula : (currentCustomer.docId || ''),
-        titular: selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].titular : currentCustomer.name,
-        address: checkoutAddress
+        titular: checkoutName || (selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].titular : currentCustomer.name),
+        address: checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress,
+        cardLast4: selectedPaymentMethod === 'card' && cardNumber ? cardNumber.replace(/\s+/g, '').slice(-4) : undefined
       },
       shipping_info: {
          cost: isFreeShipping ? 0 : flatRate,
@@ -1728,7 +1746,6 @@ export default function PublicStore() {
           localStorage.removeItem(`cart_${storeSlug}`);
         } catch(e) {}
         window.dispatchEvent(new Event('cart_updated'));
-        setIsCartOpen(false);
         setIsCheckoutMode(false);
         setAppliedDiscount(null);
         setDiscountCode('');
@@ -1748,16 +1765,15 @@ export default function PublicStore() {
           localStorage.setItem(wsKey, JSON.stringify(updatedLocal));
         } catch(e) {}
 
-        // Guardar datos del pedido para mostrar en el modal de confirmación
+        // Guardar datos del pedido y pasar a Página 4 (Confirmación animada)
         setLastPlacedOrder({
-          id: orderData.id,
+          ...orderData,
           deliveryPin: generatedDeliveryPin,
-          total: finalTotal,
           itemsCount: orderItems.length,
-          address: checkoutAddress
         });
         setPinCopied(false);
-        setShowSuccessModal(true);
+        setCartFlowStep(4);
+        setIsCartOpen(true);
       } else {
         alert("Hubo un error al procesar el pedido.");
       }
@@ -6323,799 +6339,99 @@ export default function PublicStore() {
         document.body
       )}
 
-      {/* Cart Slide-over Premium (Glassmorphism Dark) */}
-      {isCartOpen && (
-        <div className="fixed inset-0 z-[120] flex flex-col justify-end md:flex-row">
-          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setIsCartOpen(false)} />
-          
-          <div 
-            className="w-full h-[100dvh] md:h-full md:max-w-[480px] relative z-10 shadow-2xl flex flex-col overflow-hidden bg-[#f4f7f4] md:border-l border-black/10"
-          >
-              {/* Header */}
-              <div className="px-6 py-5 flex items-center justify-between border-b border-black/5 bg-white relative z-10">
-                <div className="flex items-center gap-4">
-                  {isCheckoutMode ? (
-                    <button onClick={() => { if(checkoutStep === 2) setCheckoutStep(1); else setIsCheckoutMode(false); }} className="w-10 h-10 rounded-full flex items-center justify-center text-slate-800 bg-slate-100 hover:bg-slate-200 transition-colors">
-                      <ArrowLeft size={20} />
-                    </button>
-                  ) : (
-                    <button onClick={() => { setIsCartOpen(false); setIsCheckoutMode(false); setCheckoutStep(1); }} className="text-zinc-500 hover:text-black transition-colors">
-                      <X size={24} />
-                    </button>
-                  )}
-                  <h2 className="text-xl font-bold text-slate-800 tracking-tight">Mi Carrito ({totalCartItems})</h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      if (window.__axonPurgeCache) window.__axonPurgeCache();
-                      else window.location.reload();
-                    }} 
-                    title="Actualizar / Limpiar caché" 
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
-                  >
-                    <RefreshCw size={15} />
-                  </button>
-                  <button onClick={() => setIsCartOpen(false)} className="hover:scale-105 transition-transform flex items-center justify-center w-8 h-8 rounded-lg overflow-hidden bg-white shadow-sm border border-black/5">
-                    {config?.logoUrl ? (
-                      <img src={resolveImageUrl(config.logoUrl)} alt="Logo" className="w-full h-full object-cover" />
-                    ) : (
-                      <Store size={20} fill="currentColor" className="text-amber-500" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Barra Informativa de Presupuesto del Cliente dentro del Carrito */}
-              {customerBudgetLimit > 0 && (
-                <div className={`px-6 py-2.5 border-b text-xs flex flex-col gap-1.5 ${
-                  cartSubtotal >= customerBudgetLimit 
-                    ? 'bg-rose-50 border-rose-200 text-rose-800' 
-                    : 'bg-amber-50 border-amber-200/80 text-amber-900'
-                }`}>
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="flex items-center gap-1.5">
-                      <Target size={14} className={cartSubtotal >= customerBudgetLimit ? 'text-rose-600' : 'text-amber-600'} />
-                      <span>Presupuesto límite:</span>
-                    </span>
-                    <span>${cartSubtotal.toFixed(2)} / ${customerBudgetLimit.toFixed(2)} USD</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full transition-all duration-300 ${cartSubtotal >= customerBudgetLimit ? 'bg-rose-500' : 'bg-amber-500'}`}
-                      style={{ width: `${Math.min(100, (cartSubtotal / customerBudgetLimit) * 100)}%` }}
-                    />
-                  </div>
-                  {cartSubtotal >= customerBudgetLimit && (
-                    <span className="text-[10px] font-black text-rose-600 uppercase tracking-tight">
-                      🛑 Límite de gasto alcanzado. No puedes agregar más productos.
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* Items Area */}
-              <div className="flex-1 overflow-y-auto px-8 py-8 scrollbar-hide relative z-10">
-                {isCheckoutMode ? (
-                  <div className="text-slate-800">
-                    {checkoutStep === 1 ? (
-                      <div className="space-y-5 animate-in slide-in-from-left-4 duration-300">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Paso 1: Dirección y Envío</h3>
-                          <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                            1 de 2
-                          </span>
-                        </div>
-                     
-                        {/* Address Input */}
-                        <div className="space-y-3.5 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs">
-                          <div className="flex items-center justify-between">
-                            <label className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                              <MapPin size={14} className="text-amber-500" /> Dirección de Entrega
-                            </label>
-                            <span className="text-[11px] text-slate-400 font-medium">Requerido</span>
-                          </div>
-                          
-                          {currentCustomer?.addresses && currentCustomer.addresses.length > 0 && !isAddingNewAddress ? (
-                            <div className="space-y-2.5">
-                              {currentCustomer.addresses.map(addr => {
-                                const isSelected = checkoutAddress === addr.address;
-                                return (
-                                  <button
-                                    key={addr.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setCheckoutAddress(addr.address);
-                                      setCheckoutLocation((addr.lat && addr.lng) ? { lat: addr.lat, lng: addr.lng } : null);
-                                    }}
-                                    className={`w-full text-left p-3.5 rounded-xl border transition-all ${
-                                      isSelected 
-                                        ? 'border-amber-500 bg-amber-50/60 shadow-xs ring-1 ring-amber-500/20' 
-                                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <span className="font-bold text-sm text-slate-900">{addr.name}</span>
-                                      {(addr.lat && addr.lng) && (
-                                        <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                          <MapPin size={10}/> GPS
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">{addr.address}</p>
-                                  </button>
-                                );
-                              })}
-                              <button 
-                                type="button"
-                                onClick={() => setIsAddingNewAddress(true)} 
-                                className="w-full py-2.5 text-xs font-bold text-amber-600 hover:text-amber-700 bg-amber-50/50 hover:bg-amber-50 border border-dashed border-amber-300 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <Plus size={14} /> Usar otra dirección
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="space-y-3">
-                              <div className="relative">
-                                <MapPin size={16} className="absolute left-3.5 top-3.5 text-amber-500" />
-                                <textarea 
-                                  rows="3" 
-                                  value={checkoutAddress} 
-                                  onChange={e => setCheckoutAddress(e.target.value)} 
-                                  placeholder="Ingresa la dirección detallada (Edificio, Casa, Calle, Punto de referencia...)" 
-                                  className="w-full pl-10 pr-3.5 py-3 bg-slate-50/70 border border-slate-300 rounded-xl text-sm font-medium text-slate-900 placeholder-slate-400 outline-none focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all resize-none shadow-xs" 
-                                />
-                              </div>
-                              
-                              <div className="flex flex-col sm:flex-row gap-2">
-                                <button 
-                                  type="button"
-                                  onClick={getLocationFromGPS}
-                                  disabled={gpsLoading}
-                                  className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black tracking-wide transition-all shadow-xs ${
-                                    checkoutLocation 
-                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100' 
-                                      : 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 hover:brightness-105 active:scale-[0.99]'
-                                  }`}
-                                >
-                                  {gpsLoading ? (
-                                    <Loader2 size={16} className="animate-spin text-slate-950" />
-                                  ) : checkoutLocation ? (
-                                    <Check size={16} className="text-emerald-700" />
-                                  ) : (
-                                    <MapPin size={16} />
-                                  )}
-                                  <span>
-                                    {gpsLoading 
-                                      ? 'Capturando GPS y dirección...' 
-                                      : checkoutLocation 
-                                      ? '📍 GPS Capturado (Tocar para reintentar)' 
-                                      : 'Usar mi ubicación GPS actual'}
-                                  </span>
-                                </button>
-                                {currentCustomer?.addresses && currentCustomer.addresses.length > 0 && (
-                                  <button 
-                                    type="button"
-                                    onClick={() => setIsAddingNewAddress(false)} 
-                                    className="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-                                  >
-                                    Volver
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Error / Asistente de GPS */}
-                              {gpsError && (
-                                <div className="p-3.5 bg-amber-50 border border-amber-200/90 rounded-2xl text-slate-800 text-xs space-y-2.5 animate-in fade-in duration-200 shadow-2xs">
-                                  <div className="flex items-start gap-2 text-amber-900 font-semibold leading-relaxed">
-                                    <AlertTriangle size={16} className="flex-shrink-0 text-amber-600 mt-0.5" />
-                                    <span>{gpsError}</span>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-200/70">
-                                    <button
-                                      type="button"
-                                      onClick={getLocationFromGPS}
-                                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[11px] transition-colors flex items-center gap-1 shadow-2xs"
-                                    >
-                                      🔄 Reintentar GPS
-                                    </button>
-                                    <span className="text-[11px] text-amber-800 font-medium">
-                                      O escribe tu dirección arriba para continuar al pago
-                                    </span>
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* Widget de Confirmación GPS */}
-                              {checkoutLocation && (
-                                <div className="p-3.5 bg-gradient-to-br from-emerald-50/90 to-teal-50/50 border border-emerald-200 rounded-xl space-y-2 animate-in fade-in duration-200">
-                                  <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
-                                      <span className="relative flex h-2.5 w-2.5">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                                      </span>
-                                      <span className="text-xs font-black text-emerald-900 uppercase tracking-wider">
-                                        GPS Verificado
-                                      </span>
-                                    </div>
-                                    <span className="text-[11px] font-mono font-bold text-emerald-800 bg-white/90 px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
-                                      {checkoutLocation.accuracy ? `±${checkoutLocation.accuracy}m precisión` : 'Alta precisión'}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] font-mono text-slate-700 bg-white/80 p-2 rounded-lg border border-emerald-100 flex items-center justify-between">
-                                    <span className="truncate">{checkoutLocation.lat.toFixed(5)}, {checkoutLocation.lng.toFixed(5)}</span>
-                                    <a 
-                                      href={`https://maps.google.com/?q=${checkoutLocation.lat},${checkoutLocation.lng}`} 
-                                      target="_blank" 
-                                      rel="noopener noreferrer"
-                                      className="flex items-center gap-1 text-emerald-700 hover:text-emerald-900 font-bold ml-2 underline flex-shrink-0"
-                                    >
-                                      Ver en Maps <ExternalLink size={12} />
-                                    </a>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Cupón / Promoción de Descuento — Oculto temporalmente a solicitud */}
-                        {/*
-                        <div className="space-y-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs">
-                          <label className="text-xs font-black uppercase tracking-wider text-slate-700 block">
-                            ¿Tienes un código de descuento?
-                          </label>
-                          {appliedDiscount ? (
-                            <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
-                              <div className="flex items-center gap-2 text-emerald-800">
-                                <Tag size={16} className="text-emerald-600" />
-                                <span className="font-bold text-sm">{appliedDiscount.code} Aplicado</span>
-                              </div>
-                              <button 
-                                type="button"
-                                onClick={() => setAppliedDiscount(null)} 
-                                className="text-emerald-700 hover:text-emerald-900 text-xs font-bold uppercase tracking-wider transition-colors"
-                              >
-                                Quitar
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="relative flex gap-2">
-                              <input 
-                                type="text" 
-                                value={discountCode} 
-                                onChange={e => setDiscountCode(e.target.value)} 
-                                placeholder="Ej. DESCUENTO10" 
-                                className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 placeholder-slate-400 uppercase outline-none focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all shadow-xs" 
-                              />
-                              <button 
-                                type="button"
-                                onClick={handleApplyDiscount} 
-                                disabled={isValidatingDiscount || !discountCode} 
-                                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black tracking-wider uppercase transition-colors disabled:opacity-50"
-                              >
-                                {isValidatingDiscount ? <Loader2 size={16} className="animate-spin" /> : 'Aplicar'}
-                              </button>
-                            </div>
-                          )}
-                          {discountError && <p className="text-red-500 text-xs font-semibold mt-1">{discountError}</p>}
-                        </div>
-                        */}
-                      </div>
-                    ) : (
-                      <div className="space-y-5 animate-in slide-in-from-right-4 duration-300">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Paso 2: Método de Pago</h3>
-                          <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                            2 de 2
-                          </span>
-                        </div>
-
-                        {/* Payment Method Selector */}
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                            {(config?.paymentProfile?.paymentMobile !== false) && (
-                              <button 
-                                type="button"
-                                onClick={() => setSelectedPaymentMethod('pago_movil')} 
-                                className={`p-3.5 rounded-xl border flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider transition-all ${
-                                  selectedPaymentMethod === 'pago_movil' 
-                                    ? 'bg-amber-500 border-amber-500 text-slate-950 shadow-md scale-[1.02]' 
-                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 shadow-2xs'
-                                }`} 
-                                style={selectedPaymentMethod === 'pago_movil' ? { backgroundColor: primaryColor, borderColor: primaryColor } : {}}
-                              >
-                                <Smartphone size={16} /> Pago Móvil
-                              </button>
-                            )}
-                            {config?.paymentProfile?.zelleActive && (
-                              <button 
-                                type="button"
-                                onClick={() => setSelectedPaymentMethod('zelle')} 
-                                className={`p-3.5 rounded-xl border flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider transition-all ${
-                                  selectedPaymentMethod === 'zelle' 
-                                    ? 'bg-[#741eed] border-[#741eed] text-white shadow-md shadow-[#741eed]/20 scale-[1.02]' 
-                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 shadow-2xs'
-                                }`}
-                              >
-                                <Zap size={16} /> Zelle
-                              </button>
-                            )}
-                            {config?.paymentProfile?.cashActive && (
-                              <button 
-                                type="button"
-                                onClick={() => setSelectedPaymentMethod('cash')} 
-                                className={`p-3.5 rounded-xl border flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider transition-all ${
-                                  selectedPaymentMethod === 'cash' 
-                                    ? 'bg-slate-900 border-slate-900 text-white shadow-md scale-[1.02]' 
-                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300 shadow-2xs'
-                                }`}
-                              >
-                                <Building2 size={16} /> Efectivo
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Payment Mobile Information */}
-                        {selectedPaymentMethod === 'pago_movil' && (config?.paymentProfile?.paymentMobile !== false) && (
-                          <div className="space-y-4 animate-in slide-in-from-top-2">
-                            <div className="p-4 sm:p-5 border border-slate-200/90 rounded-2xl bg-white shadow-xs space-y-4">
-                              <div className="flex flex-col gap-2.5 text-sm text-slate-700">
-                                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                                  <span className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-                                    <Smartphone size={18} className="text-amber-500" /> Datos de Pago Móvil
-                                  </span>
-                                  <span className="text-[11px] bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-full font-black">
-                                    Tasa BCV: Bs. {bcvRate || config?.bcvRate || 36.50}
-                                  </span>
-                                </div>
-                                
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs sm:text-sm">
-                                  <p><span className="font-extrabold text-slate-900">Banco:</span> <span className="font-semibold text-slate-700">{config?.paymentProfile?.pmBank || 'Consultar con la tienda'}</span></p>
-                                  <p><span className="font-extrabold text-slate-900">Teléfono:</span> <span className="font-semibold text-slate-700">{config?.paymentProfile?.pmPhone || config?.expediente?.whatsapp || 'Consultar con la tienda'}</span></p>
-                                  <p className="sm:col-span-2"><span className="font-extrabold text-slate-900">Cédula / RIF:</span> <span className="font-semibold text-slate-700">{config?.paymentProfile?.pmId || 'Consultar con la tienda'}</span></p>
-                                </div>
-
-                                <div className="p-3.5 bg-gradient-to-r from-amber-50 to-orange-50/70 border border-amber-200/80 rounded-xl mt-1">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-slate-600">Total en Divisa:</span>
-                                    <span className="text-sm font-black text-slate-900">${finalCartTotal.toFixed(2)} USD</span>
-                                  </div>
-                                  <div className="flex items-center justify-between mt-1 pt-1 border-t border-amber-200/40">
-                                    <span className="text-xs font-black text-amber-900 uppercase tracking-wide">Total a Pagar (Bs):</span>
-                                    <span className="text-base font-black text-amber-700 font-mono">
-                                      Bs. {(finalCartTotal * Number(bcvRate || config?.bcvRate || 36.50)).toFixed(2)}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                              
-                              <div className="space-y-3 pt-2 border-t border-slate-100">
-                                {customerPaymentProfiles.length > 0 && (
-                                  <div>
-                                    <label className="text-xs font-bold text-slate-700 mb-1 block">¿Desde qué cuenta envías?</label>
-                                    <select 
-                                      value={selectedPaymentProfileIdx} 
-                                      onChange={e => {
-                                        const val = e.target.value;
-                                        setSelectedPaymentProfileIdx(val);
-                                        if (val !== '') {
-                                          const profile = customerPaymentProfiles[Number(val)];
-                                          if (profile) setPaymentBank(profile.bank || '');
-                                        }
-                                      }} 
-                                      className="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:border-amber-500 text-slate-900 font-medium"
-                                    >
-                                      <option value="">Selecciona cuenta guardada (opcional)</option>
-                                      {customerPaymentProfiles.map((p, idx) => (
-                                        <option key={idx} value={idx}>{p.bank} - {p.phone} ({p.titular})</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                )}
-
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700 mb-1 block">Banco Emisor (desde donde pagas)</label>
-                                  <div className="relative">
-                                    <select 
-                                      value={paymentBank} 
-                                      onChange={e => {
-                                        setPaymentBank(e.target.value);
-                                        setSelectedPaymentProfileIdx('');
-                                      }} 
-                                      className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:border-amber-500 text-slate-900 font-medium shadow-xs appearance-none cursor-pointer pr-10"
-                                    >
-                                      <option value="">Selecciona tu banco...</option>
-                                      {VENEZUELA_BANKS.map((b, idx) => (
-                                        <option key={idx} value={b}>{b}</option>
-                                      ))}
-                                    </select>
-                                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                                      <ChevronRight size={16} className="rotate-90 stroke-[2.5]" />
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div>
-                                  <div className="flex items-center justify-between mb-1">
-                                    <label className="text-xs font-bold text-slate-700">Número de Referencia</label>
-                                    {ocrStatus === 'analyzing' && (
-                                      <span className="text-[11px] text-amber-600 flex items-center gap-1 font-bold animate-pulse">
-                                        <Loader2 size={12} className="animate-spin" /> Analizando comprobante...
-                                      </span>
-                                    )}
-                                    {ocrStatus === 'success' && (
-                                      <span className="text-[11px] text-emerald-700 font-bold">
-                                        ✅ Detectada automáticamente
-                                      </span>
-                                    )}
-                                  </div>
-                                  <input 
-                                    type="text" 
-                                    inputMode="numeric" 
-                                    value={paymentReference} 
-                                    onChange={e => {
-                                      const val = e.target.value;
-                                      setPaymentReference(val);
-                                      if (val.trim().length >= 4) {
-                                        checkDuplicateReference(val);
-                                      } else {
-                                        setDuplicateRefError(null);
-                                      }
-                                    }} 
-                                    placeholder="Ej: 123456 (últimos 4 a 6 dígitos o completa)" 
-                                    className={`w-full px-3.5 py-2.5 border rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none font-mono font-bold placeholder-slate-400 shadow-xs transition-colors ${
-                                      duplicateRefError 
-                                        ? 'border-red-500 bg-red-50/60 text-red-900 focus:border-red-600' 
-                                        : 'border-slate-300 text-slate-900 focus:border-amber-500'
-                                    }`} 
-                                  />
-                                  {duplicateRefError ? (
-                                    <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-bold animate-in fade-in">
-                                      <AlertTriangle size={14} className="shrink-0 text-red-600" />
-                                      <span>{duplicateRefError}</span>
-                                    </div>
-                                  ) : isCheckingRef ? (
-                                    <p className="text-[11px] mt-1 text-slate-400 flex items-center gap-1 font-medium">
-                                      <Loader2 size={11} className="animate-spin" /> Verificando referencia...
-                                    </p>
-                                  ) : ocrMessage && ocrStatus !== 'analyzing' ? (
-                                    <p className={`text-[11px] mt-1 ${ocrStatus === 'success' ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
-                                      {ocrMessage}
-                                    </p>
-                                  ) : null}
-                                </div>
-                                
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700 mb-1 block">Comprobante de Pago</label>
-                                  <div className="relative overflow-hidden p-4 border-2 border-dashed border-slate-300 rounded-xl flex flex-col items-center justify-center gap-2 bg-slate-50/70 hover:bg-amber-50/40 hover:border-amber-400 transition-colors cursor-pointer group">
-                                     <input type="file" accept="image/*" onChange={handleFileUpload} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
-                                     {receiptUrl ? (
-                                       <div className="flex flex-col items-center text-center">
-                                         <div className="w-16 h-16 rounded-xl overflow-hidden border border-emerald-500 mb-2 relative shadow-sm">
-                                           <img src={receiptUrl} alt="Comprobante" className="w-full h-full object-cover" />
-                                           <div className="absolute inset-0 bg-emerald-500/20 flex items-center justify-center">
-                                             <ShieldCheck size={20} className="text-emerald-600" />
-                                           </div>
-                                         </div>
-                                         <span className="text-xs font-bold text-emerald-700">Comprobante Cargado Exitosamente</span>
-                                         <span className="text-[10px] text-slate-500 mt-0.5">Toca para cambiar la imagen</span>
-                                       </div>
-                                     ) : receiptFile ? (
-                                       <div className="text-center py-2">
-                                         <Loader2 size={24} className="mx-auto text-amber-500 mb-2 animate-spin" />
-                                         <span className="text-xs font-semibold text-slate-700">Procesando comprobante...</span>
-                                       </div>
-                                     ) : (
-                                       <div className="text-center py-2 group-hover:scale-[1.01] transition-transform">
-                                         <UploadCloud size={28} className="mx-auto text-amber-500 mb-2" />
-                                         <span className="text-xs font-black text-slate-800 block">Toca para subir captura del pago</span>
-                                         <span className="text-[10px] text-slate-500 mt-0.5 block">Formatos: JPG, PNG, WEBP</span>
-                                       </div>
-                                     )}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Zelle Information */}
-                        {selectedPaymentMethod === 'zelle' && config?.paymentProfile?.zelleActive && (
-                          <div className="space-y-4 animate-in slide-in-from-top-2">
-                            <div className="p-4 sm:p-5 border border-purple-200 rounded-2xl bg-white shadow-xs space-y-4">
-                              <div className="flex flex-col gap-2 text-sm text-slate-700">
-                                <div className="flex items-center justify-between pb-3 border-b border-purple-100">
-                                  <span className="font-extrabold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-                                    <Zap size={18} className="text-[#741eed]" /> Datos de Zelle
-                                  </span>
-                                  <span className="text-[11px] bg-purple-50 text-purple-700 border border-purple-200 px-2.5 py-1 rounded-full font-black">
-                                    USD Directo
-                                  </span>
-                                </div>
-                                <p><span className="font-extrabold text-slate-900">Correo Zelle:</span> <span className="font-semibold text-slate-800">{config.paymentProfile.zelleEmail}</span></p>
-                                <p><span className="font-extrabold text-slate-900">Titular:</span> <span className="font-semibold text-slate-800">{config.paymentProfile.zelleName}</span></p>
-                                <div className="p-3 bg-purple-50 rounded-xl mt-1 flex items-center justify-between">
-                                  <span className="text-xs font-bold text-slate-600">Monto a transferir:</span>
-                                  <span className="text-sm font-black text-slate-900">${finalCartTotal.toFixed(2)} USD</span>
-                                </div>
-                              </div>
-                              
-                              <div className="space-y-3 pt-2 border-t border-slate-100">
-                                <div>
-                                  <div className="flex items-center justify-between mb-1">
-                                    <label className="text-xs font-bold text-slate-700">Referencia de Zelle</label>
-                                    {ocrStatus === 'analyzing' && (
-                                      <span className="text-[11px] text-purple-700 flex items-center gap-1 font-bold animate-pulse">
-                                        <Loader2 size={12} className="animate-spin" /> Analizando comprobante...
-                                      </span>
-                                    )}
-                                  </div>
-                                  <input 
-                                    type="text" 
-                                    value={paymentReference} 
-                                    onChange={e => {
-                                      const val = e.target.value;
-                                      setPaymentReference(val);
-                                      if (val.trim().length >= 4) {
-                                        checkDuplicateReference(val);
-                                      } else {
-                                        setDuplicateRefError(null);
-                                      }
-                                    }} 
-                                    placeholder="Código de confirmación o referencia" 
-                                    className={`w-full px-3.5 py-2.5 border rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none font-mono font-bold placeholder-slate-400 shadow-xs transition-colors ${
-                                      duplicateRefError 
-                                        ? 'border-red-500 bg-red-50/60 text-red-900 focus:border-red-600' 
-                                        : 'border-slate-300 text-slate-900 focus:border-[#741eed]'
-                                    }`} 
-                                  />
-                                  {duplicateRefError ? (
-                                    <div className="flex items-center gap-1.5 mt-1.5 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-bold animate-in fade-in">
-                                      <AlertTriangle size={14} className="shrink-0 text-red-600" />
-                                      <span>{duplicateRefError}</span>
-                                    </div>
-                                  ) : isCheckingRef ? (
-                                    <p className="text-[11px] mt-1 text-slate-400 flex items-center gap-1 font-medium">
-                                      <Loader2 size={11} className="animate-spin" /> Verificando referencia...
-                                    </p>
-                                  ) : ocrMessage && ocrStatus !== 'analyzing' ? (
-                                    <p className={`text-[11px] mt-1 ${ocrStatus === 'success' ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
-                                      {ocrMessage}
-                                    </p>
-                                  ) : null}
-                                </div>
-                                
-                                <div>
-                                  <label className="text-xs font-bold text-slate-700 mb-1 block">Captura del Comprobante Zelle</label>
-                                  <div className="relative overflow-hidden p-4 border-2 border-dashed border-purple-200 rounded-xl flex flex-col items-center justify-center gap-2 bg-purple-50/40 hover:bg-purple-50/70 transition-colors cursor-pointer group">
-                                     <input type="file" accept="image/*" onChange={handleFileUpload} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
-                                     {receiptUrl ? (
-                                       <div className="flex flex-col items-center text-center">
-                                         <div className="w-16 h-16 rounded-xl overflow-hidden border border-purple-400 mb-2 relative shadow-sm">
-                                           <img src={receiptUrl} alt="Comprobante" className="w-full h-full object-cover" />
-                                           <div className="absolute inset-0 bg-purple-500/20 flex items-center justify-center">
-                                             <ShieldCheck size={20} className="text-purple-600" />
-                                           </div>
-                                         </div>
-                                         <span className="text-xs font-bold text-purple-700">Captura Subida Correctamente</span>
-                                         <span className="text-[10px] text-slate-500 mt-0.5">Toca para cambiar la imagen</span>
-                                       </div>
-                                     ) : receiptFile ? (
-                                       <div className="text-center py-2">
-                                         <Loader2 size={24} className="mx-auto text-purple-600 mb-2 animate-spin" />
-                                         <span className="text-xs font-semibold text-slate-700">Subiendo comprobante...</span>
-                                       </div>
-                                     ) : (
-                                       <div className="text-center py-2 group-hover:scale-[1.01] transition-transform">
-                                         <UploadCloud size={28} className="mx-auto text-[#741eed] mb-2" />
-                                         <span className="text-xs font-black text-slate-800 block">Sube la Captura de Zelle</span>
-                                         <span className="text-[10px] text-slate-500 mt-0.5 block">Formatos: JPG, PNG, WEBP</span>
-                                       </div>
-                                     )}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Cash Information */}
-                        {selectedPaymentMethod === 'cash' && config?.paymentProfile?.cashActive && (
-                          <div className="space-y-4 animate-in slide-in-from-top-2">
-                            <div className="p-5 border border-slate-200 rounded-2xl bg-white shadow-xs text-center space-y-2">
-                              <Building2 size={36} className="mx-auto text-slate-600 mb-2" />
-                              <h4 className="text-slate-900 font-black text-base">Pago en Efectivo</h4>
-                              <p className="text-xs text-slate-500">Pagarás tu pedido en efectivo en divisa o bolívares al recibirlo.</p>
-                              <div className="pt-2">
-                                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest block">Total a pagar:</span>
-                                <span className="text-2xl font-black text-slate-900 font-mono">${finalCartTotal.toFixed(2)}</span>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : totalCartItems === 0 ? (
-                  <div className="text-center py-20 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-300">
-                    <div className="w-32 h-32 bg-white rounded-full flex items-center justify-center mb-8 shadow-sm border border-black/5">
-                      <Package size={48} className="text-zinc-300" />
-                    </div>
-                    <h3 className="text-2xl font-bold text-slate-800 mb-3 tracking-tight">Carrito Vacío</h3>
-                    <p className="text-zinc-500 text-sm mb-10 max-w-[250px] leading-relaxed">Tu bolsa de compras necesita un poco de acción. Explora nuestro catálogo.</p>
-                    <button 
-                      onClick={() => { setIsCartOpen(false); setCurrentPage('products'); }} 
-                      className="px-10 py-4 text-white rounded-full text-xs font-bold tracking-widest uppercase transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-lg"
-                      style={{
-                        backgroundColor: primaryColor || '#ea580c',
-                        boxShadow: `0 10px 25px ${primaryColor ? primaryColor + '4d' : 'rgba(234, 88, 12, 0.3)'}`
-                      }}
-                    >
-                      Descubrir Productos
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {Object.entries(cart).map(([id, qty], idx) => {
-                      const p = products.find(prod => prod.id === id);
-                      if (!p) return null;
-                      const currentPrice = p.is_offer ? p.discount_price : p.price;
-                      
-                      return (
-                        <div 
-                          key={id}
-                          className="flex gap-4 bg-white p-4 rounded-2xl shadow-sm border border-black/5 animate-in fade-in slide-in-from-right-4 duration-300 relative group"
-                        >
-                          <div className="absolute -top-2 -right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => removeFromCart(p.id, cart[p.id])} className="w-6 h-6 flex items-center justify-center bg-white shadow-md text-red-500 rounded-full hover:bg-red-50 transition-colors"><X size={12} /></button>
-                          </div>
-                          
-                          <div className="w-20 h-20 bg-white rounded-xl overflow-hidden flex-shrink-0 flex items-center justify-center">
-                            {p.image_url ? (
-                              <img src={resolveImageUrl(p.image_url)} alt={p.name} className="w-full h-full object-contain" />
-                            ) : (
-                              <Package size={24} className="text-zinc-300" />
-                            )}
-                          </div>
-                          
-                          <div className="flex-1 flex flex-col justify-center">
-                            <h5 className="text-sm font-bold text-slate-800 mb-0.5 line-clamp-1">{p.name}</h5>
-                            <p className="text-xs text-zinc-400 mb-3">${Number(currentPrice).toFixed(2)} / unid</p>
-                            
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                  <button onClick={() => removeFromCart(p.id, p.step_size)} className="w-8 h-8 flex items-center justify-center bg-amber-100 text-amber-600 hover:bg-amber-200 rounded-full transition-colors"><Minus size={14}/></button>
-                                  <span className="w-4 text-center text-sm font-bold text-slate-800">{qty}</span>
-                                  <button onClick={() => addToCart(p.id, p.step_size)} className="w-8 h-8 flex items-center justify-center bg-amber-100 text-amber-600 hover:bg-amber-200 rounded-full transition-colors"><Plus size={14}/></button>
-                                </div>
-                                <span className="font-bold text-slate-800 text-base">${(Number(currentPrice) * qty).toFixed(2)}</span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Cart Footer — Luminous White & Axon Orange */}
-              {totalCartItems > 0 && (
-                <div className="px-5 sm:px-6 py-4 sm:py-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-200/90 shadow-[0_-6px_25px_rgba(0,0,0,0.06)] z-10 animate-in slide-in-from-bottom-4 duration-300">
-                  <div className="flex justify-between items-center mb-3.5 bg-slate-50 p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-                    <div>
-                      <span className="text-slate-400 font-black text-[10px] uppercase tracking-widest block mb-1">Total a Pagar</span>
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-slate-600 text-xs font-semibold">
-                          Envío: {shippingCost === 0 ? <strong className="text-emerald-700">Gratis</strong> : `$${shippingCost.toFixed(2)}`}
-                        </span>
-                        {appliedDiscount && (
-                          <span className="text-emerald-700 text-xs font-bold">Descuento: -${discountAmount.toFixed(2)}</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-3xl sm:text-4xl font-black text-slate-900 font-mono tracking-tight block">
-                        ${finalCartTotal.toFixed(2)}
-                      </span>
-                      <span className="text-xs font-black text-amber-600 font-mono block">
-                        Bs. {(finalCartTotal * Number(bcvRate || config?.bcvRate || 36.50)).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                  
-                  {storeClosed ? (
-                    <div className={`w-full py-4 px-4 rounded-xl text-center text-xs sm:text-sm font-bold border ${
-                      storeSchedule.status === 'closing' 
-                        ? 'bg-amber-50 text-amber-800 border-amber-300' 
-                        : 'bg-red-50 text-red-800 border-red-300'
-                    }`}>
-                      {storeSchedule.status === 'closing' ? `No se aceptan pedidos. ${storeSchedule.message}` : `Tienda Cerrada. Horario: ${config.scheduleProfile.openTime} - ${config.scheduleProfile.closeTime}`}
-                    </div>
-                  ) : isCheckoutMode ? (
-                    checkoutStep === 2 ? (
-                      <button 
-                        type="button"
-                        onClick={handleCheckoutSubmit} 
-                        disabled={isSubmittingOrder || Boolean(duplicateRefError)}
-                        className="w-full py-4 rounded-xl text-xs sm:text-sm font-black tracking-widest uppercase flex items-center justify-center gap-2.5 transition-all hover:brightness-105 active:scale-[0.99] shadow-lg relative overflow-hidden disabled:opacity-50 disabled:hover:brightness-100"
-                        style={{ backgroundColor: duplicateRefError ? '#dc2626' : primaryColor, color: primaryTextColor }}
-                      >
-                        {isSubmittingOrder ? <Loader2 size={18} className="animate-spin" style={{ color: primaryTextColor }} /> : duplicateRefError ? <AlertTriangle size={18} /> : <CreditCard size={18} />}
-                        <span>{isSubmittingOrder ? 'Procesando Pedido...' : duplicateRefError ? 'Referencia Duplicada' : 'Confirmar y Pagar'}</span>
-                      </button>
-                    ) : (
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          setCheckoutStep(2);
-                          if (!selectedPaymentMethod) {
-                            if (config?.paymentProfile?.paymentMobile !== false) {
-                              setSelectedPaymentMethod('pago_movil');
-                            } else if (config?.paymentProfile?.zelleActive) {
-                              setSelectedPaymentMethod('zelle');
-                            } else if (config?.paymentProfile?.cashActive) {
-                              setSelectedPaymentMethod('cash');
-                            } else {
-                              setSelectedPaymentMethod('pago_movil');
-                            }
-                          }
-                        }}
-                        disabled={!checkoutAddress}
-                        style={checkoutAddress ? { backgroundColor: primaryColor, color: primaryTextColor } : {}}
-                        className={`w-full py-4 rounded-xl text-xs sm:text-sm font-black tracking-widest uppercase flex items-center justify-center gap-2.5 transition-all shadow-md active:scale-[0.99] ${
-                          !checkoutAddress 
-                            ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none' 
-                            : 'hover:brightness-105'
-                        }`}
-                      >
-                        <span>Continuar al Pago</span>
-                        <ArrowRight size={18} />
-                      </button>
-                    )
-                  ) : !currentCustomer ? (
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        setAuthGateMode('login');
-                        setShowAuthModal(true);
-                      }} 
-                      className="w-full py-4 rounded-xl text-xs sm:text-sm font-black tracking-widest uppercase flex items-center justify-center gap-2.5 transition-all hover:brightness-105 active:scale-[0.99] shadow-lg cursor-pointer"
-                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                    >
-                      <User size={18} />
-                      <span>Ingresar como Cliente para Comprar</span>
-                    </button>
-                  ) : (
-                    <button 
-                      type="button"
-                      onClick={() => {
-                         if (!currentCustomer) {
-                           setAuthGateMode('login');
-                           setIsCartOpen(false);
-                         } else if (!currentCustomer.phone || !currentCustomer.docId || !currentCustomer.address || !currentCustomer.name || currentCustomer.name === currentCustomer.email.split('@')[0] || currentCustomer.name === currentCustomer.email) {
-                           setIsWizardOpen(true);
-                         } else {
-                           setIsCheckoutMode(true);
-                           setCheckoutStep(1);
-                           trackEvent('checkout_start');
-                         }
-                      }} 
-                      className="w-full py-4 rounded-xl text-xs sm:text-sm font-black tracking-widest uppercase flex items-center justify-center gap-2.5 transition-all hover:brightness-105 active:scale-[0.99] shadow-lg relative overflow-hidden group"
-                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                    >
-                      <div className="absolute inset-0 bg-white/20 translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-700 ease-in-out"></div>
-                      <span className="relative z-10 flex items-center gap-2">Finalizar Compra <ArrowRight size={18} /></span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-      )}
+      {/* Flujo de Carrito y Checkout de 5 Páginas */}
+      <CartCheckoutFlow
+        isOpen={isCartOpen}
+        onClose={() => {
+          setIsCartOpen(false);
+          setIsCheckoutMode(false);
+          setCartFlowStep(1);
+        }}
+        flowStep={cartFlowStep}
+        setFlowStep={setCartFlowStep}
+        cart={cart}
+        products={products}
+        totalCartItems={totalCartItems}
+        cartSubtotal={cartSubtotal}
+        shippingCost={shippingCost}
+        finalCartTotal={finalCartTotal}
+        bcvRate={bcvRate}
+        appliedDiscount={appliedDiscount}
+        discountAmount={discountAmount}
+        addToCart={addToCart}
+        removeFromCart={removeFromCart}
+        resolveImageUrl={resolveImageUrl}
+        config={config}
+        primaryColor={primaryColor}
+        primaryTextColor={primaryTextColor}
+        customerBudgetLimit={customerBudgetLimit}
+        currentCustomer={currentCustomer}
+        onRequireAuth={() => {
+          setAuthGateMode('login');
+          setShowAuthModal(true);
+        }}
+        onRequireWizard={() => setIsWizardOpen(true)}
+        storeClosed={storeClosed}
+        storeSchedule={storeSchedule}
+        checkoutName={checkoutName}
+        setCheckoutName={setCheckoutName}
+        checkoutPhone={checkoutPhone}
+        setCheckoutPhone={setCheckoutPhone}
+        checkoutCity={checkoutCity}
+        setCheckoutCity={setCheckoutCity}
+        checkoutAddress={checkoutAddress}
+        setCheckoutAddress={setCheckoutAddress}
+        checkoutLocation={checkoutLocation}
+        setCheckoutLocation={setCheckoutLocation}
+        isAddingNewAddress={isAddingNewAddress}
+        setIsAddingNewAddress={setIsAddingNewAddress}
+        getLocationFromGPS={getLocationFromGPS}
+        gpsLoading={gpsLoading}
+        gpsError={gpsError}
+        selectedPaymentMethod={selectedPaymentMethod}
+        setSelectedPaymentMethod={setSelectedPaymentMethod}
+        pmTransferType={pmTransferType}
+        setPmTransferType={setPmTransferType}
+        paymentBank={paymentBank}
+        setPaymentBank={setPaymentBank}
+        customerPaymentProfiles={customerPaymentProfiles}
+        selectedPaymentProfileIdx={selectedPaymentProfileIdx}
+        setSelectedPaymentProfileIdx={setSelectedPaymentProfileIdx}
+        VENEZUELA_BANKS={VENEZUELA_BANKS}
+        paymentReference={paymentReference}
+        setPaymentReference={setPaymentReference}
+        checkDuplicateReference={checkDuplicateReference}
+        duplicateRefError={duplicateRefError}
+        setDuplicateRefError={setDuplicateRefError}
+        isCheckingRef={isCheckingRef}
+        ocrStatus={ocrStatus}
+        ocrMessage={ocrMessage}
+        receiptUrl={receiptUrl}
+        receiptFile={receiptFile}
+        handleFileUpload={handleFileUpload}
+        cardNumber={cardNumber}
+        setCardNumber={setCardNumber}
+        cardExpiry={cardExpiry}
+        setCardExpiry={setCardExpiry}
+        cardCvv={cardCvv}
+        setCardCvv={setCardCvv}
+        isSubmittingOrder={isSubmittingOrder}
+        onSubmitOrder={handleCheckoutSubmit}
+        lastPlacedOrder={lastPlacedOrder}
+        onContinueShopping={() => {
+          setIsCartOpen(false);
+          setCartFlowStep(1);
+          setCurrentPage('products');
+        }}
+        onConfirmCustomerDelivery={async (orderId) => {
+          try {
+            await supabase.from('ecommerce_orders_v2').update({ customer_confirmed: 1 }).eq('id', orderId);
+            toast.success('¡Entrega confirmada!');
+          } catch (e) {
+            toast.error('No se pudo confirmar la entrega');
+          }
+        }}
+      />
 
       <AnimatePresence>
         {renderAuthModal()}

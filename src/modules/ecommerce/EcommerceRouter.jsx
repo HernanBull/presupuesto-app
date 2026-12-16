@@ -47,6 +47,7 @@ import MerchantCashMasterView from './pages/MerchantCashMasterView';
 import FiscalSalesBookPage from './pages/FiscalSalesBookPage';
 import { checkMerchantPlanStatus } from './services/planSecurityService';
 import MerchantPlanExpiredView from './components/MerchantPlanExpiredView';
+import { isPortalUnlocked } from './utils/portalAccess';
 
 // ErrorBoundary para rutas críticas (POS, Picking) — evita pantalla en blanco ante errores fatales
 class PosErrorBoundary extends React.Component {
@@ -174,6 +175,10 @@ const CustomerGuard = () => {
   // Ya no eliminamos activeWorkspace aquí porque rompe la previsualización de la vitrina en otra pestaña.
   // El conflicto real ya fue resuelto en MerchantGuard al eliminar el customer.
   return <Outlet />;
+};
+
+const PortalAccessGuard = () => {
+  return isPortalUnlocked() ? <Outlet /> : <Navigate to="/" replace />;
 };
 
 const AdminGuard = () => {
@@ -464,29 +469,31 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
       <Route path=":storeSlug/caja/:registerId" element={<QuickCashRegisterPage />} />
       <Route path=":storeSlug/caja" element={<QuickCashRegisterPage />} />
 
-      {/* Acceso de Comerciantes bloqueado temporalmente */}
-      <Route path="merchant/login" element={<Navigate to="/" replace />} />
-      <Route path="comerciante/login" element={<Navigate to="/" replace />} />
-      <Route path="login-comerciante" element={<Navigate to="/" replace />} />
+      {/* Acceso de Comerciantes protegido por código maestro */}
+      <Route element={<PortalAccessGuard />}>
+        <Route path="merchant/login" element={<MerchantLoginPage />} />
+        <Route path="comerciante/login" element={<MerchantLoginPage />} />
+        <Route path="login-comerciante" element={<MerchantLoginPage />} />
+        <Route path="portal" element={<MarketplaceDirectory />} />
+        <Route path="explorar" element={<MarketplaceDirectory />} />
+        <Route path="feed" element={<MarketplaceDirectory />} />
+        <Route path="app" element={<MarketplaceDirectory />} />
+        <Route path="directorio" element={<MarketplaceDirectory />} />
+        <Route path="profile" element={<CustomerProfile />} />
+        <Route path="chats" element={<CustomerChatsPage />} />
+        <Route path="comerciantes" element={<MerchantLandingPage />} />
+        <Route path="registro-comerciante" element={<MerchantTrialPage />} />
+        <Route path="probar-gratis" element={<MerchantTrialPage />} />
+        <Route path="merchants" element={<MerchantLandingPage />} />
+        <Route path="negocios" element={<MerchantLandingPage />} />
+        <Route path="funciones-comercios" element={<MerchantFeaturesPage />} />
+        <Route path="pricing" element={<PricingPage />} />
+        <Route path="mapa" element={<StoreScannerMap />} />
+      </Route>
 
-      {/* Rutas de clientes bloqueadas temporalmente */}
+      {/* Rutas públicas de vitrina y bienvenida */}
       <Route element={<CustomerGuard />}>
         <Route index element={<RootIndexResolver />} />
-        <Route path="portal" element={<Navigate to="/" replace />} />
-        <Route path="explorar" element={<Navigate to="/" replace />} />
-        <Route path="feed" element={<Navigate to="/" replace />} />
-        <Route path="app" element={<Navigate to="/" replace />} />
-        <Route path="directorio" element={<Navigate to="/" replace />} />
-        <Route path="profile" element={<Navigate to="/" replace />} />
-        <Route path="chats" element={<Navigate to="/" replace />} />
-        <Route path="comerciantes" element={<Navigate to="/" replace />} />
-        <Route path="registro-comerciante" element={<Navigate to="/" replace />} />
-        <Route path="probar-gratis" element={<Navigate to="/" replace />} />
-        <Route path="merchants" element={<Navigate to="/" replace />} />
-        <Route path="negocios" element={<Navigate to="/" replace />} />
-        <Route path="funciones-comercios" element={<Navigate to="/" replace />} />
-        <Route path="pricing" element={<Navigate to="/" replace />} />
-        <Route path="mapa" element={<Navigate to="/" replace />} />
         <Route path="legal/:tipo" element={<LegalPage />} />
         <Route path="tienda/:slug" element={<PublicStore />} />
         <Route path="vitrina/:slug" element={<PublicStore />} />
