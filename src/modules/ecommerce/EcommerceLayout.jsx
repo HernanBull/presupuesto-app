@@ -513,6 +513,12 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       name: 'Libro SENIAT',
       path: '/invoicing',
       icon: FileSpreadsheet
+    },
+    {
+      id: 'facturacion',
+      name: 'Facturación',
+      path: '/subscription',
+      icon: CreditCard
     }
   ];
 

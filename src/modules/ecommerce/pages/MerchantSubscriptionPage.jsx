@@ -22,6 +22,7 @@ export default function MerchantSubscriptionPage() {
   const [storeInfo, setStoreInfo] = useState({ name: 'Mi Comercio', status: 'Activo' });
   const [deliveredCount, setDeliveredCount] = useState(0);
   const [deliveredVolume, setDeliveredVolume] = useState(0);
+  const [deliveredOrdersList, setDeliveredOrdersList] = useState([]);
 
   // Formulario de Reporte de Pago
   const [reference, setReference] = useState('');
@@ -75,11 +76,12 @@ export default function MerchantSubscriptionPage() {
 
       supabase
         .from('ecommerce_orders_v2')
-        .select('id, total, status, order_type, address')
+        .select('id, total, total_ves, status, order_type, address, date, exchange_rate')
         .eq('workspace_id', wsId)
         .eq('status', 'Entregado')
         .gte('date', startOfMonth)
         .lte('date', endOfMonth)
+        .order('date', { ascending: false })
         .then(({ data: orders }) => {
           if (orders) {
             const vitrinaOrders = orders.filter(order => {
@@ -87,6 +89,7 @@ export default function MerchantSubscriptionPage() {
               const addr = (order.address || '').toLowerCase();
               return type !== 'pos' && !addr.includes('venta en mostrador') && !addr.includes('(pos)');
             });
+            setDeliveredOrdersList(vitrinaOrders);
             setDeliveredCount(vitrinaOrders.length);
             const vol = vitrinaOrders.reduce((acc, o) => acc + Number(o.total || 0), 0);
             setDeliveredVolume(vol);
@@ -340,10 +343,16 @@ export default function MerchantSubscriptionPage() {
               <div className="bg-black/20 backdrop-blur-md p-4 rounded-2xl border border-white/15">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 block">Pedidos Entregados</span>
                 <span className="text-2xl font-black font-mono mt-0.5 block">{deliveredCount}</span>
+                <span className="text-[11px] font-mono text-white/80">
+                  Tasa BCV: Bs. {bcvRate.toFixed(2)}
+                </span>
               </div>
               <div className="bg-black/20 backdrop-blur-md p-4 rounded-2xl border border-white/15">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 block">Ventas en Vitrina</span>
-                <span className="text-2xl font-black font-mono mt-0.5 block">${deliveredVolume.toFixed(2)}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 block">Ventas Logradas en Vitrina</span>
+                <span className="text-2xl font-black font-mono mt-0.5 block">${deliveredVolume.toFixed(2)} USD</span>
+                <span className="text-[11px] font-mono text-white/85">
+                  Bs. {(deliveredVolume * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </div>
               <div className="bg-white text-slate-900 p-4 rounded-2xl shadow-md">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 block">Total a Pagar ($0.20 c/u)</span>
@@ -353,6 +362,123 @@ export default function MerchantSubscriptionPage() {
             </div>
           </div>
         </div>
+
+        {/* Desglose Diario de Ventas en Vitrina y Beneficio del Comercio */}
+        {(() => {
+          const dayMap = new Map();
+          const now = new Date();
+          const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+          deliveredOrdersList.forEach(ord => {
+            const d = ord.date ? new Date(ord.date) : now;
+            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            if (!dayMap.has(key)) {
+              dayMap.set(key, {
+                key,
+                label: key === todayKey ? `Hoy (${d.toLocaleDateString('es-VE')})` : d.toLocaleDateString('es-VE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
+                isToday: key === todayKey,
+                count: 0,
+                salesUsd: 0,
+                salesBs: 0,
+                rateSum: 0,
+                rateCount: 0
+              });
+            }
+            const row = dayMap.get(key);
+            const usd = Number(ord.total || 0);
+            const ordRate = Number(ord.exchange_rate || 0) || bcvRate;
+            const bs = Number(ord.total_ves || 0) > 0 ? Number(ord.total_ves) : (usd * ordRate);
+            row.count += 1;
+            row.salesUsd += usd;
+            row.salesBs += bs;
+            row.rateSum += ordRate;
+            row.rateCount += 1;
+          });
+
+          const dailyRows = Array.from(dayMap.values()).sort((a, b) => b.key.localeCompare(a.key));
+          if (dailyRows.length === 0) return null;
+
+          return (
+            <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-2">
+                    <Package className="text-orange-500" size={20} />
+                    <span>Resumen Diario: Ventas en Vitrina vs Comisión</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Visualiza día a día cuánto vende tu vitrina en Dólares y Bolívares con la tasa del día.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono font-bold px-3 py-1 rounded-full bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/20">
+                  Tasa BCV Hoy: Bs. {bcvRate.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {dailyRows.map(row => {
+                  const dayFeeUsd = row.count * COMMISSION_PER_ORDER_USD;
+                  const avgDayRate = row.rateCount > 0 ? (row.rateSum / row.rateCount) : bcvRate;
+                  const netBenefitUsd = Math.max(0, row.salesUsd - dayFeeUsd);
+                  return (
+                    <div
+                      key={row.key}
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        row.isToday
+                          ? 'bg-orange-50/50 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/30'
+                          : 'bg-slate-50 dark:bg-zinc-800/50 border-slate-200/70 dark:border-white/10'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white capitalize">
+                            {row.label}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200">
+                            {row.count} {row.count === 1 ? 'pedido' : 'pedidos'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5">
+                          Tasa del día: <strong>Bs. {avgDayRate.toFixed(2)}</strong>
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-3 sm:gap-5 text-left sm:text-right">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Facturado Vitrina</span>
+                          <span className="text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-white block">
+                            ${row.salesUsd.toFixed(2)}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            Bs. {row.salesBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-orange-600 block">Comisión ($0.20)</span>
+                          <span className="text-xs sm:text-sm font-black font-mono text-orange-600 block">
+                            ${dayFeeUsd.toFixed(2)}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            Bs. {(dayFeeUsd * avgDayRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-emerald-600 block">Tu Beneficio</span>
+                          <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 block">
+                            ${netBenefitUsd.toFixed(2)}
+                          </span>
+                          <span className="text-[10px] font-mono text-emerald-600/80">
+                            Bs. {(netBenefitUsd * avgDayRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 1. Datos Oficiales de Pago Móvil BNC */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xs space-y-4">
