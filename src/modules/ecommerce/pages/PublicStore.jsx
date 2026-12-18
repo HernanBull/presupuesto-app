@@ -736,11 +736,8 @@ export default function PublicStore() {
             window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
             window.navigator?.standalone === true ||
             (typeof document !== 'undefined' && document.referrer?.includes('android-app://'));
-          const alreadyInstalled =
-            params.get('installed') === '1' ||
-            localStorage.getItem('axon_pwa_installed') === 'true';
 
-          if (!isStandalone && !alreadyInstalled) {
+          if (!isStandalone) {
             setShowQrInstallOverlay(true);
           } else {
             setShowQrInstallOverlay(false);
@@ -6505,11 +6502,6 @@ export default function PublicStore() {
         isOpen={showQrInstallOverlay}
         storeName={config?.business_name || slug || 'AxonMarket'}
         storeSlug={slug}
-        onContinueToAuth={() => {
-          setShowQrInstallOverlay(false);
-          setAuthGateMode('register');
-          setShowAuthModal(true);
-        }}
       />
 
       {renderAuthModal()}
