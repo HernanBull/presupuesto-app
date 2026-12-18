@@ -6525,7 +6525,25 @@ export default function PublicStore() {
         }}
         onConfirmCustomerDelivery={async (orderId) => {
           try {
-            await supabase.from('ecommerce_orders_v2').update({ customer_confirmed: 1 }).eq('id', orderId);
+            const { data: currentOrd } = await supabase
+              .from('ecommerce_orders_v2')
+              .select('driver_confirmed, delivery_telegram_status, status')
+              .eq('id', orderId)
+              .maybeSingle();
+
+            const driverAlreadyConfirmed =
+              Number(currentOrd?.driver_confirmed) === 1 ||
+              currentOrd?.delivery_telegram_status === 'delivered' ||
+              String(currentOrd?.status || '').toLowerCase().includes('entregado');
+
+            const updateData = {
+              customer_confirmed: 1,
+              ...(driverAlreadyConfirmed ? { status: 'Entregado' } : {})
+            };
+
+            await supabase.from('ecommerce_orders_v2').update(updateData).eq('id', orderId);
+            setLastPlacedOrder(prev => (prev && prev.id === orderId ? { ...prev, ...updateData } : prev));
+
             await supabase.functions.invoke('telegram-bot', {
               body: { type: 'customer_confirm', orderId }
             }).catch(() => {});

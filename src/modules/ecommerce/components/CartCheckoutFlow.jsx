@@ -178,7 +178,7 @@ export default function CartCheckoutFlow({
     };
     fetchLatest();
 
-    const pollTimer = flowStep === 5 ? setInterval(fetchLatest, 40000) : null;
+    const pollTimer = flowStep === 5 ? setInterval(fetchLatest, 4000) : null;
 
     const channel = supabase
       .channel(`track-order-${lastPlacedOrder.id}`)
@@ -274,7 +274,10 @@ export default function CartCheckoutFlow({
 
   // Transición automática a pantalla "¡Gracias por tu compra!" y regreso a la vitrina tras entregarse
   const liveStatusLower = String(liveOrder?.status || '').toLowerCase();
-  const isOrderDeliveredNow = liveStatusLower.includes('entregado');
+  const isOrderDeliveredNow =
+    liveStatusLower.includes('entregado') ||
+    (Number(liveOrder?.customer_confirmed) === 1 &&
+      (Number(liveOrder?.driver_confirmed) === 1 || liveOrder?.delivery_telegram_status === 'delivered'));
 
   useEffect(() => {
     if (isOpen && flowStep === 5 && isOrderDeliveredNow) {
