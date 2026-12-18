@@ -481,6 +481,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       isDropdown: true,
       items: [
         { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}` },
+        { name: 'Liquidación Mototaxis', path: '/subscription?tab=mototaxis' },
         { name: 'POS Kiosco', path: '/pos', isPos: true },
         { name: 'Caja Maestra & Turnos', path: '/cash-master' },
       ]

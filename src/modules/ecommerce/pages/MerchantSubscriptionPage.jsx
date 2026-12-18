@@ -1,26 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
-  ArrowLeft, Check, Copy, CreditCard, ShieldCheck, Sparkles, 
-  Smartphone, Building2, Hash, Calendar, DollarSign, 
-  AlertCircle, ChevronRight, CheckCircle2, Clock, Zap, Upload, Image, X, FileText
+  ArrowLeft, Check, Copy, CreditCard, 
+  Building2, Hash, CheckCircle2, Upload, Image, X, FileText, Bike, Package
 } from 'lucide-react';
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
+import MerchantMototaxiPayouts from '../components/MerchantMototaxiPayouts';
+
+const COMMISSION_PER_ORDER_USD = 0.20;
 
 export default function MerchantSubscriptionPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'mototaxis' ? 'mototaxis' : 'billing';
+  const [activeTab, setActiveTab] = useState(initialTab);
+
   const [bcvRate, setBcvRate] = useState(888.89);
   const [copiedField, setCopiedField] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [storeInfo, setStoreInfo] = useState({ name: 'Mi Comercio', status: 'En_Prueba' });
-  const [trialDaysRemaining, setTrialDaysRemaining] = useState(7);
-  const [subscriptionEndsAt, setSubscriptionEndsAt] = useState(null);
+  const [storeInfo, setStoreInfo] = useState({ name: 'Mi Comercio', status: 'Activo' });
   const [deliveredCount, setDeliveredCount] = useState(0);
   const [deliveredVolume, setDeliveredVolume] = useState(0);
-
-  // Selector de Plan: 'mensual' ($30) o 'trimestral' ($60 - 3 meses con 1 mes gratis)
-  const [selectedPlan, setSelectedPlan] = useState('trimestral');
 
   // Formulario de Reporte de Pago
   const [reference, setReference] = useState('');
@@ -42,34 +43,20 @@ export default function MerchantSubscriptionPage() {
     titular: 'AxonMarket C.A.'
   };
 
-  const PLANS = {
-    mensual: {
-      id: 'mensual',
-      name: 'Plan Mensual',
-      durationDays: 30,
-      durationMonths: 1,
-      priceUsd: 30,
-      badge: 'Estándar',
-      desc: 'Acceso completo a todos los módulos y herramientas por 30 días continuos.'
-    },
-    trimestral: {
-      id: 'trimestral',
-      name: 'Plan Trimestral Promo (3 Meses)',
-      durationDays: 90,
-      durationMonths: 3,
-      priceUsd: 60,
-      badge: '🔥 Paga 2 y Lleva 3 (1 Mes GRATIS)',
-      desc: 'Pagas 2 meses ($60) y disfrutas de 3 meses completos de servicio. ¡Ahorras $30 USD!'
-    }
-  };
-
-  const currentPlan = PLANS[selectedPlan] || PLANS.trimestral;
+  const totalDueUsd = Number((deliveredCount * COMMISSION_PER_ORDER_USD).toFixed(2));
 
   useEffect(() => {
-    // 1. Cargar datos del comercio y calcular días restantes de prueba
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'mototaxis' || tabParam === 'billing') {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    // 1. Cargar datos del comercio
     const wsId = localStorage.getItem('activeWorkspace');
     if (wsId) {
-      supabase.from('workspaces').select('name, store_slug, status, config, created_at').eq('id', wsId).maybeSingle()
+      supabase.from('workspaces').select('name, store_slug, status, config').eq('id', wsId).maybeSingle()
         .then(({ data }) => {
           if (data) {
             setStoreInfo({
@@ -77,40 +64,31 @@ export default function MerchantSubscriptionPage() {
               slug: data.store_slug || '',
               status: data.status || 'Activo'
             });
-
-            const trialEndStr = data.config?.trialEndsAt;
-            if (trialEndStr) {
-              const diffDays = Math.ceil((new Date(trialEndStr) - new Date()) / (1000 * 60 * 60 * 24));
-              setTrialDaysRemaining(Math.max(0, diffDays));
-            } else if (data.created_at) {
-              const end = new Date(new Date(data.created_at).getTime() + 7 * 24 * 60 * 60 * 1000);
-              const diffDays = Math.ceil((end - new Date()) / (1000 * 60 * 60 * 24));
-              setTrialDaysRemaining(Math.max(0, diffDays));
-            }
-
-            if (data.config?.subscriptionEndsAt) {
-              setSubscriptionEndsAt(data.config.subscriptionEndsAt);
-            }
           }
         })
         .catch(console.error);
 
-      // Cargar consumo de pedidos entregados en vitrina del mes actual
+      // Cargar pedidos entregados en vitrina del mes actual ($0.20 USD por pedido)
       const now = new Date();
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
       const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59).toISOString();
 
       supabase
         .from('ecommerce_orders_v2')
-        .select('id, total, status')
+        .select('id, total, status, order_type, address')
         .eq('workspace_id', wsId)
         .eq('status', 'Entregado')
         .gte('date', startOfMonth)
         .lte('date', endOfMonth)
         .then(({ data: orders }) => {
           if (orders) {
-            setDeliveredCount(orders.length);
-            const vol = orders.reduce((acc, o) => acc + Number(o.total || 0), 0);
+            const vitrinaOrders = orders.filter(order => {
+              const type = (order.order_type || '').toLowerCase();
+              const addr = (order.address || '').toLowerCase();
+              return type !== 'pos' && !addr.includes('venta en mostrador') && !addr.includes('(pos)');
+            });
+            setDeliveredCount(vitrinaOrders.length);
+            const vol = vitrinaOrders.reduce((acc, o) => acc + Number(o.total || 0), 0);
             setDeliveredVolume(vol);
           }
         })
@@ -124,22 +102,20 @@ export default function MerchantSubscriptionPage() {
         if (data?.rate) {
           const r = Number(data.rate);
           setBcvRate(r);
-          setAmountVes((currentPlan.priceUsd * r).toFixed(2));
         }
       })
       .catch(() => {
         const cached = Number(localStorage.getItem('axon_bcv_rate')) || 888.89;
         setBcvRate(cached);
-        setAmountVes((currentPlan.priceUsd * cached).toFixed(2));
       });
   }, []);
 
-  // Actualizar monto al cambiar plan o tasa BCV
+  // Actualizar monto en Bolívares al cambiar pedidos entregados o tasa BCV
   useEffect(() => {
     if (bcvRate) {
-      setAmountVes((currentPlan.priceUsd * bcvRate).toFixed(2));
+      setAmountVes((totalDueUsd * bcvRate).toFixed(2));
     }
-  }, [selectedPlan, bcvRate]);
+  }, [totalDueUsd, bcvRate]);
 
   const copyToClipboard = (text, fieldName) => {
     try {
@@ -221,12 +197,11 @@ export default function MerchantSubscriptionPage() {
         merchant_name: storeInfo?.name || localStorage.getItem('merchant_store_name') || 'Mi Comercio',
         reference_number: reference.trim(),
         reference: reference.trim(),
-        amount_ves: parseFloat(amountVes) || (currentPlan.priceUsd * bcvRate),
-        amount_bs: parseFloat(amountVes) || (currentPlan.priceUsd * bcvRate),
-        amount_usd: currentPlan.priceUsd,
-        plan_type: selectedPlan,
-        months_granted: currentPlan.durationMonths,
-        duration_days: currentPlan.durationDays,
+        amount_ves: parseFloat(amountVes) || (totalDueUsd * bcvRate),
+        amount_bs: parseFloat(amountVes) || (totalDueUsd * bcvRate),
+        amount_usd: totalDueUsd,
+        delivered_count: deliveredCount,
+        plan_type: 'por_pedido_020',
         bcv_rate: bcvRate,
         exchange_rate: bcvRate,
         bank_origin: bankOrigin,
@@ -282,7 +257,7 @@ export default function MerchantSubscriptionPage() {
     }
   };
 
-  const totalVesEstimado = (currentPlan.priceUsd * bcvRate).toLocaleString('es-VE', { 
+  const totalVesEstimado = (totalDueUsd * bcvRate).toLocaleString('es-VE', { 
     minimumFractionDigits: 2, 
     maximumFractionDigits: 2 
   });
@@ -290,273 +265,102 @@ export default function MerchantSubscriptionPage() {
   return (
     <div className="w-full min-h-screen bg-[#f4f7fb] dark:bg-black font-sans pb-32">
       
-      {/* Barra Superior con botón Volver */}
-      <div className="bg-white dark:bg-zinc-900 border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-6 py-4 sticky top-0 z-30 shadow-xs flex items-center justify-between">
+      {/* Barra Superior con botón Volver y Pestañas */}
+      <div className="bg-white dark:bg-zinc-900 border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-6 py-4 sticky top-0 z-30 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <button
-          onClick={() => navigate('/more')}
+          onClick={() => navigate('/orders')}
           className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-600 dark:text-zinc-300 hover:text-orange-600 transition-colors cursor-pointer"
         >
           <ArrowLeft size={18} />
-          <span>Volver a Más</span>
+          <span>Volver a Órdenes</span>
         </button>
 
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 dark:bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs font-black">
-          <Sparkles size={14} />
-          <span>Plan VIP</span>
+        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-zinc-800 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('billing');
+              setSearchParams({ tab: 'billing' });
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeTab === 'billing'
+                ? 'bg-white dark:bg-zinc-900 text-orange-600 shadow-xs'
+                : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900'
+            }`}
+          >
+            <CreditCard size={14} />
+            <span>Facturación ($0.20/pedido)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('mototaxis');
+              setSearchParams({ tab: 'mototaxis' });
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeTab === 'mototaxis'
+                ? 'bg-white dark:bg-zinc-900 text-orange-600 shadow-xs'
+                : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900'
+            }`}
+          >
+            <Bike size={14} />
+            <span>Liquidación Mototaxis</span>
+          </button>
         </div>
       </div>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
 
-        {/* Encabezado Principal */}
+        {activeTab === 'mototaxis' ? (
+          <MerchantMototaxiPayouts bcvRate={bcvRate} />
+        ) : (
+        <>
+        {/* Encabezado Principal: Facturación por Pedido Entregado (Entrada Gratis) */}
         <div className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-6 sm:p-8 text-white shadow-xl shadow-orange-500/20 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-15 pointer-events-none">
-            <Sparkles size={110} />
-          </div>
-          <div className="relative z-10 space-y-3">
+          <div className="relative z-10 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[11px] font-black uppercase tracking-wider">
-                AxonMarket VIP
+                AxonMarket • Entrada Gratis
               </span>
-              <span className={`text-[10px] font-black px-3 py-1 rounded-full ${
-                storeInfo.status === 'Activo'
-                  ? 'bg-emerald-500 text-white'
-                  : storeInfo.status === 'Pago_En_Revision'
-                    ? 'bg-amber-400 text-slate-950 animate-pulse font-black'
-                    : trialDaysRemaining > 2
-                      ? 'bg-white/25 text-white'
-                      : 'bg-red-500 text-white animate-pulse'
-              }`}>
-                {storeInfo.status === 'Activo'
-                  ? 'Suscripción Activa'
-                  : storeInfo.status === 'Pago_En_Revision'
-                    ? 'Pago en Revisión'
-                    : trialDaysRemaining > 0
-                      ? `${trialDaysRemaining} días de prueba`
-                      : 'Prueba Vencida'}
+              <span className="text-[10px] font-black px-3 py-1 rounded-full bg-emerald-500 text-white">
+                $0.20 USD por Pedido Entregado
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-black leading-tight tracking-tight">
-              {storeInfo.status === 'Activo' ? 'Tu Plan VIP está Activo' : 'Activa o Renueva tu Plan VIP'}
-            </h1>
-            <p className="text-sm text-white/95 max-w-2xl leading-relaxed">
-              Disfruta sin límites de todo el ecosistema: POS Mostrador, Facturación SENIAT, Control de Caja F9, Catálogo Online 24/7 y 21 permisos de equipo.
-            </p>
-
-            {/* Temporizador de los 7 días */}
-            {storeInfo.status !== 'Activo' && (
-              <div className="bg-black/20 backdrop-blur-md p-4 rounded-2xl border border-white/20 space-y-2 mt-4">
-                <div className="flex items-center justify-between text-xs font-bold text-white">
-                  <span className="flex items-center gap-2">
-                    <Clock size={16} />
-                    <span>Temporizador de Prueba (7 Días)</span>
-                  </span>
-                  <span className="font-mono font-black text-amber-200">
-                    {trialDaysRemaining > 0 ? `${trialDaysRemaining} días restantes` : 'Período Culminado'}
-                  </span>
-                </div>
-                <div className="w-full bg-black/30 h-2.5 rounded-full overflow-hidden p-0.5">
-                  <div 
-                    className="bg-white h-full rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min(100, Math.max(10, (trialDaysRemaining / 7) * 100))}%` }}
-                  />
-                </div>
-                <div className="flex justify-between text-[10px] text-white/80 font-bold">
-                  <span>Día {Math.max(1, 8 - trialDaysRemaining)} de 7</span>
-                  <span>{trialDaysRemaining > 0 ? 'Acceso completo temporal' : 'Requiere pago móvil para reactivar'}</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Consumo Mensual de Pedidos Entregados (Vitrina Virtual) */}
-        {(() => {
-          const limit = 500;
-          const excess = Math.max(0, deliveredCount - limit);
-          const percent = Math.min(100, Math.round((deliveredCount / limit) * 100));
-          const hasExcess = excess > 0;
-          const tariffAmount = excess * 0.10;
-
-          return (
-            <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-orange-500/10 border border-orange-500/20 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                    <FileText size={20} />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-wide">
-                      Consumo Mensual de Vitrina Virtual
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      Conteo exacto de pedidos entregados en tu gestión Kanban durante el mes en curso.
-                    </p>
-                  </div>
-                </div>
-
-                <span className={`px-3 py-1 rounded-full text-xs font-black self-start sm:self-auto ${
-                  hasExcess 
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200' 
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                }`}>
-                  {hasExcess ? `Exceso: +${excess} pedidos` : 'Plan al Día (Dentro del Límite)'}
-                </span>
-              </div>
-
-              <div className="bg-slate-50 dark:bg-zinc-800/50 p-4 rounded-2xl border border-slate-100 dark:border-white/5 space-y-3">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="text-slate-600 dark:text-slate-300">
-                    Pedidos entregados: <strong className="text-slate-900 dark:text-white text-sm">{deliveredCount}</strong> de {limit} incluidos
-                  </span>
-                  <span className="font-mono text-slate-500">{percent}% consumido</span>
-                </div>
-
-                <div className="w-full bg-slate-200 dark:bg-zinc-700 h-3 rounded-full overflow-hidden p-0.5">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      hasExcess ? 'bg-gradient-to-r from-amber-500 to-rose-500' : 'bg-emerald-500'
-                    }`}
-                    style={{ width: `${percent}%` }}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
-                  <div className="bg-white dark:bg-zinc-900 p-3 rounded-xl border border-slate-200/80 dark:border-white/10">
-                    <p className="text-[10px] uppercase font-bold text-slate-400">Ventas en Vitrina</p>
-                    <p className="font-mono font-black text-slate-900 dark:text-white text-sm">
-                      ${deliveredVolume.toFixed(2)} USD
-                    </p>
-                  </div>
-                  <div className="bg-white dark:bg-zinc-900 p-3 rounded-xl border border-slate-200/80 dark:border-white/10">
-                    <p className="text-[10px] uppercase font-bold text-slate-400">Cupo Incluido</p>
-                    <p className="font-mono font-black text-slate-900 dark:text-white text-sm">
-                      {Math.max(0, limit - deliveredCount)} pedidos libres
-                    </p>
-                  </div>
-                  <div className="bg-white dark:bg-zinc-900 p-3 rounded-xl border border-slate-200/80 dark:border-white/10">
-                    <p className="text-[10px] uppercase font-bold text-slate-400">Tarifa por Exceso ($0.10)</p>
-                    <p className={`font-mono font-black text-sm ${hasExcess ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>
-                      ${tariffAmount.toFixed(2)} USD
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                  💡 Tu plan profesional incluye hasta <strong>500 pedidos entregados al mes</strong>. Si superas esa cantidad, cada pedido entregado adicional tiene un costo de <strong>$0.10 USD</strong> facturado al corte mensual de tu bodega.
-                </p>
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* 1. Selector de Planes (Mensual vs Trimestral) */}
-        <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-2">
-                <Zap className="text-orange-500" size={20} />
-                <span>1. Elige tu Plan de Suscripción</span>
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                Selecciona la modalidad de pago que prefieras para tu negocio.
+              <h1 className="text-2xl sm:text-3xl font-black leading-tight tracking-tight">
+                Facturación por Pedidos Entregados
+              </h1>
+              <p className="text-sm text-white/95 max-w-2xl leading-relaxed mt-1">
+                Sin mensualidades ni planes fijos: solo pagas <strong>$0.20 USD</strong> por cada pedido entregado de tu vitrina.
               </p>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-            {/* Opción Trimestral (Paga 2 y Lleva 3) */}
-            <div 
-              onClick={() => setSelectedPlan('trimestral')}
-              className={`p-5 rounded-2xl border-2 transition-all cursor-pointer relative flex flex-col justify-between ${
-                selectedPlan === 'trimestral'
-                  ? 'border-orange-500 bg-orange-50/60 dark:bg-orange-500/10 shadow-md ring-2 ring-orange-500/20'
-                  : 'border-slate-200 dark:border-white/10 hover:border-slate-300'
-              }`}
-            >
-              <div className="absolute -top-3 right-4 px-3 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
-                🔥 1 Mes GRATIS
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="bg-black/20 backdrop-blur-md p-4 rounded-2xl border border-white/15">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 block">Pedidos Entregados</span>
+                <span className="text-2xl font-black font-mono mt-0.5 block">{deliveredCount}</span>
               </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-black text-slate-900 dark:text-white uppercase">Plan Trimestral</span>
-                  <div className="text-right">
-                    <span className="text-2xl font-black font-mono text-orange-600">$60</span>
-                    <span className="text-xs text-slate-400 block">por 3 meses</span>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-1">
-                  Pagas 2 meses ($60) y disfrutas de <strong>3 meses continuos</strong>. ¡Ahorras $30 USD!
-                </p>
+              <div className="bg-black/20 backdrop-blur-md p-4 rounded-2xl border border-white/15">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80 block">Ventas en Vitrina</span>
+                <span className="text-2xl font-black font-mono mt-0.5 block">${deliveredVolume.toFixed(2)}</span>
               </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                <span className="flex items-center gap-1.5"><Check size={14} /> 90 días de acceso total</span>
-                <span className="font-mono text-slate-500 text-[11px]">≈ Bs. {(60 * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</span>
-              </div>
-            </div>
-
-            {/* Opción Mensual */}
-            <div 
-              onClick={() => setSelectedPlan('mensual')}
-              className={`p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                selectedPlan === 'mensual'
-                  ? 'border-orange-500 bg-orange-50/60 dark:bg-orange-500/10 shadow-md ring-2 ring-orange-500/20'
-                  : 'border-slate-200 dark:border-white/10 hover:border-slate-300'
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-black text-slate-900 dark:text-white uppercase">Plan Mensual</span>
-                  <div className="text-right">
-                    <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">$30</span>
-                    <span className="text-xs text-slate-400 block">por 1 mes</span>
-                  </div>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed mt-1">
-                  Renovación estándar mensual de tu tienda y POS Kiosco.
-                </p>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-zinc-300">
-                <span className="flex items-center gap-1.5"><Check size={14} /> 30 días de acceso</span>
-                <span className="font-mono text-slate-500 text-[11px]">≈ Bs. {(30 * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Banner de Cashea (Próximamente) — 100% Paleta Axon (Sin Morado) */}
-          <div className="bg-gradient-to-r from-orange-50/70 via-amber-50/40 to-slate-50 dark:from-zinc-800/90 dark:via-zinc-800/60 dark:to-zinc-800/30 p-4 rounded-2xl border border-orange-200/80 dark:border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mt-3 shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#ea580c] text-white flex items-center justify-center font-black shrink-0 shadow-xs">
-                <CreditCard size={18} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide">
-                    Paga en Cuotas con Cashea
-                  </h4>
-                  <span className="px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 text-[9px] font-black uppercase tracking-wider border border-orange-200 dark:border-orange-500/30">
-                    Próximamente
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-zinc-300 mt-0.5">
-                  Muy pronto podrás pagar tu Plan VIP en cuotas sin interés mediante Cashea a crédito.
-                </p>
+              <div className="bg-white text-slate-900 p-4 rounded-2xl shadow-md">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 block">Total a Pagar ($0.20 c/u)</span>
+                <span className="text-2xl font-black font-mono mt-0.5 block">${totalDueUsd.toFixed(2)} USD</span>
+                <span className="text-[11px] font-mono font-bold text-slate-500">≈ Bs. {totalVesEstimado}</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* 2. Datos Oficiales de Pago Móvil BNC */}
+        {/* 1. Datos Oficiales de Pago Móvil BNC */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-2">
                 <Building2 className="text-orange-500" size={20} />
-                <span>2. Datos de Pago Móvil BNC (Cuenta Jurídica)</span>
+                <span>1. Datos de Pago Móvil BNC (Cuenta Jurídica)</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                 Transfiere desde cualquier banco nacional con los datos corporativos oficiales.
@@ -622,17 +426,17 @@ export default function MerchantSubscriptionPage() {
               Tasa oficial BCV: <strong className="font-mono text-slate-900 dark:text-white">Bs. {bcvRate.toFixed(2)}</strong>
             </span>
             <span className="text-orange-700 dark:text-orange-300 font-bold">
-              Monto a transferir: <strong className="font-mono text-base font-black">Bs. {totalVesEstimado}</strong> (${currentPlan.priceUsd} USD)
+              Monto a transferir: <strong className="font-mono text-base font-black">Bs. {totalVesEstimado}</strong> (${totalDueUsd.toFixed(2)} USD)
             </span>
           </div>
         </div>
 
-        {/* 3. Formulario de Notificación con Carga de Comprobante */}
+        {/* 2. Formulario de Notificación con Carga de Comprobante */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
           <div>
             <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-2">
               <Upload className="text-orange-500" size={20} />
-              <span>3. Reportar Comprobante & Captura de Pago</span>
+              <span>2. Reportar Comprobante & Captura de Pago</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
               Ingresa los datos bancarios y adjunta la captura del pago para su conciliación inmediata en SuperAdmin.
@@ -779,12 +583,14 @@ export default function MerchantSubscriptionPage() {
               ) : (
                 <>
                   <CheckCircle2 size={18} />
-                  <span>Enviar Comprobante ({currentPlan.name} · ${currentPlan.priceUsd})</span>
+                  <span>Enviar Comprobante (${totalDueUsd.toFixed(2)} USD · Bs. {totalVesEstimado})</span>
                 </>
               )}
             </button>
           </form>
         </div>
+        </>
+        )}
 
       </div>
     </div>
