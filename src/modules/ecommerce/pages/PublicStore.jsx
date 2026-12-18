@@ -6502,9 +6502,7 @@ export default function PublicStore() {
         }}
       />
 
-      <AnimatePresence>
-        {renderAuthModal()}
-      </AnimatePresence>
+      {renderAuthModal()}
 
       <ProfileWizardModal 
         isOpen={isWizardOpen} 

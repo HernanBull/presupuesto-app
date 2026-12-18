@@ -137,7 +137,10 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
     : (typeof window !== 'undefined' ? window.location.href : '/');
 
   return (
-    <div className="fixed inset-0 z-[160] bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 overflow-y-auto overscroll-contain">
+    <div
+      className="fixed inset-0 z-[160] bg-[#f97316] overflow-y-auto overscroll-contain"
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
       <div className="min-h-full flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl max-w-[430px] w-full space-y-5 text-center">
           {/* Marca */}

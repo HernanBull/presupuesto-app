@@ -526,7 +526,8 @@ export default function CustomerAuthModal({
   return (
     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
       <div
-        className="fixed inset-0 z-[150] bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 overflow-y-auto overscroll-contain animate-in fade-in duration-200"
+        className="fixed inset-0 z-[150] bg-[#f97316] overflow-y-auto overscroll-contain"
+        style={{ WebkitOverflowScrolling: 'touch' }}
         onClick={(e) => {
           if (e.target !== e.currentTarget) return;
           if (loading) return;
