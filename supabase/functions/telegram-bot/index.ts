@@ -545,9 +545,9 @@ async function handleTelegramUpdate(update, supabase) {
   if (text === "📞 Teléfono / WhatsApp") {
     const { data: activeTrips } = await supabase
       .from('delivery_active_trips')
-      .select('order_id, customer_info')
+      .select('order_id, customer_name, customer_data')
       .eq('driver_id', chatId)
-      .order('created_at', { ascending: false })
+      .order('start_time', { ascending: false })
       .limit(1);
 
     const activeTrip = activeTrips?.[0];
@@ -556,20 +556,27 @@ async function handleTelegramUpdate(update, supabase) {
       return new Response("OK", { headers: corsHeaders });
     }
 
-    const cust = activeTrip.customer_info || {};
+    let cust: any = {};
+    try {
+      cust = typeof activeTrip.customer_data === 'string'
+        ? JSON.parse(activeTrip.customer_data)
+        : (activeTrip.customer_data || {});
+    } catch { cust = {}; }
+
+    const custName = cust.name || activeTrip.customer_name || 'Cliente';
     const rawPhone = (cust.phone || '').toString().trim();
     const digits = rawPhone.replace(/\D/g, '');
     const waPhone = digits.startsWith('0') ? `58${digits.slice(1)}` : (digits.length === 10 ? `58${digits}` : digits);
 
     const inlineRows: any[] = [];
     if (waPhone.length >= 10) {
-      const msg = encodeURIComponent(`Hola ${cust.name || ''}, soy tu repartidor de AxonMarket con el pedido #${activeTrip.order_id}. ¡Ya voy en camino!`);
+      const msg = encodeURIComponent(`Hola ${custName}, soy tu repartidor de AxonMarket con el pedido #${activeTrip.order_id}. ¡Ya voy en camino!`);
       inlineRows.push([{ text: "💬 Abrir WhatsApp del Cliente", url: `https://wa.me/${waPhone}?text=${msg}` }]);
     }
 
     await sendMessageToChat(
       chatId,
-      `📞 <b>CONTACTO DEL CLIENTE (Pedido #${activeTrip.order_id})</b>\n\n👤 <b>Cliente:</b> ${cust.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${rawPhone ? `<code>${rawPhone}</code>` : 'No registrado'}\n\n<i>Toca el número para copiarlo o usa el botón de WhatsApp:</i>`,
+      `📞 <b>CONTACTO DEL CLIENTE (Pedido #${activeTrip.order_id})</b>\n\n👤 <b>Cliente:</b> ${custName}\n📱 <b>Teléfono:</b> ${rawPhone ? `<code>${rawPhone}</code>` : 'No registrado'}\n\n<i>Toca el número para copiarlo o usa el botón de WhatsApp:</i>`,
       inlineRows.length > 0 ? { inline_keyboard: inlineRows } : ACTIVE_TRIP_KEYBOARD
     );
     return new Response("OK", { headers: corsHeaders });
@@ -581,15 +588,26 @@ async function handleTelegramUpdate(update, supabase) {
       .from('delivery_active_trips')
       .select('order_id')
       .eq('driver_id', chatId)
-      .order('created_at', { ascending: false })
+      .order('start_time', { ascending: false })
       .limit(1);
 
-    const activeTrip = activeTrips?.[0];
-    if (!activeTrip) {
+    let targetOrderId = activeTrips?.[0]?.order_id || null;
+    if (!targetOrderId) {
+      const { data: fallbackOrds } = await supabase
+        .from('ecommerce_orders_v2')
+        .select('id')
+        .eq('delivery_driver_id', chatId.toString())
+        .in('status', ['Enviado', 'En Camino'])
+        .order('date', { ascending: false })
+        .limit(1);
+      targetOrderId = fallbackOrds?.[0]?.id || null;
+    }
+
+    if (!targetOrderId) {
       await sendMessageToChat(chatId, "ℹ️ No tienes ningún pedido activo para marcar como entregado.", MENU_KEYBOARD);
       return new Response("OK", { headers: corsHeaders });
     }
-    text = `/start complete_${activeTrip.order_id}`;
+    text = `/start complete_${targetOrderId}`;
   }
 
   // --- RECONOCIMIENTO DE SUPERUSUARIO / DUEÑO DE AGENCIA (ENMINUTOS) ---

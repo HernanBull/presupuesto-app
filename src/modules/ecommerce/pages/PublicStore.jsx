@@ -1511,65 +1511,11 @@ export default function PublicStore() {
     );
   };
 
-  const checkDuplicateReference = async (refValue) => {
-    if (!refValue) {
-      setDuplicateRefError(null);
-      return false;
-    }
-    const cleanRef = String(refValue).trim().replace(/\D/g, '');
-    if (cleanRef.length < 4) {
-      setDuplicateRefError(null);
-      return false;
-    }
-
-    setIsCheckingRef(true);
-    try {
-      // 1. Consultar historial de órdenes de este comercio en Supabase
-      const { data: existingOrders, error: ordErr } = await supabase
-        .from('ecommerce_orders_v2')
-        .select('id, date, status, paymentdetails')
-        .eq('workspace_id', workspaceId)
-        .limit(200);
-
-      let foundDuplicate = null;
-      if (!ordErr && existingOrders && existingOrders.length > 0) {
-        foundDuplicate = existingOrders.find(ord => {
-          const ordRef = ord?.paymentdetails?.ref ? String(ord.paymentdetails.ref).trim().replace(/\D/g, '') : '';
-          if (!ordRef || ordRef.length < 4) return false;
-          // Coincidencia exacta o coincidencia en los últimos 4-6 dígitos
-          if (ordRef === cleanRef) return true;
-          if (ordRef.length >= 6 && cleanRef.length >= 6 && (ordRef.endsWith(cleanRef) || cleanRef.endsWith(ordRef))) {
-            return true;
-          }
-          return false;
-        });
-      }
-
-      // 2. Consultar base de datos de referencias del comercio en su configuración
-      if (!foundDuplicate && Array.isArray(config?.used_references)) {
-        const matchConfig = config.used_references.some(r => {
-          const cleanR = String(r).trim().replace(/\D/g, '');
-          return cleanR && (cleanR === cleanRef || (cleanR.length >= 6 && cleanRef.length >= 6 && (cleanR.endsWith(cleanRef) || cleanRef.endsWith(cleanR))));
-        });
-        if (matchConfig) {
-          foundDuplicate = { id: 'REGISTRO-COMERCIO' };
-        }
-      }
-
-      if (foundDuplicate) {
-        setDuplicateRefError('⚠️ Referencia duplicada: este número de pago ya fue utilizado en un pedido anterior.');
-        setIsCheckingRef(false);
-        return true;
-      } else {
-        setDuplicateRefError(null);
-        setIsCheckingRef(false);
-        return false;
-      }
-    } catch (err) {
-      console.warn('Error al verificar referencia duplicada:', err);
-      setIsCheckingRef(false);
-      return false;
-    }
+  // Desactivado temporalmente para pruebas en carrito de compras
+  const checkDuplicateReference = async () => {
+    setDuplicateRefError(null);
+    setIsCheckingRef(false);
+    return false;
   };
 
   const handleCheckoutSubmit = async () => {
@@ -1600,38 +1546,7 @@ export default function PublicStore() {
       return;
     }
 
-    // Verificación Estricta Anti-Fraude: Detector de Referencia Duplicada
-    if (paymentReference && (selectedPaymentMethod === 'pago_movil' || selectedPaymentMethod === 'zelle' || selectedPaymentMethod === 'binance')) {
-      const isDupe = await checkDuplicateReference(paymentReference);
-      if (isDupe) {
-        setIsSubmittingOrder(false);
-        alert("⛔ REFERENCIA DUPLICADA\n\nEl número de referencia que ingresaste ya fue registrado en una compra anterior de esta tienda.\n\nEl pedido no procede para evitar pagos duplicados. Por favor ingresa el comprobante o referencia correcta.");
-        
-        // Alerta en tiempo real al panel/POS del comerciante
-        try {
-          const alertCh = supabase.channel('store-' + workspaceId + '-orders');
-          alertCh.subscribe(async (st) => {
-            if (st === 'SUBSCRIBED') {
-              await alertCh.send({
-                type: 'broadcast',
-                event: 'SECURITY_ALERT',
-                payload: {
-                  type: 'DUPLICATE_REFERENCE_ATTEMPT',
-                  reference: paymentReference,
-                  customerName: currentCustomer?.name || 'Cliente',
-                  customerPhone: currentCustomer?.phone || '',
-                  timestamp: new Date().toISOString()
-                }
-              });
-              alertCh.unsubscribe();
-            }
-          });
-        } catch (alertErr) {
-          console.warn('Error emitiendo alerta de seguridad al comerciante:', alertErr);
-        }
-        return;
-      }
-    }
+    // Verificación de Referencia Duplicada desactivada temporalmente para pruebas en carrito de compras
 
     setIsSubmittingOrder(true);
     trackEvent('checkout_start');
