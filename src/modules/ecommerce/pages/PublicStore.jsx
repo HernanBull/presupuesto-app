@@ -730,10 +730,18 @@ export default function PublicStore() {
         if (slug) localStorage.setItem('axon_qr_preferred_store', slug);
 
         if (!currentCustomer) {
-          const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
-          if (!isStandalone) {
+          const isStandalone =
+            window.matchMedia?.('(display-mode: standalone)')?.matches ||
+            window.matchMedia?.('(display-mode: minimal-ui)')?.matches ||
+            window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+            window.navigator?.standalone === true ||
+            (typeof document !== 'undefined' && document.referrer?.includes('android-app://'));
+          const alreadyInstalled = localStorage.getItem('axon_pwa_installed') === 'true';
+
+          if (!isStandalone && !alreadyInstalled) {
             setShowQrInstallOverlay(true);
           } else {
+            setShowQrInstallOverlay(false);
             setAuthGateMode('register');
             setShowAuthModal(true);
           }

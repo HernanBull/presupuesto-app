@@ -11,6 +11,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
   const [showManualGuide, setShowManualGuide] = useState(false);
 
   const finishInstallFlow = useCallback(() => {
+    try { localStorage.setItem('axon_pwa_installed', 'true'); } catch {}
     setInstallProgress(100);
     setInstallStage('¡Instalación completada en tu teléfono!');
     setInstalling(false);
@@ -114,6 +115,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
       const { outcome } = await promptEvt.userChoice;
 
       if (outcome === 'accepted') {
+        try { localStorage.setItem('axon_pwa_installed', 'true'); } catch {}
         window.deferredPwaPrompt = null;
         setDeferredPrompt(null);
         setInstallProgress(85);
@@ -243,7 +245,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
                   </button>
 
                   {showManualGuide && (
-                    <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 text-left space-y-2">
+                    <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 text-left space-y-3">
                       <p className="text-xs font-black text-orange-800 uppercase tracking-wider">
                         Si ya la tienes instalada o no abre automático:
                       </p>
@@ -251,6 +253,17 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
                         1. Si ya instalaste AxonMarket, ábrela desde tu pantalla de inicio.<br />
                         2. Si no, toca los <strong>3 puntos (⋮)</strong> arriba a la derecha de Chrome → <strong>"Instalar aplicación"</strong>.
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try { localStorage.setItem('axon_pwa_installed', 'true'); } catch {}
+                          if (onContinueToAuth) onContinueToAuth();
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>Ya está instalada — Ir a Crear Cuenta</span>
+                      </button>
                     </div>
                   )}
                 </>
