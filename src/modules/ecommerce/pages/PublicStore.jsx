@@ -25,6 +25,7 @@ import Tesseract from 'tesseract.js';
 import { supabase } from '../../../supabaseClient';
 import logoAxon from '../../presupuesto/logo/logo-sin-fondo.png';
 import FlashOfferCountdown from '../components/FlashOfferCountdown';
+import QrPwaInstallOverlay from '../components/QrPwaInstallOverlay';
 
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -719,17 +720,26 @@ export default function PublicStore() {
   const [authLoading, setAuthLoading] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showQrInstallOverlay, setShowQrInstallOverlay] = useState(false);
 
-  // Si el cliente entra escaneando el QR publicitario (?qr=1) sin sesión, abrir registro/login obligatorio
+  // Si el cliente entra escaneando el QR publicitario (?qr=1) sin sesión, ofrecer instalar PWA y luego registro/login obligatorio
   React.useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('qr') === '1' && !currentCustomer) {
-        setAuthGateMode('register');
-        setShowAuthModal(true);
+      if (params.get('qr') === '1') {
+        if (slug) localStorage.setItem('axon_qr_preferred_store', slug);
+        if (!currentCustomer) {
+          const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
+          if (!isStandalone) {
+            setShowQrInstallOverlay(true);
+          } else {
+            setAuthGateMode('register');
+            setShowAuthModal(true);
+          }
+        }
       }
     } catch {}
-  }, [currentCustomer]);
+  }, [currentCustomer, slug]);
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [showAuthConfirmPassword, setShowAuthConfirmPassword] = useState(false);
@@ -6477,6 +6487,16 @@ export default function PublicStore() {
           } catch (e) {
             toast.error('No se pudo confirmar la entrega');
           }
+        }}
+      />
+
+      <QrPwaInstallOverlay
+        isOpen={showQrInstallOverlay}
+        storeName={config?.business_name || slug || 'AxonMarket'}
+        onContinueToAuth={() => {
+          setShowQrInstallOverlay(false);
+          setAuthGateMode('register');
+          setShowAuthModal(true);
         }}
       />
 
