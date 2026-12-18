@@ -76,13 +76,17 @@ export default function MerchantSubscriptionPage() {
 
       supabase
         .from('ecommerce_orders_v2')
-        .select('id, total, total_ves, status, order_type, address, date')
+        .select('id, total, status, order_type, address, date')
         .eq('workspace_id', wsId)
         .eq('status', 'Entregado')
         .gte('date', startOfMonth)
         .lte('date', endOfMonth)
         .order('date', { ascending: false })
-        .then(({ data: orders }) => {
+        .then(({ data: orders, error }) => {
+          if (error) {
+            console.error('Error cargando pedidos entregados:', error);
+            return;
+          }
           if (orders) {
             const vitrinaOrders = orders.filter(order => {
               const type = (order.order_type || '').toLowerCase();
