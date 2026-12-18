@@ -525,20 +525,26 @@ export default function CustomerAuthModal({
 
   return (
     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-      <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 animate-in fade-in duration-200">
-        
-        {/* Fondo translúcido suave */}
-        <div 
-          className="fixed inset-0 bg-black/40 backdrop-blur-sm" 
-          onClick={() => {
+      <div
+        className="fixed inset-0 z-[150] bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 overflow-y-auto overscroll-contain animate-in fade-in duration-200"
+        onClick={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (loading) return;
+          if (authMode === 'reset' || authMode === 'recover') return;
+          if (onClose) onClose();
+        }}
+      >
+        <div
+          className="min-h-full flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target !== e.currentTarget) return;
             if (loading) return;
-            if (authMode === 'reset' || authMode === 'recover') return; // Evitar cierre accidental mientras se copia el código o se cambia la contraseña
+            if (authMode === 'reset' || authMode === 'recover') return;
             if (onClose) onClose();
-          }} 
-        />
-
-        {/* Tarjeta Blanca Centrada (Mismo formato y estética que MerchantTrialAuthModal) */}
-        <div className="bg-white rounded-3xl sm:rounded-[2rem] p-6 sm:p-9 shadow-2xl shadow-slate-200/80 border border-slate-200/80 max-w-[440px] w-full relative z-10 overflow-y-auto max-h-[92vh] scrollbar-hide animate-in zoom-in-95 duration-200 select-none">
+          }}
+        >
+          {/* Tarjeta Blanca Centrada */}
+          <div className="bg-white rounded-3xl sm:rounded-[2rem] p-6 sm:p-8 shadow-xl border border-orange-200/40 max-w-[440px] w-full relative z-10 my-2 select-none">
           
           {/* Cabecera con Logo Oficial AxonMarket */}
           <div className="flex items-center justify-between mb-4">
@@ -896,6 +902,7 @@ export default function CustomerAuthModal({
             </>
           )}
 
+        </div>
         </div>
       </div>
     </GoogleOAuthProvider>
