@@ -1011,6 +1011,13 @@ export default function OrdersManager() {
                             </button>
                           </div>
                         )}
+                        {order.paymentStatus === 'fraud' && (
+                          <div className="flex gap-1.5 mt-2">
+                            <button onClick={(e) => { e.stopPropagation(); verifyPayment(order.id, 'approve'); }} className="flex-1 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors">
+                              <Check size={12} /> Aprobar (Apelación)
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -1271,6 +1278,13 @@ export default function OrdersManager() {
                     </button>
                     <button onClick={() => verifyPayment(selectedOrder.id, 'fraud')} className="w-full bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
                       <AlertCircle size={16} /> Denunciar Fraude
+                    </button>
+                  </div>
+                )}
+                {selectedOrder.paymentStatus === 'fraud' && (
+                  <div className="mt-4">
+                    <button onClick={() => verifyPayment(selectedOrder.id, 'approve')} className="w-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:hover:bg-emerald-900/40 p-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                      <Check size={16} /> Aprobar Pago (Apelación)
                     </button>
                   </div>
                 )}

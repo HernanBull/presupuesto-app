@@ -323,7 +323,9 @@ export default function CartCheckoutFlow({
   // Mapeo de hitos para la Página 5
   const statusStr = String(liveOrder?.status || 'Pendiente').toLowerCase();
   const payStatusStr = String(liveOrder?.paymentstatus || liveOrder?.paymentStatus || 'pending').toLowerCase();
+  const isPaymentReview = payStatusStr === 'review';
   const isPaymentRejected =
+    isPaymentReview ||
     payStatusStr === 'rejected' ||
     payStatusStr === 'fraud' ||
     statusStr.includes('rechazad') ||
@@ -356,12 +358,18 @@ export default function CartCheckoutFlow({
       done: true
     },
     {
-      title: isPaymentRejected ? 'Revisión de Pago Móvil (Rechazado)' : 'Revisión de Pago Móvil',
-      subtitle: isPaymentRejected
-        ? 'El comercio marcó el comprobante como inválido o falso'
-        : isPaymentApproved
-          ? 'Pago móvil verificado por el comercio'
-          : 'El comercio está verificando tu comprobante de pago',
+      title: isPaymentReview
+        ? 'Revisión de Pago Móvil (En Apelación)'
+        : isPaymentRejected
+          ? 'Revisión de Pago Móvil (Rechazado)'
+          : 'Revisión de Pago Móvil',
+      subtitle: isPaymentReview
+        ? 'El comercio marcó el pago en revisión (tercero/sospechoso). Envía tu apelación por WhatsApp.'
+        : isPaymentRejected
+          ? 'El comercio marcó el comprobante como inválido o falso'
+          : isPaymentApproved
+            ? 'Pago móvil verificado por el comercio'
+            : 'El comercio está verificando tu comprobante de pago',
       done: isPaymentApproved,
       isPaymentStep: true
     },
@@ -1064,13 +1072,19 @@ export default function CartCheckoutFlow({
             return (
             <div className="space-y-4">
               {isPaymentRejected && (
-                <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 space-y-3">
+                <div className="bg-red-50 border-2 border-red-400 rounded-2xl p-4 space-y-3 shadow-sm animate-in fade-in duration-200">
                   <div className="flex items-start gap-2.5 text-red-800">
                     <AlertTriangle size={20} className="text-red-600 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm font-extrabold text-red-900">Disputa de Pago — Comprobante no verificado</p>
-                      <p className="text-xs text-red-700 mt-0.5">
-                        El comercio indicó que el pago móvil enviado es incorrecto o falso. Comunícate directamente por nuestros canales de WhatsApp para resolver esta disputa.
+                      <p className="text-sm font-extrabold text-red-900">
+                        {isPaymentReview
+                          ? 'Apelación de Pago — Comprobante en Revisión'
+                          : 'Disputa de Pago — Comprobante no verificado'}
+                      </p>
+                      <p className="text-xs text-red-700 mt-0.5 leading-relaxed">
+                        {isPaymentReview
+                          ? 'El comercio marcó tu Pago Móvil en revisión (pago de tercero o sospechoso). Contáctate por WhatsApp con el comercio o soporte para enviar tu apelación y verificar el pago.'
+                          : 'El comercio indicó que el pago móvil enviado es incorrecto o falso. Comunícate directamente por nuestros canales de WhatsApp para apelar o resolver esta disputa.'}
                       </p>
                     </div>
                   </div>
@@ -1082,7 +1096,7 @@ export default function CartCheckoutFlow({
                         rel="noreferrer"
                         className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
                       >
-                        <Phone size={14} /> WhatsApp del Comercio
+                        <Phone size={14} /> WhatsApp del Comercio (Apelar)
                       </a>
                     )}
                     <a
