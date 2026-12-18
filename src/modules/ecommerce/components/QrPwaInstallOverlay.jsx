@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ArrowRight, ShoppingBag } from 'lucide-react';
+import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag } from 'lucide-react';
 
 export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAuth }) {
   const [deferredPrompt, setDeferredPrompt] = useState(() => (typeof window !== 'undefined' ? window.deferredPwaPrompt || null : null));
@@ -140,14 +140,9 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={onContinueToAuth}
-                className="w-full py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Continuar al Registro de Cliente</span>
-                <ArrowRight size={15} />
-              </button>
+              <p className="text-[11px] font-bold text-slate-400">
+                Una vez instalada la aplicación, ábrela desde tu pantalla de inicio para crear tu cuenta y comprar.
+              </p>
             </>
           )}
         </div>
