@@ -23,7 +23,7 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
   const [paidOrderIds, setPaidOrderIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingDriverKey, setSavingDriverKey] = useState(null);
-  const [period, setPeriod] = useState('today'); // 'today' | 'week' | 'month' | 'all'
+  const [period, setPeriod] = useState('week'); // 'today' | 'week' | 'month' | 'all'
   const [expandedDriver, setExpandedDriver] = useState(null);
 
   const loadData = async () => {
@@ -70,8 +70,8 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
           })();
       setPaidOrderIds(savedPaid);
     } catch (err) {
-      console.error('Error cargando liquidación mototaxis:', err);
-      toast.error('No se pudieron cargar las carreras de mototaxis');
+      console.error('Error cargando liquidación motorizados:', err);
+      toast.error('No se pudieron cargar las carreras de motorizados');
     } finally {
       setLoading(false);
     }
@@ -169,6 +169,20 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
     }
   };
 
+  const weeklyCutDate = useMemo(() => {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+    const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
+    const daysLeft = Math.max(0, Math.round((weekEnd.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / (1000 * 60 * 60 * 24)));
+    return {
+      startStr: weekStart.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit' }),
+      endStr: weekEnd.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      daysLeft
+    };
+  }, []);
+
   return (
     <div className="space-y-5">
       {/* Resumen superior */}
@@ -180,10 +194,10 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-wide">
-                Liquidación y Pagos a Mototaxis
+                Liquidación Semanal de Motorizados
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Control automático de carreras realizadas por cada repartidor y monto a pagar sin anotar a mano.
+                Corte semanal cada 7 días ({weeklyCutDate.startStr} al {weeklyCutDate.endStr} • {weeklyCutDate.daysLeft === 0 ? '¡Hoy es día de pago!' : `Pago en ${weeklyCutDate.daysLeft} ${weeklyCutDate.daysLeft === 1 ? 'día' : 'días'}`}).
               </p>
             </div>
           </div>
@@ -202,8 +216,8 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
         {/* Filtros de período */}
         <div className="flex flex-wrap items-center gap-2">
           {[
+            { id: 'week', label: 'Semana (7 días)' },
             { id: 'today', label: 'Hoy' },
-            { id: 'week', label: 'Últimos 7 días' },
             { id: 'month', label: 'Este mes' },
             { id: 'all', label: 'Histórico' }
           ].map(p => (
@@ -254,7 +268,7 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
       {/* Lista de conductores */}
       {loading ? (
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-10 text-center text-sm font-bold text-slate-400">
-          Cargando carreras de mototaxis...
+          Cargando carreras de motorizados...
         </div>
       ) : driverGroups.length === 0 ? (
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-white/10 rounded-3xl p-10 text-center space-y-2">

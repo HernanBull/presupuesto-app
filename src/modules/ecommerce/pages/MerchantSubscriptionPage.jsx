@@ -264,6 +264,22 @@ export default function MerchantSubscriptionPage() {
     }
   };
 
+  const getWeeklyBillingWindow = () => {
+    const now = new Date();
+    const dayOfWeek = now.getDay(); // 0=Dom, 1=Lun, ... 6=Sab
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+    const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6); // Día 7 (Domingo)
+    const daysRemaining = Math.max(0, Math.round((weekEnd.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / (1000 * 60 * 60 * 24)));
+    return {
+      startLabel: weekStart.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit' }),
+      endLabel: weekEnd.toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+      daysRemaining,
+      isCollectionDay: daysRemaining === 0
+    };
+  };
+  const weeklyWindow = getWeeklyBillingWindow();
+
   const totalVesEstimado = (totalDueUsd * bcvRate).toLocaleString('es-VE', { 
     minimumFractionDigits: 2, 
     maximumFractionDigits: 2 
@@ -311,7 +327,7 @@ export default function MerchantSubscriptionPage() {
             }`}
           >
             <Bike size={14} />
-            <span>Liquidación Mototaxis</span>
+            <span>Liquidación Motorizados</span>
           </button>
         </div>
       </div>
@@ -336,11 +352,20 @@ export default function MerchantSubscriptionPage() {
 
             <div>
               <h1 className="text-2xl sm:text-3xl font-black leading-tight tracking-tight">
-                Facturación por Pedidos Entregados
+                Facturación Semanal por Pedidos Entregados
               </h1>
               <p className="text-sm text-white/95 max-w-2xl leading-relaxed mt-1">
-                Sin mensualidades ni planes fijos: solo pagas <strong>$0.20 USD</strong> por cada pedido entregado de tu vitrina.
+                Sin mensualidades ni cobros diarios: acumula tus pedidos y paga <strong>semanalmente (día 7)</strong> a <strong>$0.20 USD</strong> por pedido entregado.
               </p>
+              <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-black/20 border border-white/20 text-xs font-bold">
+                <span>📅 Semana: {weeklyWindow.startLabel} al {weeklyWindow.endLabel}</span>
+                <span>•</span>
+                <span className="text-amber-200">
+                  {weeklyWindow.isCollectionDay
+                    ? '¡Hoy (Día 7) es fecha de cobro semanal!'
+                    : `Fecha de cobro (Día 7): ${weeklyWindow.endLabel} (en ${weeklyWindow.daysRemaining} ${weeklyWindow.daysRemaining === 1 ? 'día' : 'días'})`}
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
