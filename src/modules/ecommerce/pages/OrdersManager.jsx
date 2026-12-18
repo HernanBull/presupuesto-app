@@ -389,6 +389,14 @@ export default function OrdersManager() {
     };
   }, []);
 
+  const getOrderColumnId = (status) => {
+    const s = String(status || 'Pendiente').toLowerCase();
+    if (s.includes('entregado') || s.includes('completado')) return 'Entregado';
+    if (s.includes('enviado') || s.includes('camino') || s.includes('ruta')) return 'Enviado';
+    if (s.includes('preparando') || s.includes('empacando') || s.includes('listo') || s.includes('proceso')) return 'Preparando';
+    return 'Pendiente';
+  };
+
   const columns = [
     { id: 'Pendiente', title: 'Nuevos Pedidos', icon: Clock, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/10', border: 'border-amber-200 dark:border-amber-500/30' },
     { id: 'Preparando', title: 'En Preparación', icon: Package, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-500/10', border: 'border-blue-200 dark:border-blue-500/30' },
@@ -625,10 +633,11 @@ export default function OrdersManager() {
         totalUsd += Number(o.total || 0);
         paidCount++;
       }
-      if (o.status === 'Pendiente') pendingCount++;
-      else if (o.status === 'Preparando') preparingCount++;
-      else if (o.status === 'Enviado') dispatchedCount++;
-      else if (o.status === 'Entregado') deliveredCount++;
+      const colId = getOrderColumnId(o.status);
+      if (colId === 'Pendiente') pendingCount++;
+      else if (colId === 'Preparando') preparingCount++;
+      else if (colId === 'Enviado') dispatchedCount++;
+      else if (colId === 'Entregado') deliveredCount++;
     });
 
     const avgTicketUsd = paidCount > 0 ? totalUsd / paidCount : 0;
@@ -852,7 +861,7 @@ export default function OrdersManager() {
       <div className="md:hidden mb-4">
         <div className="grid grid-cols-2 gap-2">
           {columns.map(col => {
-            const count = filteredOrders.filter(o => o.status === col.id).length;
+            const count = filteredOrders.filter(o => getOrderColumnId(o.status) === col.id).length;
             const isCurrent = activeTab === col.id;
             return (
               <button
@@ -881,7 +890,7 @@ export default function OrdersManager() {
       {/* KANBAN BOARD */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-start">
         {columns.map(col => {
-          const colOrders = filteredOrders.filter(o => o.status === col.id);
+          const colOrders = filteredOrders.filter(o => getOrderColumnId(o.status) === col.id);
           // En móvil, solo mostrar la columna activa
           const isHiddenOnMobile = col.id !== activeTab;
 
