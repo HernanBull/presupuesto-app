@@ -169,18 +169,23 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
                 </p>
               </div>
 
-              <a
-                href={storeLaunchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
                 onClick={() => {
+                  try {
+                    localStorage.setItem('axon_pwa_installed', 'true');
+                    if (storeSlug) localStorage.setItem('axon_qr_preferred_store', storeSlug);
+                  } catch {}
                   if (onContinueToAuth) onContinueToAuth();
+                  if (typeof window !== 'undefined' && storeSlug) {
+                    window.location.replace(`/tienda/${storeSlug}?qr=1&installed=1`);
+                  }
                 }}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
               >
                 <ExternalLink size={17} />
-                <span>Abrir App y Registrarme</span>
-              </a>
+                <span>Abrir Aplicación y Terminar de Registrarte</span>
+              </button>
             </div>
           ) : installing ? (
             <div className="py-6 space-y-4">
