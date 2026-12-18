@@ -76,7 +76,7 @@ export default function MerchantSubscriptionPage() {
 
       supabase
         .from('ecommerce_orders_v2')
-        .select('id, total, total_ves, status, order_type, address, date, exchange_rate')
+        .select('id, total, total_ves, status, order_type, address, date')
         .eq('workspace_id', wsId)
         .eq('status', 'Entregado')
         .gte('date', startOfMonth)
@@ -386,8 +386,9 @@ export default function MerchantSubscriptionPage() {
             }
             const row = dayMap.get(key);
             const usd = Number(ord.total || 0);
-            const ordRate = Number(ord.exchange_rate || 0) || bcvRate;
-            const bs = Number(ord.total_ves || 0) > 0 ? Number(ord.total_ves) : (usd * ordRate);
+            const rawVes = Number(ord.total_ves || 0);
+            const ordRate = (rawVes > 0 && usd > 0) ? (rawVes / usd) : bcvRate;
+            const bs = rawVes > 0 ? rawVes : (usd * ordRate);
             row.count += 1;
             row.salesUsd += usd;
             row.salesBs += bs;
