@@ -256,6 +256,16 @@ export default function OrdersManager() {
       customerMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
     }
 
+    let parsedItems = [];
+    try {
+      parsedItems = typeof order.items === 'string' ? JSON.parse(order.items) : (Array.isArray(order.items) ? order.items : []);
+    } catch { parsedItems = []; }
+    const totalUnits = parsedItems.reduce((acc, it) => acc + (Number(it.quantity) || 1), 0) || 1;
+    const itemsText = parsedItems.length > 0
+      ? parsedItems.map(it => `${Number(it.quantity) || 1}x ${it.name || it.title || 'Producto'}`).join('\n')
+      : `Pedido ${order.id}`;
+    const shippingCost = Number(order.shippingInfo?.cost ?? order.shipping_info?.cost ?? 0);
+
     const customerData = {
       name: `${order.customer} ${docId ? `(C.I: ${docId})` : ''}`.trim(),
       phone: phone,
@@ -264,9 +274,10 @@ export default function OrdersManager() {
       maps_url: customerMapsUrl,
       zone: 'E-commerce',
       packageType: 'Paquete E-commerce',
-      productList: `Pedido ${order.id} (${order.items ? (typeof order.items === 'string' ? JSON.parse(order.items) : order.items).length : 0} artículos)`,
+      productList: itemsText,
       weight: 1,
-      quantity: 1,
+      quantity: totalUnits,
+      deliveryFee: shippingCost,
       deliveryPin: order.deliveryPin,
       pickupPin: pickupPin,
       totalUsd: order.total || 0,

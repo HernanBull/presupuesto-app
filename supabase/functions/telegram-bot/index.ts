@@ -9,7 +9,8 @@ const TELEGRAM_BOT_USERNAME = Deno.env.get('TELEGRAM_BOT_USERNAME') || 'Delivery
 const ACTIVE_TRIP_KEYBOARD = {
   keyboard: [
     [{ text: "📍 Actualizar mi Ubicación", request_location: true }],
-    [{ text: "📞 Teléfono / WhatsApp" }, { text: "✅ Marcar como Entregado" }]
+    [{ text: "📞 Teléfono / WhatsApp" }, { text: "✅ Marcar como Entregado" }],
+    [{ text: "⬅️ Volver al Menú" }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -232,6 +233,13 @@ async function handleSendDelivery({ commerceId, workspaceId, customerData, custo
   }
   const customerGpsText = customerMapsUrl ? `\n🗺️ <b>GPS Cliente:</b> ${customerMapsUrl}` : '';
 
+  const deliveryFeeVal = customerData.deliveryFee !== undefined && customerData.deliveryFee !== null && customerData.deliveryFee !== ''
+    ? Number(customerData.deliveryFee)
+    : null;
+  const deliveryFeeText = deliveryFeeVal !== null && !Number.isNaN(deliveryFeeVal)
+    ? `💵 <b>Pago por Delivery:</b> $${deliveryFeeVal.toFixed(2)} USD\n`
+    : '';
+
   const message = `🚨 <b>NUEVO VIAJE DISPONIBLE</b> 🚨
 🆔 <b>Pedido:</b> #${orderId}
 
@@ -247,7 +255,7 @@ async function handleSendDelivery({ commerceId, workspaceId, customerData, custo
 <code>${customerData.zone || customerData.address}</code>${customerGpsText}
 
 📦 <b>DETALLES DEL PAQUETE:</b>
-<b>Tipo:</b> ${customerData.packageType || 'Paquete E-commerce'}
+${deliveryFeeText}<b>Tipo:</b> ${customerData.packageType || 'Paquete E-commerce'}
 <b>Productos:</b>
 <code>${customerData.productList || 'Artículos de la tienda'}</code>
 ${customerData.weight ? `⚖️ <b>Peso:</b> ${customerData.weight} kg\n` : ''}${customerData.quantity ? `🔢 <b>Cantidad:</b> ${customerData.quantity} uds\n` : ''}══════════════════════
@@ -393,7 +401,7 @@ async function handleCustomerConfirm({ orderId }, supabase) {
     
     const { data: activeTrip } = await supabase.from('delivery_active_trips').select('driver_id').eq('order_id', orderId).single();
     if (activeTrip && activeTrip.driver_id) {
-      await sendMessageToChat(activeTrip.driver_id, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`);
+      await sendMessageToChat(activeTrip.driver_id, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`, MENU_KEYBOARD);
       await supabase.from('delivery_active_trips').delete().eq('order_id', orderId);
       
       const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
@@ -404,6 +412,17 @@ async function handleCustomerConfirm({ orderId }, supabase) {
   }
   
   return new Response(JSON.stringify({ success: true, fullyDelivered }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
+
+function extractOrderDeliveryFee(shippingInfo: any, fallbackFee = 0): number {
+  try {
+    const parsed = typeof shippingInfo === 'string' ? JSON.parse(shippingInfo) : shippingInfo;
+    if (parsed && parsed.cost !== undefined && parsed.cost !== null && parsed.cost !== '') {
+      const val = Number(parsed.cost);
+      if (!Number.isNaN(val)) return val;
+    }
+  } catch {}
+  return fallbackFee;
 }
 
 // === Lógica para manejar respuestas del Bot (Webhook) ===
@@ -540,6 +559,10 @@ async function handleTelegramUpdate(update, supabase) {
   if (text === "🚑 Falla/Accidente") text = "/estado accidentado";
   if (text === "👤 Mi Perfil") text = "/perfil";
   if (text === "🛠️ Ayuda") text = "/ayuda";
+  if (text === "⬅️ Volver al Menú") {
+    await sendMessageToChat(chatId, "📋 <b>Menú Principal de Repartidor</b>\nSelecciona una opción:", MENU_KEYBOARD);
+    return new Response("OK", { headers: corsHeaders });
+  }
 
   // --- BOTÓN OPERATIVO DE VIAJE ACTIVO: TELÉFONO / WHATSAPP DEL CLIENTE ---
   if (text === "📞 Teléfono / WhatsApp") {
@@ -816,17 +839,69 @@ async function handleTelegramUpdate(update, supabase) {
       await sendMessageToChat(chatId, "⚠️ Aún no estás registrado. Escribe /registrar para comenzar.");
       return new Response("OK", { headers: corsHeaders });
     }
-    
-    const trips = driverData.total_trips || 0;
-    const earned = parseFloat(driverData.total_earned || '0');
-    
-    let rank = 'Novato 🌱';
-    if (trips > 50) rank = 'Leyenda del Delivery 👑';
-    else if (trips > 10) rank = 'Corredor Frecuente 🚀';
-    
-    const dashboardText = `👤 <b>PANEL DEL CONDUCTOR</b> 👤\n\n📛 <b>Nombre:</b> ${driverData.name}\n🆔 <b>ID Agencia:</b> ${driverData.driver_code}\n🏍️ <b>Vehículo:</b> ${driverData.moto} (${driverData.placa || 'Sin placa'})\n\n📊 <b>TUS ESTADÍSTICAS GLOBALES:</b>\n🏆 <b>Viajes Completados:</b> ${trips} viajes\n💰 <b>Ganancias Estimadas:</b> $${earned.toFixed(2)}\n⭐ <b>Tu Rango:</b> ${rank}\n\n¡Sigue así, buen trabajo! 🚀`;
-    
-    await sendMessageToChat(chatId, dashboardText);
+
+    const driverIdCandidates = Array.from(new Set([
+      chatId.toString(),
+      driverData.id ? driverData.id.toString() : null
+    ].filter(Boolean))) as string[];
+
+    const [{ data: deliveredOrders }, { data: feeSetting }] = await Promise.all([
+      supabase
+        .from('ecommerce_orders_v2')
+        .select('id, date, status, shipping_info, pickup_store_name, workspace_id')
+        .in('delivery_driver_id', driverIdCandidates)
+        .ilike('status', '%entregado%')
+        .order('date', { ascending: false }),
+      supabase.from('platform_settings').select('value').eq('key', 'delivery_base_fee').maybeSingle()
+    ]);
+
+    const fallbackFee = parseFloat(feeSetting?.value || '2.00');
+    const allDelivered = deliveredOrders || [];
+    const totalTrips = allDelivered.length;
+    const totalEarned = allDelivered.reduce((acc: number, ord: any) => acc + extractOrderDeliveryFee(ord.shipping_info, fallbackFee), 0);
+
+    // Estadísticas resumidas de HOY (hora Venezuela UTC-4) y desglose por comercio
+    const todayRange = getVenezuelaDateRange('today');
+    const todayOrders = todayRange
+      ? allDelivered.filter((o: any) => o.date && o.date >= todayRange.startIso && o.date <= todayRange.endIso)
+      : [];
+
+    const missingWsIds = Array.from(new Set(
+      todayOrders
+        .filter((o: any) => !o.pickup_store_name && o.workspace_id)
+        .map((o: any) => o.workspace_id)
+    ));
+    const wsNameMap: Record<string, string> = {};
+    if (missingWsIds.length > 0) {
+      const { data: wsRows } = await supabase.from('workspaces').select('id, name, config').in('id', missingWsIds);
+      (wsRows || []).forEach((w: any) => {
+        wsNameMap[w.id] = w.config?.expediente?.storeName || w.name || 'Comercio';
+      });
+    }
+
+    let todayEarned = 0;
+    const byStore: Record<string, { count: number; earned: number }> = {};
+    todayOrders.forEach((ord: any) => {
+      const fee = extractOrderDeliveryFee(ord.shipping_info, fallbackFee);
+      todayEarned += fee;
+      const storeLabel = ord.pickup_store_name || (ord.workspace_id ? wsNameMap[ord.workspace_id] : null) || 'Comercio';
+      if (!byStore[storeLabel]) byStore[storeLabel] = { count: 0, earned: 0 };
+      byStore[storeLabel].count += 1;
+      byStore[storeLabel].earned += fee;
+    });
+
+    const storeLines = Object.entries(byStore)
+      .map(([name, info]) => `• <b>${name}:</b> ${info.count} ${info.count === 1 ? 'carrera' : 'carreras'} ($${info.earned.toFixed(2)})`)
+      .join('\n');
+
+    const vehicleName = (driverData.moto || 'Moto').toString().trim();
+    const todaySummaryBlock = todayOrders.length > 0
+      ? `\n\n📅 <b>RESUMEN DE HOY:</b>\n🛵 <b>Carreras hoy:</b> ${todayOrders.length} • <b>Ganado:</b> $${todayEarned.toFixed(2)}\n${storeLines}`
+      : `\n\n📅 <b>RESUMEN DE HOY:</b>\n🛵 Aún no tienes carreras completadas hoy.`;
+
+    const dashboardText = `👤 <b>PANEL DEL CONDUCTOR</b> 👤\n\n📛 <b>Nombre:</b> ${driverData.name}\n🆔 <b>ID Agencia:</b> ${driverData.driver_code}\n🏍️ <b>Vehículo:</b> ${vehicleName}\n\n📊 <b>TUS ESTADÍSTICAS REALES:</b>\n🏆 <b>Viajes Completados:</b> ${totalTrips} ${totalTrips === 1 ? 'viaje' : 'viajes'}\n💰 <b>Ganancias Reales:</b> $${totalEarned.toFixed(2)}${todaySummaryBlock}\n\n¡Sigue así, buen trabajo! 🚀`;
+
+    await sendMessageToChat(chatId, dashboardText, MENU_KEYBOARD);
     return new Response("OK", { headers: corsHeaders });
   }
 
@@ -891,10 +966,12 @@ async function handleTelegramUpdate(update, supabase) {
   // Comandos Start
   if (text === '/start' || cleanCmd === '/start') {
     const targetId = (userId || chatId).toString();
+    const { data: currentTrips } = await supabase.from('delivery_active_trips').select('order_id').eq('driver_id', chatId).limit(1);
+    const hasActiveTrip = Boolean(currentTrips && currentTrips.length > 0);
     await sendMessageToChat(
       chatId,
-      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones de Cagua.\n📝 Si eres nuevo, escribe /registrar para comenzar.\n\n👇 Usa el menú de abajo para gestionar tu estado o consultar tu ID en cualquier momento.`,
-      MENU_KEYBOARD
+      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones de Cagua.\n📝 Si eres nuevo, escribe /registrar para comenzar.${hasActiveTrip ? `\n\n📦 <b>Tienes un viaje activo (#${currentTrips![0].order_id}).</b> Usa los botones de abajo para cerrarlo o contactar al cliente.` : '\n\n👇 Usa el menú de abajo para gestionar tu estado o consultar tu ID en cualquier momento.'}`,
+      hasActiveTrip ? ACTIVE_TRIP_KEYBOARD : MENU_KEYBOARD
     );
     return new Response("OK", { headers: corsHeaders });
   } else if (text.startsWith('/start accept_')) {
@@ -1205,7 +1282,7 @@ async function handleTelegramUpdate(update, supabase) {
       delivery_telegram_status: 'delivered'
     }).eq('id', orderId);
 
-    const { data: order } = await supabase.from('ecommerce_orders_v2').select('customer_confirmed').eq('id', orderId).single();
+    const { data: order } = await supabase.from('ecommerce_orders_v2').select('customer_confirmed, shipping_info').eq('id', orderId).single();
     if (order && order.customer_confirmed === 1) {
       await supabase.from('delivery_active_trips').delete().eq('order_id', orderId);
       await sendMessageToChat(chatId, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`, MENU_KEYBOARD);
@@ -1215,15 +1292,16 @@ async function handleTelegramUpdate(update, supabase) {
         await sendMessageToChat(setting.value, `✅ El pedido <b>#${orderId}</b> ha sido entregado exitosamente por <b>${activeDriverName}</b> y el cliente ha confirmado.`);
       }
 
-      // Sumar estadísticas al conductor
+      // Sumar estadísticas reales al conductor usando el costo de delivery de la orden
       const { data: feeSetting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_base_fee').single();
-      const baseFee = parseFloat(feeSetting?.value || '2.00');
+      const fallbackFee = parseFloat(feeSetting?.value || '2.00');
+      const orderDeliveryFee = extractOrderDeliveryFee(order.shipping_info, fallbackFee);
       const currentTrips = Number(driverData?.total_trips || 0);
       const currentEarned = parseFloat(driverData?.total_earned || '0');
       
       await supabase.from('delivery_drivers').update({ 
         total_trips: currentTrips + 1, 
-        total_earned: currentEarned + baseFee 
+        total_earned: currentEarned + orderDeliveryFee 
       }).eq('id', chatId);
 
       await supabase.from('ecommerce_orders_v2').update({ 
