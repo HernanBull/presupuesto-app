@@ -437,18 +437,14 @@ export default function MerchantSubscriptionPage() {
                     <span>Resumen Diario: Ventas en Vitrina vs Comisión</span>
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                    Visualiza día a día cuánto vende tu vitrina en Dólares y Bolívares con la tasa del día.
+                    Visualiza día a día cuánto vende tu vitrina en Dólares y tu beneficio neto.
                   </p>
                 </div>
-                <span className="text-[11px] font-mono font-bold px-3 py-1 rounded-full bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/20">
-                  Tasa BCV Hoy: Bs. {bcvRate.toFixed(2)}
-                </span>
               </div>
 
               <div className="space-y-2.5">
                 {dailyRows.map(row => {
                   const dayFeeUsd = row.count * COMMISSION_PER_ORDER_USD;
-                  const avgDayRate = row.rateCount > 0 ? (row.rateSum / row.rateCount) : bcvRate;
                   const netBenefitUsd = Math.max(0, row.salesUsd - dayFeeUsd);
                   return (
                     <div
@@ -468,9 +464,6 @@ export default function MerchantSubscriptionPage() {
                             {row.count} {row.count === 1 ? 'pedido' : 'pedidos'}
                           </span>
                         </div>
-                        <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5">
-                          Tasa del día: <strong>Bs. {avgDayRate.toFixed(2)}</strong>
-                        </p>
                       </div>
 
                       <div className="grid grid-cols-3 gap-3 sm:gap-5 text-left sm:text-right">
@@ -479,26 +472,17 @@ export default function MerchantSubscriptionPage() {
                           <span className="text-xs sm:text-sm font-black font-mono text-slate-900 dark:text-white block">
                             ${row.salesUsd.toFixed(2)}
                           </span>
-                          <span className="text-[10px] font-mono text-slate-500">
-                            Bs. {row.salesBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-orange-600 block">Comisión ($0.20)</span>
                           <span className="text-xs sm:text-sm font-black font-mono text-orange-600 block">
                             ${dayFeeUsd.toFixed(2)}
                           </span>
-                          <span className="text-[10px] font-mono text-slate-500">
-                            Bs. {(dayFeeUsd * avgDayRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                          </span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-emerald-600 block">Tu Beneficio</span>
                           <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 block">
                             ${netBenefitUsd.toFixed(2)}
-                          </span>
-                          <span className="text-[10px] font-mono text-emerald-600/80">
-                            Bs. {(netBenefitUsd * avgDayRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </div>
                       </div>
