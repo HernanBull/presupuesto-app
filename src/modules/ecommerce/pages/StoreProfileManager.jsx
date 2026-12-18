@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { Save, Store, Calculator, CreditCard, Smartphone as PhoneIcon, Truck, Clock, DollarSign, Building2, RefreshCw, Lock, User, Mail, MailWarning, ShieldCheck, Image as ImageIcon, Zap, Link, Eye, EyeOff, Users, UserPlus, Trash2, KeyRound, Check, Database, Shield, Palette, CheckCircle2, RotateCcw, MapPin, FileText, Settings } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Save, Store, Calculator, CreditCard, Smartphone as PhoneIcon, Truck, Clock, DollarSign, Building2, RefreshCw, Lock, User, Mail, MailWarning, ShieldCheck, Image as ImageIcon, Zap, Link, Eye, EyeOff, Users, UserPlus, Trash2, KeyRound, Check, Database, Shield, Palette, CheckCircle2, RotateCcw, MapPin, FileText, Settings, QrCode, Download, Copy } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { supabase } from '../../../supabaseClient';
 import BackupManagerModal from '../components/admin/BackupManagerModal';
 import UserManagementModal from '../components/admin/UserManagementModal';
@@ -24,6 +25,9 @@ export default function StoreProfileManager() {
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isUserManagementModalOpen, setIsUserManagementModalOpen] = useState(false);
   const [isHardwareModalOpen, setIsHardwareModalOpen] = useState(false);
+  const [storeSlug, setStoreSlug] = useState('');
+  const [copiedQrLink, setCopiedQrLink] = useState(false);
+  const qrWrapperRef = useRef(null);
   
   // Auth User Info
   const [adminEmail, setAdminEmail] = useState('');
@@ -241,6 +245,8 @@ export default function StoreProfileManager() {
           // Nombre de la Tienda
           const resolvedStoreName = ws.name || cfg.onboarding?.business_name || cfg.business_name || cfg.name || 'Mi Tienda Online';
           setStoreName(resolvedStoreName);
+          const fallbackSlug = resolvedStoreName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+          setStoreSlug(ws.store_slug || fallbackSlug || ws.id);
 
           // Nombre del Propietario / Encargado
           const resolvedOwnerName = cfg.expediente?.ownerName || cfg.contact?.ownerName || cfg.onboarding?.owner_name || cfg.ownerName || '';
@@ -732,6 +738,119 @@ export default function StoreProfileManager() {
       </div>
 
       <div className="space-y-6">
+        {/* Código QR de la Vitrina (Parabán y Redes Sociales) */}
+        {(() => {
+          const activeSlug = storeSlug || localStorage.getItem('activeWorkspace') || 'mi-tienda';
+          const origin = typeof window !== 'undefined' ? window.location.origin : 'https://axonmarket.vip';
+          const qrTargetUrl = `${origin}/tienda/${activeSlug}?qr=1`;
+
+          const handleDownloadQrPng = () => {
+            const sourceCanvas = qrWrapperRef.current?.querySelector('canvas');
+            if (!sourceCanvas) return;
+
+            const outCanvas = document.createElement('canvas');
+            const w = 640;
+            const h = 820;
+            outCanvas.width = w;
+            outCanvas.height = h;
+            const ctx = outCanvas.getContext('2d');
+            if (!ctx) return;
+
+            // Fondo blanco limpio
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+
+            // Marco superior naranja AxonMarket
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(0, 0, w, 128);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText((storeName || 'Mi Tienda').slice(0, 26), w / 2, 62);
+
+            ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.fillText('VITRINA VIRTUAL • AXONMARKET', w / 2, 98);
+
+            // QR centrado
+            const qrSize = 420;
+            const qrX = (w - qrSize) / 2;
+            const qrY = 175;
+            ctx.drawImage(sourceCanvas, qrX, qrY, qrSize, qrSize);
+
+            // Pie de instrucciones para el cliente
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+            ctx.fillText('Escanea para entrar y registrarte', w / 2, 650);
+
+            ctx.fillStyle = '#64748b';
+            ctx.font = '500 16px system-ui, -apple-system, sans-serif';
+            ctx.fillText('Crea tu cuenta y compra directo en nuestra tienda', w / 2, 686);
+
+            ctx.fillStyle = '#ea580c';
+            ctx.font = 'bold 14px monospace';
+            ctx.fillText(qrTargetUrl.replace(/^https?:\/\//, ''), w / 2, 748);
+
+            const linkEl = document.createElement('a');
+            linkEl.download = `QR_${activeSlug}.png`;
+            linkEl.href = outCanvas.toDataURL('image/png');
+            linkEl.click();
+          };
+
+          const handleCopyQrLink = () => {
+            navigator.clipboard?.writeText(qrTargetUrl);
+            setCopiedQrLink(true);
+            setTimeout(() => setCopiedQrLink(false), 2500);
+          };
+
+          return (
+            <section className="bg-white dark:bg-slate-900 rounded-2xl border border-orange-200 dark:border-orange-900/40 shadow-xs p-6">
+              <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+                <div className="flex-1 space-y-2.5 text-center md:text-left">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 text-[11px] font-black uppercase tracking-wider border border-orange-200 dark:border-orange-500/30">
+                    <QrCode size={14} />
+                    <span>Código QR para Parabán y Redes</span>
+                  </div>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                    QR de Acceso y Registro de Clientes
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xl">
+                    Descarga este código QR para colocarlo en el parabán de tu local o en tus redes sociales. Al escanearlo, el cliente irá directo a tu vitrina y se le pedirá crear su cuenta o iniciar sesión para comprar.
+                  </p>
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-600 dark:text-slate-300 break-all">
+                    {qrTargetUrl}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleDownloadQrPng}
+                      className="bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl transition-all shadow-xs flex items-center gap-2 cursor-pointer"
+                    >
+                      <Download size={15} /> Descargar QR (PNG)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyQrLink}
+                      className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer"
+                    >
+                      {copiedQrLink ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
+                      <span>{copiedQrLink ? '¡Enlace Copiado!' : 'Copiar Enlace'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  ref={qrWrapperRef}
+                  className="p-3 bg-white rounded-2xl border-2 border-orange-200 shadow-sm shrink-0"
+                >
+                  <QRCodeCanvas value={qrTargetUrl} size={170} level="H" includeMargin />
+                </div>
+              </div>
+            </section>
+          );
+        })()}
+
         {/* Centro de Respaldos & Disaster Recovery ACID v4.0 (AxonPOS Módulo 2) */}
         <section className="bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-white dark:to-zinc-900 rounded-2xl border border-emerald-200 dark:border-emerald-800/40 shadow-xs p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

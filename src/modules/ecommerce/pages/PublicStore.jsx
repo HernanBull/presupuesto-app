@@ -719,6 +719,17 @@ export default function PublicStore() {
   const [authLoading, setAuthLoading] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+
+  // Si el cliente entra escaneando el QR publicitario (?qr=1) sin sesión, abrir registro/login obligatorio
+  React.useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('qr') === '1' && !currentCustomer) {
+        setAuthGateMode('register');
+        setShowAuthModal(true);
+      }
+    } catch {}
+  }, [currentCustomer]);
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [showAuthConfirmPassword, setShowAuthConfirmPassword] = useState(false);
