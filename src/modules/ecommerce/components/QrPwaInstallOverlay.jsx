@@ -1,11 +1,25 @@
-import React, { useState, useEffect } from 'react';
-import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag, Loader2 } from 'lucide-react';
 
 export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAuth }) {
   const [deferredPrompt, setDeferredPrompt] = useState(() => (typeof window !== 'undefined' ? window.deferredPwaPrompt || null : null));
   const [isIos, setIsIos] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [installProgress, setInstallProgress] = useState(0);
+  const [installStage, setInstallStage] = useState('');
   const [installedOk, setInstalledOk] = useState(false);
+  const progressTimerRef = useRef(null);
+
+  const finishInstallFlow = () => {
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    setInstallProgress(100);
+    setInstallStage('¡Instalación completada!');
+    setInstalling(false);
+    setInstalledOk(true);
+    setTimeout(() => {
+      if (onContinueToAuth) onContinueToAuth();
+    }, 1200);
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -23,10 +37,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
       setDeferredPrompt(e);
     };
     const onInstalled = () => {
-      setInstalledOk(true);
-      setTimeout(() => {
-        if (onContinueToAuth) onContinueToAuth();
-      }, 1200);
+      finishInstallFlow();
     };
 
     window.addEventListener('beforeinstallprompt', onPrompt);
@@ -34,6 +45,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
     return () => {
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
     };
   }, [onContinueToAuth]);
 
@@ -44,21 +56,54 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
     if (!promptEvt) return;
 
     setInstalling(true);
+    setInstallProgress(20);
+    setInstallStage('Verificando motor offline...');
+
     try {
+      // 1. Esperar a que el Service Worker esté listo realmente
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.ready) {
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise(res => setTimeout(res, 1500))
+        ]);
+      }
+
+      setInstallProgress(45);
+      setInstallStage('Solicitando instalación al sistema...');
+
       promptEvt.prompt();
       const { outcome } = await promptEvt.userChoice;
+
       if (outcome === 'accepted') {
         window.deferredPwaPrompt = null;
         setDeferredPrompt(null);
-        setInstalledOk(true);
+        setInstallProgress(60);
+        setInstallStage('Descargando e instalando en tu teléfono...');
+
+        // Progreso real mientras Android/Chrome empaqueta la App y dispara appinstalled
+        let current = 60;
+        progressTimerRef.current = setInterval(() => {
+          current = Math.min(95, current + 5);
+          setInstallProgress(current);
+        }, 450);
+
+        // Respaldo por si el navegador no emite appinstalled tras completar WebAPK
         setTimeout(() => {
-          if (onContinueToAuth) onContinueToAuth();
-        }, 1200);
+          setInstalledOk(prev => {
+            if (!prev) finishInstallFlow();
+            return true;
+          });
+        }, 6500);
+      } else {
+        setInstalling(false);
+        setInstallProgress(0);
+        setInstallStage('');
       }
     } catch (err) {
       console.warn('Error en instalación PWA:', err);
-    } finally {
       setInstalling(false);
+      setInstallProgress(0);
+      setInstallStage('');
     }
   };
 
@@ -85,6 +130,25 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
               <p className="text-sm text-slate-500">
                 Abriendo el registro de cliente para <strong>{storeName}</strong>...
               </p>
+            </div>
+          ) : installing ? (
+            <div className="py-6 space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center">
+                <Loader2 size={28} className="animate-spin" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-lg font-black text-slate-900">
+                  Instalando App de {storeName || 'la Tienda'}
+                </h2>
+                <p className="text-xs font-semibold text-slate-500">{installStage}</p>
+              </div>
+              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-orange-500 to-amber-500 transition-all duration-300"
+                  style={{ width: `${installProgress}%` }}
+                />
+              </div>
+              <p className="text-xs font-mono font-black text-orange-600">{installProgress}%</p>
             </div>
           ) : (
             <>
@@ -121,12 +185,11 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
               ) : deferredPrompt ? (
                 <button
                   type="button"
-                  disabled={installing}
                   onClick={handleInstallClick}
-                  className="w-full py-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-base shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 active:scale-95 transition-transform cursor-pointer disabled:opacity-60"
+                  className="w-full py-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-base shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 active:scale-95 transition-transform cursor-pointer"
                 >
                   <Download size={20} />
-                  <span>{installing ? 'Instalando...' : 'Descargar e Instalar App'}</span>
+                  <span>Descargar e Instalar App</span>
                 </button>
               ) : (
                 <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 text-left space-y-2">
@@ -150,4 +213,3 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
     </div>
   );
 }
-

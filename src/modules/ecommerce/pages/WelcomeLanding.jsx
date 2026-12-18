@@ -40,6 +40,14 @@ export default function WelcomeLanding() {
   };
 
   useEffect(() => {
+    try {
+      const preferredSlug = localStorage.getItem('axon_qr_preferred_store');
+      if (preferredSlug) {
+        navigate(`/tienda/${preferredSlug}?qr=1`, { replace: true });
+        return;
+      }
+    } catch {}
+
     const fetchBcvRate = async () => {
       try {
         const res = await fetch('https://axonmarket-api.onrender.com/api/bcv');
