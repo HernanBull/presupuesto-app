@@ -722,42 +722,12 @@ export default function PublicStore() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showQrInstallOverlay, setShowQrInstallOverlay] = useState(false);
 
-  // Si el cliente entra escaneando el QR publicitario (?qr=1) sin sesión, configurar manifest dinámico por tienda, ofrecer instalar PWA y luego registro/login
+  // Si el cliente entra escaneando el QR publicitario (?qr=1) sin sesión, guardar tienda y ofrecer instalar PWA y luego registro/login
   React.useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('qr') === '1') {
         if (slug) localStorage.setItem('axon_qr_preferred_store', slug);
-
-        // Inyectar manifest dinámico para que el acceso directo instalado abra directo en esta tienda
-        if (slug && typeof document !== 'undefined') {
-          const storeTitle = config?.business_name || slug || 'AxonMarket';
-          const origin = window.location.origin;
-          const dynamicManifest = {
-            name: storeTitle,
-            short_name: String(storeTitle).slice(0, 12),
-            description: `Vitrina virtual de ${storeTitle} en AxonMarket`,
-            start_url: `${origin}/tienda/${slug}?qr=1`,
-            scope: `${origin}/`,
-            display: 'standalone',
-            orientation: 'portrait',
-            theme_color: '#f97316',
-            background_color: '#f97316',
-            icons: [
-              { src: `${origin}/pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-              { src: `${origin}/pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
-            ]
-          };
-          const blob = new Blob([JSON.stringify(dynamicManifest)], { type: 'application/manifest+json' });
-          const manifestUrl = URL.createObjectURL(blob);
-          let link = document.querySelector('link[rel="manifest"]');
-          if (!link) {
-            link = document.createElement('link');
-            link.rel = 'manifest';
-            document.head.appendChild(link);
-          }
-          link.href = manifestUrl;
-        }
 
         if (!currentCustomer) {
           const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone === true;
@@ -770,7 +740,7 @@ export default function PublicStore() {
         }
       }
     } catch {}
-  }, [currentCustomer, slug, config?.business_name]);
+  }, [currentCustomer, slug]);
   const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [showAuthConfirmPassword, setShowAuthConfirmPassword] = useState(false);

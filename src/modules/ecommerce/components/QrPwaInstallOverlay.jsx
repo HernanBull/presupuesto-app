@@ -8,6 +8,7 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
   const [installProgress, setInstallProgress] = useState(0);
   const [installStage, setInstallStage] = useState('');
   const [installedOk, setInstalledOk] = useState(false);
+  const [showManualGuide, setShowManualGuide] = useState(false);
   const progressTimerRef = useRef(null);
 
   const finishInstallFlow = () => {
@@ -42,9 +43,15 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
 
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
+    const syncTimer = setInterval(() => {
+      if (window.deferredPwaPrompt) {
+        setDeferredPrompt(window.deferredPwaPrompt);
+      }
+    }, 350);
     return () => {
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
+      clearInterval(syncTimer);
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
     };
   }, [onContinueToAuth]);
@@ -53,7 +60,10 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
 
   const handleInstallClick = async () => {
     const promptEvt = deferredPrompt || (typeof window !== 'undefined' ? window.deferredPwaPrompt : null);
-    if (!promptEvt) return;
+    if (!promptEvt) {
+      setShowManualGuide(true);
+      return;
+    }
 
     setInstalling(true);
     setInstallProgress(20);
@@ -182,25 +192,29 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
                     <span>2. Elige <strong>"Agregar a inicio"</strong> y toca <strong>Agregar</strong>.</span>
                   </div>
                 </div>
-              ) : deferredPrompt ? (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  className="w-full py-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-base shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <Download size={20} />
-                  <span>Descargar e Instalar App</span>
-                </button>
               ) : (
-                <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 text-left space-y-2">
-                  <p className="text-xs font-black text-orange-800 uppercase tracking-wider">
-                    Instalar en tu teléfono (2 pasos):
-                  </p>
-                  <p className="text-xs text-slate-700 font-semibold leading-relaxed">
-                    1. Toca los <strong>3 puntos (⋮)</strong> arriba a la derecha de Chrome.<br />
-                    2. Presiona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.
-                  </p>
-                </div>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleInstallClick}
+                    className="w-full py-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-base shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 active:scale-95 transition-transform cursor-pointer"
+                  >
+                    <Download size={20} />
+                    <span>Descargar e Instalar App</span>
+                  </button>
+
+                  {showManualGuide && (
+                    <div className="bg-orange-50 border border-orange-200 rounded-2xl p-4 text-left space-y-2">
+                      <p className="text-xs font-black text-orange-800 uppercase tracking-wider">
+                        Si ya la tienes instalada o no abre automático:
+                      </p>
+                      <p className="text-xs text-slate-700 font-semibold leading-relaxed">
+                        1. Si ya instalaste AxonMarket, ábrela desde tu pantalla de inicio.<br />
+                        2. Si no, toca los <strong>3 puntos (⋮)</strong> arriba a la derecha de Chrome → <strong>"Instalar aplicación"</strong>.
+                      </p>
+                    </div>
+                  )}
+                </>
               )}
 
               <p className="text-[11px] font-bold text-slate-400">
