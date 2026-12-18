@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag, Loader2 } from 'lucide-react';
+import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag, Loader2, ExternalLink } from 'lucide-react';
 
-export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug }) {
+export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onContinueToAuth }) {
   const [deferredPrompt, setDeferredPrompt] = useState(() => (typeof window !== 'undefined' ? window.deferredPwaPrompt || null : null));
   const [isIos, setIsIos] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -183,12 +183,28 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug }) {
               </div>
               <div className="space-y-2">
                 <h2 className="text-xl font-black text-slate-900">
-                  ¡App de {storeName || 'la Tienda'} Lista!
+                  ¡App de {storeName || 'la Tienda'} Instalada!
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Toca <strong>"Abrir"</strong> en la notificación de arriba o sal de Chrome y toca el ícono de <strong>AxonMarket</strong> en tu pantalla de inicio para entrar directo a la app y registrarte.
+                  Presiona el botón de abajo para ir a la tienda y crear tu cuenta (o toca el ícono de <strong>AxonMarket</strong> en tu pantalla de inicio).
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    if (storeSlug) localStorage.setItem('axon_qr_preferred_store', storeSlug);
+                  } catch {}
+                  if (onContinueToAuth) onContinueToAuth();
+                  if (typeof window !== 'undefined' && storeSlug) {
+                    window.location.replace(`/tienda/${storeSlug}?qr=1&installed=1`);
+                  }
+                }}
+                className="w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
+              >
+                <ExternalLink size={17} />
+                <span>Abrir Aplicación y Registrarme</span>
+              </button>
             </div>
           ) : installing ? (
             <div className="py-6 space-y-4">
