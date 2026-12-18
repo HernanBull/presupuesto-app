@@ -233,6 +233,28 @@ async function handleSendDelivery({ commerceId, workspaceId, customerData, custo
   }
   const customerGpsText = customerMapsUrl ? `\n🗺️ <b>GPS Cliente:</b> ${customerMapsUrl}` : '';
 
+  // Enriquecer productos y costo de delivery desde ecommerce_orders_v2 si faltan o vienen resumidos
+  if (orderId && (customerData.deliveryFee === undefined || customerData.deliveryFee === null || !customerData.productList || String(customerData.productList).startsWith('Pedido '))) {
+    try {
+      const { data: ordInfo } = await supabase.from('ecommerce_orders_v2').select('items, shipping_info').eq('id', orderId).maybeSingle();
+      if (ordInfo) {
+        if (customerData.deliveryFee === undefined || customerData.deliveryFee === null) {
+          const shipObj = typeof ordInfo.shipping_info === 'string' ? JSON.parse(ordInfo.shipping_info) : ordInfo.shipping_info;
+          if (shipObj && shipObj.cost !== undefined && shipObj.cost !== null) {
+            customerData.deliveryFee = Number(shipObj.cost);
+          }
+        }
+        if (!customerData.productList || String(customerData.productList).startsWith('Pedido ')) {
+          const itemsArr = typeof ordInfo.items === 'string' ? JSON.parse(ordInfo.items) : (Array.isArray(ordInfo.items) ? ordInfo.items : []);
+          if (itemsArr.length > 0) {
+            customerData.productList = itemsArr.map((it: any) => `${Number(it.quantity) || 1}x ${it.name || it.title || 'Producto'}`).join('\n');
+            customerData.quantity = itemsArr.reduce((acc: number, it: any) => acc + (Number(it.quantity) || 1), 0) || 1;
+          }
+        }
+      }
+    } catch {}
+  }
+
   const deliveryFeeVal = customerData.deliveryFee !== undefined && customerData.deliveryFee !== null && customerData.deliveryFee !== ''
     ? Number(customerData.deliveryFee)
     : null;
@@ -1046,10 +1068,17 @@ async function handleTelegramUpdate(update, supabase) {
     let ordDeliveryPin = pendingOrder.delivery_pin || customerData.deliveryPin || null;
     let ordPickupPin = pickup.pickup_pin || customerData.pickupPin || null;
 
+    let ordItemsText = customerData.productList && !String(customerData.productList).startsWith('Pedido ')
+      ? String(customerData.productList)
+      : '';
+    let ordDeliveryFee: number | null = customerData.deliveryFee !== undefined && customerData.deliveryFee !== null && customerData.deliveryFee !== ''
+      ? Number(customerData.deliveryFee)
+      : null;
+
     // Consultar ecommerce_orders_v2 para enriquecer cualquier dato faltante
     try {
       const { data: ord } = await supabase.from('ecommerce_orders_v2')
-        .select('workspace_id, pickup_store_name, pickup_address, pickup_phone, delivery_pin, shipping_info')
+        .select('workspace_id, pickup_store_name, pickup_address, pickup_phone, delivery_pin, shipping_info, items')
         .eq('id', orderId)
         .maybeSingle();
       if (ord) {
@@ -1058,9 +1087,18 @@ async function handleTelegramUpdate(update, supabase) {
         if (!pickup.name && ord.pickup_store_name) pickup.name = ord.pickup_store_name;
         if ((!pickup.address || pickup.address === 'Mostrador Principal') && ord.pickup_address) pickup.address = ord.pickup_address;
         if (!pickup.phone && ord.pickup_phone) pickup.phone = ord.pickup_phone;
-        if (!ordPickupPin) {
-          const ordShipping = typeof ord.shipping_info === 'string' ? JSON.parse(ord.shipping_info) : ord.shipping_info;
-          if (ordShipping?.pickup_pin) ordPickupPin = ordShipping.pickup_pin;
+        const ordShipping = typeof ord.shipping_info === 'string' ? JSON.parse(ord.shipping_info) : ord.shipping_info;
+        if (!ordPickupPin && ordShipping?.pickup_pin) {
+          ordPickupPin = ordShipping.pickup_pin;
+        }
+        if (ordDeliveryFee === null && ordShipping && ordShipping.cost !== undefined && ordShipping.cost !== null) {
+          ordDeliveryFee = Number(ordShipping.cost);
+        }
+        if (!ordItemsText && ord.items) {
+          const parsedItems = typeof ord.items === 'string' ? JSON.parse(ord.items) : (Array.isArray(ord.items) ? ord.items : []);
+          if (parsedItems.length > 0) {
+            ordItemsText = parsedItems.map((it: any) => `${Number(it.quantity) || 1}x ${it.name || it.title || 'Producto'}`).join('\n');
+          }
         }
       }
     } catch (e) {
@@ -1173,8 +1211,15 @@ async function handleTelegramUpdate(update, supabase) {
     }
     const customerGpsText = customerMapsUrl ? `\n🗺️ <b>Navegación Cliente:</b> ${customerMapsUrl}` : '';
 
+    const privateFeeText = ordDeliveryFee !== null && !Number.isNaN(ordDeliveryFee)
+      ? `\n💵 <b>Pago por Delivery:</b> $${ordDeliveryFee.toFixed(2)} USD`
+      : '';
+    const privateItemsText = ordItemsText
+      ? `\n📦 <b>Productos:</b>\n<code>${ordItemsText}</code>`
+      : '';
+
     const privateMessage = `✅ <b>¡VIAJE ACEPTADO CON ÉXITO!</b> ✅
-🆔 <b>Pedido:</b> #${orderId}
+🆔 <b>Pedido:</b> #${orderId}${privateFeeText}${privateItemsText}
 
 ══════════════════════
 🏪 <b>PASO 1: RECOGIDA EN TIENDA</b>
