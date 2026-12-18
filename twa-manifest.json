@@ -1,0 +1,35 @@
+{
+  "packageId": "vip.axonmarket.app",
+  "host": "axonmarket.vip",
+  "name": "AxonMarket",
+  "launcherName": "AxonMarket",
+  "display": "standalone",
+  "themeColor": "#F97316",
+  "themeColorDark": "#EA580C",
+  "navigationColor": "#F97316",
+  "navigationColorDark": "#000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#F97316",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://axonmarket.vip/pwa-512x512.png",
+  "maskableIconUrl": "https://axonmarket.vip/pwa-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "axonmarket"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  },
+  "orientation": "portrait"
+}
+

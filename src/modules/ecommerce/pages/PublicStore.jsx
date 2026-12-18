@@ -6518,6 +6518,14 @@ export default function PublicStore() {
         onClose={() => setIsWizardOpen(false)} 
         customer={currentCustomer} 
         canClose={true}
+        onSwitchAccount={() => {
+          localStorage.removeItem('ecommerce_current_customer');
+          localStorage.removeItem('ecommerce_user');
+          setCurrentCustomer(null);
+          setIsWizardOpen(false);
+          setAuthGateMode('register');
+          setShowAuthModal(true);
+        }}
         onComplete={(updatedCustomer) => {
           const rawPay = updatedCustomer?.payment_profile;
           let safePay = [];

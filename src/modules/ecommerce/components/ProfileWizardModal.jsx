@@ -64,7 +64,7 @@ const VZLA_BANKS = [
   '0191 - Banco Nacional de Crédito (BNC)'
 ];
 
-export default function ProfileWizardModal({ isOpen, onClose, customer, onComplete, canClose = true }) {
+export default function ProfileWizardModal({ isOpen, onClose, customer, onComplete, canClose = true, onSwitchAccount }) {
   const [step, setStep] = useState(0);
   const [formData, setFormData] = useState({
     name: '',
@@ -655,6 +655,15 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                     </span>
                   </div>
                 </div>
+                {onSwitchAccount && (
+                  <button
+                    type="button"
+                    onClick={onSwitchAccount}
+                    className="w-full pt-2 text-center text-xs font-bold text-orange-600 hover:text-orange-700 underline cursor-pointer"
+                  >
+                    ¿No eres tú? Usar otra cuenta o crear cuenta nueva
+                  </button>
+                )}
               </div>
             </motion.div>
           )}
