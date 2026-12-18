@@ -21,7 +21,7 @@ const MENU_KEYBOARD = {
     [{ text: "🟢 Disponible" }, { text: "🔴 Ocupado" }],
     [{ text: "💤 Descansando" }, { text: "🚑 Falla/Accidente" }],
     [{ text: "👤 Mi Perfil" }, { text: "🆔 Mi ID" }],
-    [{ text: "🛠️ Ayuda" }]
+    [{ text: "🛠️ Ayuda" }, { text: "📅 Historial" }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -581,6 +581,7 @@ async function handleTelegramUpdate(update, supabase) {
   if (text === "🚑 Falla/Accidente") text = "/estado accidentado";
   if (text === "👤 Mi Perfil") text = "/perfil";
   if (text === "🛠️ Ayuda") text = "/ayuda";
+  if (text === "📅 Historial") text = "/historial";
   if (text === "⬅️ Volver al Menú") {
     await sendMessageToChat(chatId, "📋 <b>Menú Principal de Repartidor</b>\nSelecciona una opción:", MENU_KEYBOARD);
     return new Response("OK", { headers: corsHeaders });
@@ -927,6 +928,25 @@ async function handleTelegramUpdate(update, supabase) {
     return new Response("OK", { headers: corsHeaders });
   }
 
+  if (text === '/historial') {
+    if (!driverData) {
+      await sendMessageToChat(chatId, "⚠️ Aún no estás registrado. Escribe /registrar para comenzar.");
+      return new Response("OK", { headers: corsHeaders });
+    }
+    await sendMessageToChat(
+      chatId,
+      `📅 <b>HISTORIAL DE CARRERAS</b>\n\nSelecciona un período en el calendario rápido o presiona <b>"✍️ Escribir Día o Rango"</b> para consultar una fecha específica:\n\n• Día exacto: <code>18/12/2026</code> o <code>18/12</code>\n• Rango de fechas: <code>15/12 al 18/12</code>`,
+      {
+        inline_keyboard: [
+          [{ text: "📅 Hoy", callback_data: "drv_hist:today" }, { text: "⏮️ Ayer", callback_data: "drv_hist:yesterday" }],
+          [{ text: "📈 Últimos 7 días", callback_data: "drv_hist:week" }, { text: "🗓️ Este Mes", callback_data: "drv_hist:month" }],
+          [{ text: "✍️ Escribir Día o Rango", callback_data: "drv_hist:ask_custom" }]
+        ]
+      }
+    );
+    return new Response("OK", { headers: corsHeaders });
+  }
+
   // Flujo de Registro con Estado en BD
   const botStateKey = `bot_state_${chatId}`;
   const { data: stateData } = await supabase.from('platform_settings').select('value').eq('key', botStateKey).single();
@@ -943,6 +963,18 @@ async function handleTelegramUpdate(update, supabase) {
   }
 
   if (state && !text.startsWith('/start')) {
+    if (state.step === 'WAITING_HISTORY_DATE') {
+      const customRange = parseDriverHistoryRange(rawText);
+      if (!customRange) {
+        await sendMessageToChat(
+          chatId,
+          `⚠️ Formato de fecha no reconocido.\n\nPor favor escribe:\n• Un día: <code>18/12/2026</code> o <code>18/12</code>\n• Un rango: <code>15/12 al 18/12</code>`
+        );
+        return new Response("OK", { headers: corsHeaders });
+      }
+      await supabase.from('platform_settings').delete().eq('key', botStateKey);
+      return await sendDriverHistoryReport(chatId, driverData, customRange, supabase);
+    }
     if (state.step === 'WAITING_NAME') {
       state.fullName = text;
       state.step = 'WAITING_PHONE';
@@ -2718,6 +2750,120 @@ ${orderLines.slice(0, 15).join('\n\n')}${orderLines.length > 15 ? `\n\n<i>... y 
 }
 
 // Manejador de botones inline (Callback Queries de Telegram)
+function parseDriverHistoryRange(input: string) {
+  if (!input || typeof input !== 'string') return null;
+  const clean = input.trim();
+  const vzlaParts = getVenezuelaDateParts();
+  const defaultYear = vzlaParts.year;
+
+  const parseFlexDate = (token: string) => {
+    const full = parseDateString(token);
+    if (full) return full;
+    const shortM = token.trim().match(/^(\d{1,2})[\/\-](\d{1,2})$/);
+    if (shortM) {
+      const day = parseInt(shortM[1], 10);
+      const month = parseInt(shortM[2], 10);
+      if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+        return { day, month, year: defaultYear };
+      }
+    }
+    return null;
+  };
+
+  // Rango: "15/12 al 18/12" o "15/12/2026 - 18/12/2026"
+  const rangeMatch = clean.match(/^(.+?)\s+(?:al|a|hasta|\-)\s+(.+)$/i);
+  if (rangeMatch) {
+    const d1 = parseFlexDate(rangeMatch[1]);
+    const d2 = parseFlexDate(rangeMatch[2]);
+    if (d1 && d2) {
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      const startDate = new Date(Date.UTC(d1.year, d1.month - 1, d1.day));
+      const endDate = new Date(Date.UTC(d2.year, d2.month - 1, d2.day));
+      const [sDate, eDate] = startDate <= endDate ? [startDate, endDate] : [endDate, startDate];
+      const startIso = new Date(Date.UTC(sDate.getUTCFullYear(), sDate.getUTCMonth(), sDate.getUTCDate(), 4, 0, 0, 0)).toISOString();
+      const endIso = new Date(Date.UTC(eDate.getUTCFullYear(), eDate.getUTCMonth(), eDate.getUTCDate() + 1, 3, 59, 59, 999)).toISOString();
+      const label = `DEL ${pad(sDate.getUTCDate())}/${pad(sDate.getUTCMonth() + 1)}/${sDate.getUTCFullYear()} AL ${pad(eDate.getUTCDate())}/${pad(eDate.getUTCMonth() + 1)}/${eDate.getUTCFullYear()}`;
+      return { startIso, endIso, label };
+    }
+  }
+
+  // Día único
+  const single = parseFlexDate(clean);
+  if (single) {
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return getVenezuelaDateRange('custom', `${pad(single.day)}/${pad(single.month)}/${single.year}`);
+  }
+  return null;
+}
+
+async function sendDriverHistoryReport(chatId: string, driverData: any, range: any, supabase: any) {
+  const driverIdCandidates = Array.from(new Set([
+    chatId.toString(),
+    driverData?.id ? driverData.id.toString() : null
+  ].filter(Boolean))) as string[];
+
+  const [{ data: orders }, { data: feeSetting }] = await Promise.all([
+    supabase
+      .from('ecommerce_orders_v2')
+      .select('id, date, customer, shipping_info, pickup_store_name, workspace_id')
+      .in('delivery_driver_id', driverIdCandidates)
+      .ilike('status', '%entregado%')
+      .gte('date', range.startIso)
+      .lte('date', range.endIso)
+      .order('date', { ascending: false }),
+    supabase.from('platform_settings').select('value').eq('key', 'delivery_base_fee').maybeSingle()
+  ]);
+
+  const fallbackFee = parseFloat(feeSetting?.value || '2.00');
+  const list = orders || [];
+
+  const missingWsIds = Array.from(new Set(
+    list.filter((o: any) => !o.pickup_store_name && o.workspace_id).map((o: any) => o.workspace_id)
+  ));
+  const wsNameMap: Record<string, string> = {};
+  if (missingWsIds.length > 0) {
+    const { data: wsRows } = await supabase.from('workspaces').select('id, name, config').in('id', missingWsIds);
+    (wsRows || []).forEach((w: any) => {
+      wsNameMap[w.id] = w.config?.expediente?.storeName || w.name || 'Comercio';
+    });
+  }
+
+  let totalEarned = 0;
+  const byStore: Record<string, { count: number; earned: number }> = {};
+  list.forEach((ord: any) => {
+    const fee = extractOrderDeliveryFee(ord.shipping_info, fallbackFee);
+    totalEarned += fee;
+    const storeName = ord.pickup_store_name || (ord.workspace_id ? wsNameMap[ord.workspace_id] : null) || 'Comercio';
+    if (!byStore[storeName]) byStore[storeName] = { count: 0, earned: 0 };
+    byStore[storeName].count += 1;
+    byStore[storeName].earned += fee;
+  });
+
+  const storeBreakdown = Object.entries(byStore)
+    .map(([name, info]) => `• <b>${name}:</b> ${info.count} ${info.count === 1 ? 'carrera' : 'carreras'} ($${info.earned.toFixed(2)})`)
+    .join('\n');
+
+  const recentLines = list.slice(0, 12).map((ord: any) => {
+    const fee = extractOrderDeliveryFee(ord.shipping_info, fallbackFee);
+    const storeName = ord.pickup_store_name || (ord.workspace_id ? wsNameMap[ord.workspace_id] : null) || 'Comercio';
+    const dStr = ord.date ? new Date(ord.date).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Caracas' }) : '';
+    return `• <code>#${ord.id}</code> (${dStr}) — ${storeName} • <b>$${fee.toFixed(2)}</b>`;
+  }).join('\n');
+
+  const msg = list.length === 0
+    ? `📅 <b>HISTORIAL: ${range.label}</b>\n\nℹ️ No registraste carreras completadas en este período.`
+    : `📅 <b>HISTORIAL: ${range.label}</b>\n\n🛵 <b>Total Carreras:</b> ${list.length}\n💰 <b>Total Ganado:</b> $${totalEarned.toFixed(2)}\n\n🏪 <b>Por Comercio:</b>\n${storeBreakdown}\n\n📋 <b>Detalle${list.length > 12 ? ' (últimas 12)' : ''}:</b>\n${recentLines}`;
+
+  await sendMessageToChat(chatId, msg, {
+    inline_keyboard: [
+      [{ text: "📅 Hoy", callback_data: "drv_hist:today" }, { text: "⏮️ Ayer", callback_data: "drv_hist:yesterday" }],
+      [{ text: "📈 Últimos 7 días", callback_data: "drv_hist:week" }, { text: "🗓️ Este Mes", callback_data: "drv_hist:month" }],
+      [{ text: "✍️ Otra Fecha o Rango", callback_data: "drv_hist:ask_custom" }]
+    ]
+  });
+  return new Response("OK", { headers: corsHeaders });
+}
+
 async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
   const callbackQueryId = callbackQuery.id;
   const data = callbackQuery.data || '';
@@ -2727,6 +2873,39 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
 
   // 1. Responder de inmediato al callback para que Telegram quite el loader del botón
   await answerCallbackQuery(callbackQueryId);
+
+  // --- HISTORIAL DE CARRERAS PARA CONDUCTORES ---
+  if (data.startsWith('drv_hist:')) {
+    const action = data.replace('drv_hist:', '');
+    const { data: drv } = await supabase.from('delivery_drivers').select('*').eq('id', fromUserId).maybeSingle();
+    if (!drv) {
+      await sendMessageToChat(chatId, "⚠️ No estás registrado como repartidor. Escribe /registrar para comenzar.");
+      return new Response("OK", { headers: corsHeaders });
+    }
+
+    if (action === 'ask_custom') {
+      const botStateKey = `bot_state_${chatId}`;
+      await supabase.from('platform_settings').upsert({ key: botStateKey, value: JSON.stringify({ step: 'WAITING_HISTORY_DATE' }) }, { onConflict: 'key' });
+      await sendMessageToChat(
+        chatId,
+        `✍️ <b>CONSULTAR DÍA O PERÍODO ESPECÍFICO</b>\n\nEscribe en el chat la fecha o rango que quieres revisar:\n\n• Un día exacto: <code>18/12/2026</code> o <code>18/12</code>\n• Un rango: <code>15/12 al 18/12</code>`
+      );
+      return new Response("OK", { headers: corsHeaders });
+    }
+
+    const rangeMap: Record<string, string> = {
+      today: 'today',
+      yesterday: 'yesterday',
+      week: 'this_week',
+      month: 'this_month'
+    };
+    const rangeType = rangeMap[action] || 'today';
+    const range = getVenezuelaDateRange(rangeType);
+    if (range) {
+      return await sendDriverHistoryReport(chatId, drv, range, supabase);
+    }
+    return new Response("OK", { headers: corsHeaders });
+  }
 
   const agencySuperuser = await isAgencySuperuser(fromUserId, supabase);
   if (!agencySuperuser) {

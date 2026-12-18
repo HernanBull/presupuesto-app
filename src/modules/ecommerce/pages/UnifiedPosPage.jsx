@@ -575,12 +575,28 @@ export default function UnifiedPosPage() {
           return;
         }
 
+        // Si no hay internet al abrir el POS, cargar copia local desde Dexie inmediatamente
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const cached = await offlineSyncManager.getCachedProducts(wsId);
+          if (cached.products.length > 0) {
+            setProducts(cached.products);
+            const fallbackCats = Array.from(new Set(cached.products.map(p => (p.category || 'General').trim()))).map(c => ({
+              id: c, name: c, level: 'main'
+            }));
+            setCategories(fallbackCats);
+            toast('Modo Offline: catálogo cargado desde copia local', { icon: '📡' });
+            return;
+          }
+        }
+
         // 1. Obtener productos del comercio
         const { data, error } = await supabase
           .from('ecommerce_products')
           .select('*')
           .eq('workspace_id', wsId)
           .order('name', { ascending: true });
+
+        if (error) throw error;
 
         // 2. Obtener categorías personalizadas de la configuración del workspace
         const { data: wsData } = await supabase
@@ -706,8 +722,28 @@ export default function UnifiedPosPage() {
         } else {
           setCategories([]);
         }
+
+        // Guardar copia local automática en Dexie para cortes de luz / apagones
+        if (Array.isArray(data)) {
+          offlineSyncManager.cacheProducts(wsId, data, rawCustom);
+        }
       } catch (e) {
-        console.error('Error cargando catálogo:', e);
+        console.warn('Error cargando catálogo cloud, intentando copia local Dexie:', e);
+        try {
+          const wsId = localStorage.getItem('activeWorkspace');
+          if (wsId) {
+            const cached = await offlineSyncManager.getCachedProducts(wsId);
+            if (cached.products.length > 0) {
+              setProducts(cached.products);
+              const fallbackCats = Array.from(new Set(cached.products.map(p => (p.category || 'General').trim()))).map(c => ({
+                id: c, name: c, level: 'main'
+              }));
+              setCategories(fallbackCats);
+              toast('Sin conexión: catálogo cargado desde copia local', { icon: '📡' });
+              return;
+            }
+          }
+        } catch {}
         setProducts([]);
         setCategories([]);
       } finally {
@@ -1122,7 +1158,10 @@ export default function UnifiedPosPage() {
               .eq('workspace_id', wsId);
           }
 
-          // Actualizar reactivamente catálogo en pantalla de inmediato
+          // Actualizar copia local en Dexie y catálogo reactivo en pantalla de inmediato
+          if (wsId) {
+            offlineSyncManager.updateCachedProductStock(wsId, item.id, newStock);
+          }
           setProducts(prev => prev.map(p => p.id === item.id ? { ...p, stock: newStock } : p));
         }
       }
@@ -3387,17 +3426,31 @@ export default function UnifiedPosPage() {
                 </span>
               </div>
 
-              <button 
-                onClick={async () => {
-                  const res = await offlineSyncManager.syncPendingSales();
-                  const p = await offlineSyncManager.getPendingSales();
-                  setPendingSalesCount(p.length);
-                  if (res.synced === 0) toast.success('Cola Dexie al día. No hay ventas pendientes.');
-                }}
-                className="w-full py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer shadow-xs"
-              >
-                Sincronizar Cola Dexie con Supabase
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button 
+                  onClick={async () => {
+                    const wsId = localStorage.getItem('activeWorkspace');
+                    if (wsId) {
+                      await offlineSyncManager.cacheProducts(wsId, products);
+                      toast.success(`¡Copia local guardada! (${products.length} productos disponibles sin internet)`);
+                    }
+                  }}
+                  className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer shadow-xs"
+                >
+                  Guardar Copia Local ({products.length})
+                </button>
+                <button 
+                  onClick={async () => {
+                    const res = await offlineSyncManager.syncPendingSales();
+                    const p = await offlineSyncManager.getPendingSales();
+                    setPendingSalesCount(p.length);
+                    if (res.synced === 0) toast.success('Cola Dexie al día. No hay ventas pendientes.');
+                  }}
+                  className="w-full py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer shadow-xs"
+                >
+                  Sincronizar Cola Dexie
+                </button>
+              </div>
             </div>
           </div>
         </div>

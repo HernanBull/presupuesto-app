@@ -31,6 +31,10 @@ export class AxonOfflineDatabase extends Dexie {
       cash_registers: 'id, code, name, isActive, workspace_id',
       audit_logs: 'id, action, targetUserId, timestamp, workspace_id'
     });
+    this.version(4).stores({
+      products_cache: 'id, workspace_id, name, category, batch_number',
+      customers_cache: 'id, workspace_id, name, phone'
+    });
   }
 }
 
@@ -72,6 +76,8 @@ const getOfflineDb = () => {
         hardware_settings: makeMockTable(),
         audit_logs: makeMockTable(),
         system_backups: makeMockTable(),
+        products_cache: makeMockTable(),
+        customers_cache: makeMockTable(),
       };
     }
   }
@@ -237,6 +243,85 @@ class OfflineSyncManager {
     }
 
     return { success: true, synced: syncedCount };
+  }
+
+  // Guardar copia local de productos y categorías para cortes de luz / modo offline
+  async cacheProducts(workspaceId, products = [], customCategories = null) {
+    if (!workspaceId) return;
+    try {
+      const sanitized = (Array.isArray(products) ? products : []).map(p => ({
+        ...p,
+        workspace_id: p.workspace_id || workspaceId
+      }));
+      await offlineDb.products_cache.where('workspace_id').equals(workspaceId).delete().catch(() => {});
+      if (sanitized.length > 0) {
+        await offlineDb.products_cache.bulkPut(sanitized);
+      }
+      if (Array.isArray(customCategories)) {
+        await offlineDb.hardware_settings.put({
+          key: `custom_categories_${workspaceId}`,
+          value: customCategories
+        });
+      }
+      await offlineDb.hardware_settings.put({
+        key: `last_catalog_sync_${workspaceId}`,
+        value: new Date().toISOString()
+      });
+    } catch (err) {
+      console.warn('[OfflineSync] Error guardando copia local de productos:', err);
+    }
+  }
+
+  // Obtener copia local de productos y categorías cuando no hay internet
+  async getCachedProducts(workspaceId) {
+    if (!workspaceId) return { products: [], customCategories: [], lastSync: null };
+    try {
+      const [products, catRow, syncRow] = await Promise.all([
+        offlineDb.products_cache.where('workspace_id').equals(workspaceId).toArray(),
+        offlineDb.hardware_settings.get(`custom_categories_${workspaceId}`),
+        offlineDb.hardware_settings.get(`last_catalog_sync_${workspaceId}`)
+      ]);
+      const sorted = (products || []).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      return {
+        products: sorted,
+        customCategories: Array.isArray(catRow?.value) ? catRow.value : [],
+        lastSync: syncRow?.value || null
+      };
+    } catch (err) {
+      console.warn('[OfflineSync] Error leyendo copia local de productos:', err);
+      return { products: [], customCategories: [], lastSync: null };
+    }
+  }
+
+  // Actualizar stock en copia local durante ventas offline
+  async updateCachedProductStock(workspaceId, productId, newStock) {
+    if (!productId) return;
+    try {
+      const existing = await offlineDb.products_cache.get(productId);
+      if (existing) {
+        await offlineDb.products_cache.put({ ...existing, stock: newStock, workspace_id: existing.workspace_id || workspaceId });
+      }
+    } catch {}
+  }
+
+  // Guardar y leer copia local de clientes
+  async cacheCustomers(workspaceId, customers = []) {
+    if (!workspaceId || !Array.isArray(customers)) return;
+    try {
+      const sanitized = customers.map(c => ({ ...c, workspace_id: c.workspace_id || workspaceId }));
+      if (sanitized.length > 0) {
+        await offlineDb.customers_cache.bulkPut(sanitized);
+      }
+    } catch {}
+  }
+
+  async getCachedCustomers(workspaceId) {
+    try {
+      if (!workspaceId) return await offlineDb.customers_cache.toArray();
+      return await offlineDb.customers_cache.where('workspace_id').equals(workspaceId).toArray();
+    } catch {
+      return [];
+    }
   }
 }
 

@@ -3,7 +3,7 @@
 // Motor ACID v4.0 con Validación Criptográfica SHA-256
 // ==============================================================================
 
-import { offlineDb } from './offlineSyncService';
+import { offlineDb, offlineSyncManager } from './offlineSyncService';
 import { supabase } from '../../../supabaseClient';
 
 async function computeSha256(content) {
@@ -39,6 +39,9 @@ export class BackupService {
     let customerCount = 0;
 
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        throw new Error('offline');
+      }
       const [pRes, sRes, cRes] = await Promise.all([
         supabase.from('ecommerce_products').select('*', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
         supabase.from('ecommerce_orders_v2').select('*', { count: 'exact', head: true }).eq('workspace_id', workspaceId),
@@ -49,7 +52,17 @@ export class BackupService {
       salesCount = sRes.count || 0;
       customerCount = cRes.count || 0;
     } catch (e) {
-      console.warn('[backupService] Error al obtener contadores cloud:', e);
+      // Fallback local en Dexie cuando no hay conexión a internet
+      try {
+        const [{ products }, offlineSales, cachedCusts] = await Promise.all([
+          offlineSyncManager.getCachedProducts(workspaceId),
+          offlineDb.offline_sales_queue.count(),
+          offlineSyncManager.getCachedCustomers(workspaceId)
+        ]);
+        productCount = products.length;
+        salesCount = offlineSales || 0;
+        customerCount = cachedCusts.length;
+      } catch {}
     }
 
     const lastBackup = await offlineDb.system_backups.orderBy('createdAt').reverse().first();
@@ -73,21 +86,25 @@ export class BackupService {
       if (info.name) storeName = info.name;
     } catch (e) {}
 
-    // 1. Datos locales Dexie
-    const [users, shifts, movements, registers, auditLogs] = await Promise.all([
+    // 1. Datos locales Dexie (incluyendo cola de ventas offline)
+    const [users, shifts, movements, registers, auditLogs, offlineSalesQueue] = await Promise.all([
       offlineDb.users.toArray(),
       offlineDb.cash_shifts.toArray(),
       offlineDb.cash_movements.toArray(),
       offlineDb.cash_registers.toArray(),
-      offlineDb.audit_logs.toArray()
+      offlineDb.audit_logs.toArray(),
+      offlineDb.offline_sales_queue.toArray()
     ]);
 
-    // 2. Datos cloud Supabase
+    // 2. Datos cloud Supabase (con respaldo local Dexie si está sin internet)
     let cloudProducts = [];
     let cloudOrders = [];
     let cloudCustomers = [];
 
     try {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        throw new Error('offline');
+      }
       const [prodRes, ordRes, custRes] = await Promise.all([
         supabase.from('ecommerce_products').select('*').eq('workspace_id', workspaceId),
         supabase.from('ecommerce_orders_v2').select('*').eq('workspace_id', workspaceId),
@@ -98,13 +115,20 @@ export class BackupService {
       if (ordRes.data) cloudOrders = ordRes.data;
       if (custRes.data) cloudCustomers = custRes.data;
     } catch (e) {
-      console.warn('[backupService] Warning leyendo cloud data para backup:', e);
+      console.warn('[backupService] Leyendo catálogo y clientes locales (modo offline):', e);
+      const [{ products }, cachedCusts] = await Promise.all([
+        offlineSyncManager.getCachedProducts(workspaceId),
+        offlineSyncManager.getCachedCustomers(workspaceId)
+      ]);
+      cloudProducts = products;
+      cloudCustomers = cachedCusts;
     }
 
     const recordCounts = {
       products: cloudProducts.length,
       orders: cloudOrders.length,
       customers: cloudCustomers.length,
+      offlineSales: offlineSalesQueue.length,
       users: users.length,
       shifts: shifts.length,
       movements: movements.length,
@@ -117,6 +141,7 @@ export class BackupService {
       cloudProducts,
       cloudOrders,
       cloudCustomers,
+      offlineSalesQueue,
       users,
       shifts,
       movements,
@@ -258,7 +283,10 @@ export class BackupService {
             offlineDb.cash_shifts,
             offlineDb.cash_movements,
             offlineDb.cash_registers,
-            offlineDb.audit_logs
+            offlineDb.audit_logs,
+            offlineDb.offline_sales_queue,
+            offlineDb.products_cache,
+            offlineDb.customers_cache
           ], async () => {
             if (Array.isArray(data.users) && data.users.length > 0) {
               await offlineDb.users.clear();
@@ -279,6 +307,15 @@ export class BackupService {
             if (Array.isArray(data.auditLogs) && data.auditLogs.length > 0) {
               await offlineDb.audit_logs.clear();
               await offlineDb.audit_logs.bulkPut(data.auditLogs);
+            }
+            if (Array.isArray(data.offlineSalesQueue) && data.offlineSalesQueue.length > 0) {
+              await offlineDb.offline_sales_queue.bulkPut(data.offlineSalesQueue);
+            }
+            if (Array.isArray(data.cloudProducts) && data.cloudProducts.length > 0) {
+              await offlineDb.products_cache.bulkPut(data.cloudProducts);
+            }
+            if (Array.isArray(data.cloudCustomers) && data.cloudCustomers.length > 0) {
+              await offlineDb.customers_cache.bulkPut(data.cloudCustomers);
             }
           });
 
