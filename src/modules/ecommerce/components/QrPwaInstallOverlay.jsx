@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Download, Smartphone, Share, PlusSquare, CheckCircle2, ShoppingBag, Loader2, ExternalLink } from 'lucide-react';
 
-export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAuth }) {
+export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onContinueToAuth }) {
   const [deferredPrompt, setDeferredPrompt] = useState(() => (typeof window !== 'undefined' ? window.deferredPwaPrompt || null : null));
   const [isIos, setIsIos] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -9,18 +9,13 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
   const [installStage, setInstallStage] = useState('');
   const [installedOk, setInstalledOk] = useState(false);
   const [showManualGuide, setShowManualGuide] = useState(false);
-  const progressTimerRef = useRef(null);
 
-  const finishInstallFlow = () => {
-    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+  const finishInstallFlow = useCallback(() => {
     setInstallProgress(100);
-    setInstallStage('¡Instalación completada!');
+    setInstallStage('¡Instalación completada en tu teléfono!');
     setInstalling(false);
     setInstalledOk(true);
-    setTimeout(() => {
-      if (onContinueToAuth) onContinueToAuth();
-    }, 1200);
-  };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -48,13 +43,13 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
         setDeferredPrompt(window.deferredPwaPrompt);
       }
     }, 350);
+
     return () => {
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
       clearInterval(syncTimer);
-      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
     };
-  }, [onContinueToAuth]);
+  }, [finishInstallFlow]);
 
   if (!isOpen) return null;
 
@@ -66,44 +61,64 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
     }
 
     setInstalling(true);
-    setInstallProgress(20);
-    setInstallStage('Verificando motor offline...');
+    setInstallProgress(10);
+    setInstallStage('Verificando Service Worker...');
 
     try {
-      // 1. Esperar a que el Service Worker esté listo realmente
-      if (typeof navigator !== 'undefined' && navigator.serviceWorker?.ready) {
-        await Promise.race([
-          navigator.serviceWorker.ready,
-          new Promise(res => setTimeout(res, 1500))
-        ]);
+      // 1. Verificar estado real del Service Worker
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg?.installing) {
+          setInstallProgress(20);
+          setInstallStage('Instalando motor de la aplicación...');
+          await new Promise((resolve) => {
+            const worker = reg.installing;
+            if (!worker) return resolve();
+            const onState = () => {
+              if (worker.state === 'installed' || worker.state === 'activated' || worker.state === 'redundant') {
+                worker.removeEventListener('statechange', onState);
+                resolve();
+              }
+            };
+            worker.addEventListener('statechange', onState);
+          });
+        }
+        await navigator.serviceWorker.ready;
       }
 
-      setInstallProgress(45);
-      setInstallStage('Solicitando instalación al sistema...');
+      setInstallProgress(40);
+      setInstallStage('Verificando archivos en caché del dispositivo...');
 
+      // 2. Medir archivos reales guardados en Cache Storage
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const cacheNames = await window.caches.keys();
+        let cachedAssets = 0;
+        for (const name of cacheNames) {
+          const cache = await window.caches.open(name);
+          const keys = await cache.keys();
+          cachedAssets += keys.length;
+        }
+        setInstallProgress(cachedAssets > 0 ? 60 : 50);
+        setInstallStage(
+          cachedAssets > 0
+            ? `${cachedAssets} recursos listos. Abriendo instalador del sistema...`
+            : 'Abriendo instalador del sistema...'
+        );
+      } else {
+        setInstallProgress(55);
+        setInstallStage('Abriendo instalador del sistema...');
+      }
+
+      // 3. Lanzar el diálogo nativo del sistema operativo
       promptEvt.prompt();
       const { outcome } = await promptEvt.userChoice;
 
       if (outcome === 'accepted') {
         window.deferredPwaPrompt = null;
         setDeferredPrompt(null);
-        setInstallProgress(60);
-        setInstallStage('Descargando e instalando en tu teléfono...');
-
-        // Progreso real mientras Android/Chrome empaqueta la App y dispara appinstalled
-        let current = 60;
-        progressTimerRef.current = setInterval(() => {
-          current = Math.min(95, current + 5);
-          setInstallProgress(current);
-        }, 450);
-
-        // Respaldo por si el navegador no emite appinstalled tras completar WebAPK
-        setTimeout(() => {
-          setInstalledOk(prev => {
-            if (!prev) finishInstallFlow();
-            return true;
-          });
-        }, 6500);
+        setInstallProgress(85);
+        setInstallStage('Empaquetando app en tu teléfono (esperando confirmación del sistema)...');
+        // El paso al 100% ocurre cuando el navegador dispara el evento real 'appinstalled'
       } else {
         setInstalling(false);
         setInstallProgress(0);
@@ -116,6 +131,10 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
       setInstallStage('');
     }
   };
+
+  const storeLaunchUrl = typeof window !== 'undefined' && storeSlug
+    ? `${window.location.origin}/tienda/${storeSlug}?qr=1`
+    : (typeof window !== 'undefined' ? window.location.href : '/');
 
   return (
     <div className="fixed inset-0 z-[160] bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 overflow-y-auto overscroll-contain">
@@ -132,14 +151,31 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, onContinueToAut
           </div>
 
           {installedOk ? (
-            <div className="py-6 space-y-3">
+            <div className="py-4 space-y-4">
               <div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
                 <CheckCircle2 size={36} />
               </div>
-              <h2 className="text-xl font-black text-slate-900">¡App Instalada!</h2>
-              <p className="text-sm text-slate-500">
-                Abriendo el registro de cliente para <strong>{storeName}</strong>...
-              </p>
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-black text-slate-900">
+                  ¡App de {storeName || 'la Tienda'} Instalada!
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  Toca el ícono de <strong>AxonMarket</strong> en tu pantalla de inicio (o el botón abajo) para abrir la aplicación y crear tu cuenta.
+                </p>
+              </div>
+
+              <a
+                href={storeLaunchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  if (onContinueToAuth) onContinueToAuth();
+                }}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform"
+              >
+                <ExternalLink size={17} />
+                <span>Abrir App y Registrarme</span>
+              </a>
             </div>
           ) : installing ? (
             <div className="py-6 space-y-4">

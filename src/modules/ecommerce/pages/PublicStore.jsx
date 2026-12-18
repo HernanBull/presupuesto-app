@@ -6494,6 +6494,7 @@ export default function PublicStore() {
       <QrPwaInstallOverlay
         isOpen={showQrInstallOverlay}
         storeName={config?.business_name || slug || 'AxonMarket'}
+        storeSlug={slug}
         onContinueToAuth={() => {
           setShowQrInstallOverlay(false);
           setAuthGateMode('register');
