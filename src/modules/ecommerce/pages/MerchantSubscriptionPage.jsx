@@ -577,9 +577,9 @@ export default function MerchantSubscriptionPage() {
             </div>
           </div>
 
-          <div className="p-3 bg-orange-50/50 dark:bg-orange-500/10 rounded-2xl border border-orange-200 dark:border-orange-500/20 flex items-center justify-between text-xs">
+          <div className="p-3 bg-orange-50/50 dark:bg-orange-500/10 rounded-2xl border border-orange-200 dark:border-orange-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-slate-600 dark:text-zinc-300">
-              Tasa oficial BCV: <strong className="font-mono text-slate-900 dark:text-white">Bs. {bcvRate.toFixed(2)}</strong>
+              Tasa BCV del día de corte/cierre: <strong className="font-mono text-slate-900 dark:text-white">Bs. {bcvRate.toFixed(2)}</strong>
             </span>
             <span className="text-orange-700 dark:text-orange-300 font-bold">
               Monto a transferir: <strong className="font-mono text-base font-black">Bs. {totalVesEstimado}</strong> (${totalDueUsd.toFixed(2)} USD)

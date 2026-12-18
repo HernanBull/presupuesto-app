@@ -197,7 +197,7 @@ export default function MerchantMototaxiPayouts({ bcvRate = 888.89 }) {
                 Liquidación Semanal de Motorizados
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Corte semanal cada 7 días ({weeklyCutDate.startStr} al {weeklyCutDate.endStr} • {weeklyCutDate.daysLeft === 0 ? '¡Hoy es día de pago!' : `Pago en ${weeklyCutDate.daysLeft} ${weeklyCutDate.daysLeft === 1 ? 'día' : 'días'}`}).
+                Corte semanal cada 7 días ({weeklyCutDate.startStr} al {weeklyCutDate.endStr} • {weeklyCutDate.daysLeft === 0 ? '¡Hoy es día de pago!' : `Pago en ${weeklyCutDate.daysLeft} ${weeklyCutDate.daysLeft === 1 ? 'día' : 'días'}`}). Liquidación a la tasa BCV del día de corte/cierre (<strong className="font-mono text-slate-700 dark:text-slate-200">Bs. {bcvRate.toFixed(2)}</strong>).
               </p>
             </div>
           </div>
