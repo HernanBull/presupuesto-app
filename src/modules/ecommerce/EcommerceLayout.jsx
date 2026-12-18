@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { 
-  ShoppingBag, ShoppingCart, Settings, ArrowLeft, LogOut, 
-  Sun, Moon, Tag, BarChart3, PackageSearch, 
-  Box, Zap, Bell, CheckCheck, Menu, X, ShieldAlert, 
+import {
+  ShoppingBag, ShoppingCart, Settings, ArrowLeft, LogOut,
+  Sun, Moon, Tag, BarChart3, PackageSearch,
+  Box, Zap, Bell, CheckCheck, Menu, X, ShieldAlert,
   Share2, ExternalLink, Search, Rocket, ChevronDown, ChevronUp,
   Building2, Users, Gift, LayoutGrid, ArrowUpDown, CreditCard,
   Store, Globe, MonitorSmartphone, DollarSign, Layers,
@@ -70,7 +70,15 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
   const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
   const [deliveredVitrinaCount, setDeliveredVitrinaCount] = useState(0);
   const [incomingOrderBanner, setIncomingOrderBanner] = useState(null);
-  const [isAlarmMuted, setIsAlarmMuted] = useState(false);
+
+  // Recordatorio sonoro cada 20 segundos mientras la alerta de pedido siga abierta
+  useEffect(() => {
+    if (!incomingOrderBanner) return;
+    const reminderId = setInterval(() => {
+      playNewOrderPlinPlin();
+    }, 20000);
+    return () => clearInterval(reminderId);
+  }, [incomingOrderBanner]);
 
   // Escuchar cambios de sesión y modo cajero
   useEffect(() => {
@@ -92,11 +100,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           .select('*', { count: 'exact', head: true })
           .eq('workspace_id', workspaceId)
           .in('status', ['Pendiente', 'Preparando']);
-        
+
         if (!error && typeof count === 'number') {
           setPendingOrdersCount(count);
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     fetchPendingOrders();
@@ -169,9 +177,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         setTimeout(() => recentAlertedOrders.delete(orderId), 30000);
       }
 
-      // 1. Reproducir sonido de notificación una sola vez por pedido nuevo
+      // 1. Reproducir sonido de notificación inicial (el recordatorio cada 20s corre mientras el banner siga activo)
       playNewOrderPlinPlin();
-      setIsAlarmMuted(false);
 
       // 2. Incrementar contador de órdenes pendientes
       setPendingOrdersCount(prev => prev + 1);
@@ -181,7 +188,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       const orderTotal = payload?.order?.total || payload?.new?.total || '';
       const customerPhone = payload?.order?.paymentdetails?.phone || payload?.new?.paymentdetails?.phone || '';
       const orderAddress = payload?.order?.address || payload?.new?.address || '';
-      
+
       setIncomingOrderBanner({
         orderId: orderId || 'Nuevo',
         customer: customerName,
@@ -283,7 +290,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     const slug = localStorage.getItem('storeSlug');
     const wsId = localStorage.getItem('activeWorkspace');
     if (!slug && !wsId) return;
-    
+
     try {
       let apiNotifs = [];
       if (slug) {
@@ -295,7 +302,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           }
         } catch (e) { console.error("Error fetching API notifs", e); }
       }
-      
+
       let virtualNotifs = [];
       if (wsId) {
         const { data: lowStock } = await supabase
@@ -305,7 +312,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           .lte('stock_vitrina', 4)
           .gt('stock', 0)
           .in('publish_status', ['Activo', 'Publicado']);
-          
+
         if (lowStock && lowStock.length > 0) {
           const readIds = JSON.parse(localStorage.getItem(`read_notifs_${wsId}`) || '[]');
           const dismissedIds = JSON.parse(localStorage.getItem(`dismissed_notifs_${wsId}`) || '[]');
@@ -322,9 +329,9 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             }));
         }
       }
-      
+
       setNotifications([...virtualNotifs, ...apiNotifs]);
-    } catch(e) {
+    } catch (e) {
       console.error(e);
     }
   };
@@ -359,8 +366,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       await fetch(`https://axonmarket-api.onrender.com/api/ecommerce/notifications/${id}/read`, { method: 'PUT' });
       try {
         await supabase.from('ecommerce_notifications').update({ is_read: 1 }).eq('id', id);
-      } catch(e){}
-    } catch(e) {
+      } catch (e) { }
+    } catch (e) {
       console.error(e);
     }
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
@@ -385,7 +392,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             if (data.name) localStorage.setItem('merchant_store_name', data.name);
 
             const cfg = typeof data.config === 'object' && data.config !== null ? data.config : (() => {
-              try { return JSON.parse(data.config || '{}'); } catch(e) { return {}; }
+              try { return JSON.parse(data.config || '{}'); } catch (e) { return {}; }
             })();
 
             const rawLogo = cfg.logoUrl || cfg.storefront?.logoUrl || '';
@@ -403,8 +410,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             const subEndsAtStr = cfg.subscriptionEndsAt;
             const trialEndsAtStr = cfg.trialEndsAt;
             const subEndsDate = subEndsAtStr ? new Date(subEndsAtStr) : null;
-            const trialEndsDate = trialEndsAtStr 
-              ? new Date(trialEndsAtStr) 
+            const trialEndsDate = trialEndsAtStr
+              ? new Date(trialEndsAtStr)
               : (data.created_at ? new Date(new Date(data.created_at).getTime() + 7 * 24 * 60 * 60 * 1000) : null);
 
             const isPaid = Boolean(subEndsDate && subEndsDate > new Date());
@@ -415,7 +422,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
               const diffDays = Math.ceil((targetExpDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
               setTrialDaysRemaining(Math.max(0, diffDays));
               setExpirationDateStr(targetExpDate.toLocaleDateString('es-VE', { day: '2-digit', month: 'short' }));
-              
+
               if (diffDays <= 0 && data.status !== 'Activo') {
                 setIsTrialExpired(true);
               }
@@ -557,7 +564,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         config: { ...curConfig, jobs: { ...curJobs, applications: updated } }
       }).eq('id', wsId);
       setJobApplicationsList(updated);
-    } catch(e) {
+    } catch (e) {
       alert('Error eliminando postulación');
     }
   };
@@ -566,21 +573,21 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     { name: 'Sucursales', path: '/location', icon: Building2 },
     { name: 'Notificaciones', path: '/notifications', icon: Bell },
     { name: 'Chat', path: '/support', icon: MessageSquare },
-    { 
-      name: 'Personal & Usuarios', 
-      icon: Users, 
+    {
+      name: 'Personal & Usuarios',
+      icon: Users,
       onClick: () => setIsUserManagementModalOpen(true),
       badge: 'Maestro'
     },
-    { 
-      name: 'Postulaciones & CV', 
-      icon: Briefcase, 
+    {
+      name: 'Postulaciones & CV',
+      icon: Briefcase,
       onClick: () => setIsJobApplicationsModalOpen(true),
       badge: jobApplicationsList.length > 0 ? `${jobApplicationsList.length}` : undefined
     },
-    { 
-      name: 'Centro de Respaldos', 
-      icon: Database, 
+    {
+      name: 'Centro de Respaldos',
+      icon: Database,
       onClick: () => setIsBackupModalOpen(true),
       badge: '.axonbak'
     },
@@ -623,7 +630,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
               <span className="font-bold text-white font-mono">04243592392</span>
             </div>
           </div>
-          <button 
+          <button
             onClick={() => setIsSubscriptionModalOpen(true)}
             className="w-full bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black py-3.5 rounded-2xl transition-all text-xs uppercase tracking-wider shadow-lg shadow-orange-500/25 active:scale-98 cursor-pointer"
           >
@@ -631,8 +638,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           </button>
         </div>
 
-        <SubscriptionPaymentModal 
-          isOpen={isSubscriptionModalOpen} 
+        <SubscriptionPaymentModal
+          isOpen={isSubscriptionModalOpen}
           onClose={() => setIsSubscriptionModalOpen(false)}
           storeInfo={{ name: storeName }}
           onPaymentReported={() => {
@@ -657,7 +664,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           <p className="text-sm text-slate-600 mb-6 leading-relaxed">
             Hemos recibido el comprobante de tu pago móvil. Nuestro equipo de administración verificará la referencia en el BNC para activar tus 30 días de servicio en breve.
           </p>
-          <button 
+          <button
             onClick={() => window.location.reload()}
             className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 rounded-2xl transition-all text-sm flex items-center justify-center gap-2 shadow-md shadow-slate-900/10 active:scale-98 cursor-pointer"
           >
@@ -709,7 +716,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
 
   return (
     <div className="h-[100dvh] flex flex-col md:flex-row bg-[#f4f7fb] dark:bg-black text-slate-900 dark:text-slate-50 overflow-hidden font-sans relative">
-      
+
       {/* Notificación Flotante Profesional "¡Nuevo Pedido Recibido!" */}
       {incomingOrderBanner && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] max-w-lg w-[95%] sm:w-full bg-white/95 dark:bg-zinc-900/95 text-slate-900 dark:text-white p-4 rounded-2xl shadow-[0_18px_45px_rgba(15,23,42,0.14)] border border-orange-200 dark:border-orange-500/40 backdrop-blur-xl animate-in fade-in slide-in-from-top-4 duration-300 ring-4 ring-orange-500/10 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -719,15 +726,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] font-black text-orange-600 dark:text-orange-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-orange-500 animate-ping" />
-                  ¡Nuevo Pedido Recibido!
-                </span>
                 <span className="text-[11px] font-mono font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 px-2 py-0.5 rounded-md truncate">
                   #{incomingOrderBanner.orderId}
                 </span>
               </div>
-              <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+              <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-1">
                 {incomingOrderBanner.customer} {incomingOrderBanner.total ? `• ${incomingOrderBanner.total}` : ''}
               </p>
               {incomingOrderBanner.address && (
@@ -786,19 +789,19 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
           ======================================================== */}
       {isPosRoute ? (
         <aside className="hidden md:flex flex-col items-center justify-between w-20 bg-white dark:bg-zinc-900 border-r border-slate-200/80 dark:border-white/10 z-30 shrink-0 select-none py-4 font-sans shadow-xs h-screen">
-          
+
           {/* 1. Top: Logo Oficial AxonMarket + Indicador de Estado de Caja */}
           <div className="flex flex-col items-center gap-1.5 w-full">
-            <div 
+            <div
               onClick={() => {
                 if (!isCashier) navigate('/dashboard');
               }}
               title={isCashier ? "Estación de Caja Activa" : "AxonMarket · Volver al Panel de Control"}
               className="w-12 h-12 flex items-center justify-center cursor-pointer hover:scale-105 active:scale-95 transition-all select-none"
             >
-              <img 
-                src="/axonmarket-logo-icon.png" 
-                alt="AxonMarket" 
+              <img
+                src="/axonmarket-logo-icon.png"
+                alt="AxonMarket"
                 className="w-full h-full object-contain rounded-2xl shadow-sm hover:shadow-md transition-shadow"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none';
@@ -831,11 +834,10 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 <button
                   onClick={() => navigate('/pos?view=pos')}
                   title="Vender · Mostrador POS"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    currentView === 'pos'
+                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${currentView === 'pos'
                       ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
                       : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
+                    }`}
                 >
                   <div className={`p-1.5 rounded-xl ${currentView === 'pos' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 dark:text-zinc-400'}`}>
                     <Calculator size={20} strokeWidth={2.2} />
@@ -849,11 +851,10 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 <button
                   onClick={() => navigate('/pos?view=orders')}
                   title="Pedidos y Entregas"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group relative ${
-                    currentView === 'orders'
+                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group relative ${currentView === 'orders'
                       ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
                       : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
+                    }`}
                 >
                   <Receipt size={20} className={currentView === 'orders' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
                   {pendingOrdersCount > 0 && (
@@ -870,11 +871,10 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 <button
                   onClick={() => navigate('/pos?view=shifts')}
                   title="Caja, Turnos y Arqueos"
-                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group ${
-                    currentView === 'shifts'
+                  className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group ${currentView === 'shifts'
                       ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
                       : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
-                  }`}
+                    }`}
                 >
                   <DollarSign size={20} className={currentView === 'shifts' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
                   <span className={`text-[11px] font-bold ${currentView === 'shifts' ? 'text-orange-600 dark:text-orange-400' : 'text-slate-600 dark:text-zinc-300'}`}>
@@ -912,308 +912,308 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         </aside>
       ) : (
         <aside className="hidden md:flex flex-col w-64 bg-gradient-to-b from-[#ea580c] via-[#ea580c] to-[#c2410c] text-white z-20 shrink-0 select-none shadow-2xl shadow-orange-950/20 font-sans border-r border-orange-700/40">
-        
-        {/* 1. Header: Logo Oficial AxonMarket Original */}
-        <div 
-          onClick={() => navigate('/dashboard')}
-          title="AxonMarket · Panel de Control"
-          className="px-5 pt-5 pb-3 flex items-center justify-between cursor-pointer select-none group"
-        >
-          <div className="flex items-center gap-3">
-            {/* Logo Original Anaranjado con Centro Negro (Cajita Negra) */}
-            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-md shrink-0 flex items-center justify-center bg-amber-500 border border-amber-400/40 group-hover:scale-105 transition-transform">
-              <img 
-                src="/axonmarket-logo-icon.png" 
-                alt="AxonMarket" 
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fb = e.currentTarget.parentElement.querySelector('.axon-fallback-icon');
-                  if (fb) fb.style.display = 'flex';
-                }}
-              />
-              <div className="axon-fallback-icon hidden w-full h-full bg-amber-500 items-center justify-center text-zinc-950">
-                <ShoppingBag size={20} className="stroke-[2.5] text-zinc-950" />
-              </div>
-            </div>
 
-            {/* Tipografía Original: Letras Negras (AXON) y Letras Blancas (MARKET) */}
-            <div className="flex items-center tracking-[0.16em] uppercase select-none leading-none">
-              <span className="text-xl font-black text-zinc-950 drop-shadow-xs">AXON</span>
-              <span className="text-xl font-black text-white ml-1.5 drop-shadow-xs">MARKET</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 2. Workspace Selector Card */}
-        <div className="px-4 py-2">
-          <div 
-            onClick={handleOpenVitrina}
-            title="Ver Vitrina Pública"
-            className="bg-white/10 hover:bg-white/15 border border-white/15 backdrop-blur-md rounded-2xl p-2.5 flex items-center justify-between transition-all cursor-pointer group shadow-xs"
+          {/* 1. Header: Logo Oficial AxonMarket Original */}
+          <div
+            onClick={() => navigate('/dashboard')}
+            title="AxonMarket · Panel de Control"
+            className="px-5 pt-5 pb-3 flex items-center justify-between cursor-pointer select-none group"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center text-white font-black text-sm shrink-0 border border-white/20 group-hover:scale-105 transition-transform overflow-hidden shadow-xs">
-                {storeLogo ? (
-                  <img src={storeLogo} alt={storeName} className="w-full h-full object-cover rounded-xl" />
-                ) : (
-                  <Store size={18} />
-                )}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-extrabold text-white truncate leading-tight">
-                  {storeName}
-                </h2>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[11px] text-white/90 font-bold truncate">
-                    {deliveredVitrinaCount} entregados
-                  </span>
-                  <span className="text-white/40 text-[9px]">•</span>
-                  <span className="text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 bg-white/20 text-white">
-                    ${(deliveredVitrinaCount * 0.20).toFixed(2)} USD
-                  </span>
+            <div className="flex items-center gap-3">
+              {/* Logo Original Anaranjado con Centro Negro (Cajita Negra) */}
+              <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-md shrink-0 flex items-center justify-center bg-amber-500 border border-amber-400/40 group-hover:scale-105 transition-transform">
+                <img
+                  src="/axonmarket-logo-icon.png"
+                  alt="AxonMarket"
+                  className="w-full h-full object-contain"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                    const fb = e.currentTarget.parentElement.querySelector('.axon-fallback-icon');
+                    if (fb) fb.style.display = 'flex';
+                  }}
+                />
+                <div className="axon-fallback-icon hidden w-full h-full bg-amber-500 items-center justify-center text-zinc-950">
+                  <ShoppingBag size={20} className="stroke-[2.5] text-zinc-950" />
                 </div>
               </div>
+
+              {/* Tipografía Original: Letras Negras (AXON) y Letras Blancas (MARKET) */}
+              <div className="flex items-center tracking-[0.16em] uppercase select-none leading-none">
+                <span className="text-xl font-black text-zinc-950 drop-shadow-xs">AXON</span>
+                <span className="text-xl font-black text-white ml-1.5 drop-shadow-xs">MARKET</span>
+              </div>
             </div>
-            <ExternalLink size={14} className="text-white/60 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
-        </div>
 
-        {/* 3. Search Bar [ Buscar... ⌘K ] */}
-        <div className="px-4 py-2">
-          <div className="bg-white/10 hover:bg-white/15 border border-white/20 rounded-xl px-3 py-2 flex items-center justify-between text-xs text-white placeholder-white/60 transition-all focus-within:ring-2 focus-within:ring-white/40 focus-within:bg-white/20">
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-              <Search size={14} className="text-white/60 shrink-0" />
-              <input 
-                ref={searchInputRef}
-                type="text"
-                placeholder="Buscar..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-transparent border-none outline-none text-xs text-white placeholder-white/60 w-full min-w-0"
-              />
-            </div>
-            <kbd className="bg-white/20 text-white/90 text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 border border-white/10">
-              ⌘ K
-            </kbd>
-          </div>
-        </div>
-
-        {/* 4. Main Nav List con Acordeones Desplegables Estilo Commercy (Image 4) */}
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden py-2">
-          {filteredSections.map((sec) => {
-            // Caso 1: Ítem con submenú desplegable (Ventas, Inventario, Clientes)
-            if (sec.isDropdown) {
-              const isOpen = sec.forceOpen || openMenus[sec.id];
-              const isChildActive = sec.items.some(item => isSubItemActive(item.path, location.pathname));
-
-              return (
-                <div key={sec.id} className="space-y-1">
-                  {/* Encabezado del Menú Desplegable */}
-                  <button
-                    onClick={() => toggleSubmenu(sec.id)}
-                    className={cn(
-                      "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 select-none cursor-pointer group",
-                      isChildActive && !isOpen 
-                        ? "bg-white/15 text-white" 
-                        : "text-white/85 hover:text-white hover:bg-white/10"
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <sec.icon size={17} strokeWidth={2.2} className="shrink-0 text-white" />
-                      <span className="truncate">{sec.name}</span>
-                    </div>
-                    {isOpen ? (
-                      <ChevronUp size={15} className="text-white/70 group-hover:text-white transition-transform" />
-                    ) : (
-                      <ChevronDown size={15} className="text-white/70 group-hover:text-white transition-transform" />
-                    )}
-                  </button>
-
-                  {/* Sub-ítems (Píldora blanca con texto naranja cuando está activo) */}
-                  {isOpen && (
-                    <div className="pl-6 pr-1 space-y-1 pt-0.5 pb-1 animate-in slide-in-from-top-1 duration-150">
-                      {sec.items.map((sub) => {
-                        const isSubActive = isSubItemActive(sub.path, location.pathname);
-                        return (
-                          <NavLink
-                            key={sub.name}
-                            to={sub.path}
-                            className={cn(
-                              "block px-3.5 py-2 rounded-xl text-xs transition-all duration-150 font-semibold",
-                              isSubActive 
-                                ? "bg-white text-orange-600 font-extrabold shadow-sm" 
-                                : "text-white/80 hover:text-white hover:bg-white/10"
-                            )}
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="truncate">{sub.name}</span>
-                              {sub.isPos && (
-                                <span className={cn(
-                                  "text-[9px] font-black px-1.5 py-0.2 rounded-full",
-                                  isSubActive ? "bg-orange-100 text-orange-600" : "bg-white/20 text-white"
-                                )}>
-                                  POS
-                                </span>
-                              )}
-                            </div>
-                          </NavLink>
-                        );
-                      })}
-                    </div>
+          {/* 2. Workspace Selector Card */}
+          <div className="px-4 py-2">
+            <div
+              onClick={handleOpenVitrina}
+              title="Ver Vitrina Pública"
+              className="bg-white/10 hover:bg-white/15 border border-white/15 backdrop-blur-md rounded-2xl p-2.5 flex items-center justify-between transition-all cursor-pointer group shadow-xs"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center text-white font-black text-sm shrink-0 border border-white/20 group-hover:scale-105 transition-transform overflow-hidden shadow-xs">
+                  {storeLogo ? (
+                    <img src={storeLogo} alt={storeName} className="w-full h-full object-cover rounded-xl" />
+                  ) : (
+                    <Store size={18} />
                   )}
                 </div>
-              );
-            }
-
-            // Caso 2: Ítem simple (Puesta en marcha, Estadísticas, Tareas)
-            const isSetupActive = sec.path === '/setup' && (location.pathname === '/setup' || location.pathname === '/puesta-en-marcha');
-            return (
-              <NavLink
-                key={sec.name}
-                to={sec.path}
-                end={sec.exact}
-                className={({ isActive }) => {
-                  const active = isActive || isSetupActive;
-                  return cn(
-                    "flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 group",
-                    active 
-                      ? "bg-white/20 text-white shadow-inner backdrop-blur-md" 
-                      : "text-white/80 hover:text-white hover:bg-white/10"
-                  );
-                }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <sec.icon size={17} strokeWidth={2.2} className="shrink-0 text-white" />
-                  <span className="truncate">{sec.name}</span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-extrabold text-white truncate leading-tight">
+                    {storeName}
+                  </h2>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[11px] text-white/90 font-bold truncate">
+                      {deliveredVitrinaCount} entregados
+                    </span>
+                    <span className="text-white/40 text-[9px]">•</span>
+                    <span className="text-[10px] font-mono font-black px-1.5 py-0.2 rounded-full leading-none flex items-center shrink-0 bg-white/20 text-white">
+                      ${(deliveredVitrinaCount * 0.20).toFixed(2)} USD
+                    </span>
+                  </div>
                 </div>
-                {sec.badge && (
-                  <span className="text-[10px] font-extrabold text-white/90 bg-white/20 px-2 py-0.5 rounded-full border border-white/15 shrink-0">
-                    {sec.badge}
-                  </span>
-                )}
-              </NavLink>
-            );
-          })}
-        </nav>
-
-        {/* 5. Bottom Section: Trial Card + Utilities + User Card */}
-        <div className="shrink-0 pt-2 pb-3 border-t border-white/15 bg-black/5 backdrop-blur-xs">
-          
-          {/* Tarjeta de Facturación por Pedidos Entregados ($0.20 USD c/u) */}
-          <div
-            onClick={() => navigate('/subscription')}
-            title="Ver detalle de pedidos facturados"
-            className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md shadow-xs space-y-2 cursor-pointer hover:bg-white/15 transition-colors select-none"
-          >
-            <div className="flex items-center justify-between text-[11px] font-bold text-white">
-              <span className="flex items-center gap-1.5">
-                <ShoppingBag size={13} className="text-amber-200" />
-                <span>Pedidos Entregados</span>
-              </span>
-              <span className="font-mono text-sm font-black text-white">{deliveredVitrinaCount}</span>
-            </div>
-
-            <div className="flex items-center justify-between text-[10px] text-white/85 font-medium pt-1.5 border-t border-white/15">
-              <span>Comisión por pedido</span>
-              <span className="font-mono font-bold text-amber-200">$0.20 USD</span>
-            </div>
-
-            <div className="flex items-center justify-between text-xs font-black text-white pt-1 border-t border-white/15">
-              <span>Total Facturado</span>
-              <span className="font-mono text-amber-300">${(deliveredVitrinaCount * 0.20).toFixed(2)} USD</span>
+              </div>
+              <ExternalLink size={14} className="text-white/60 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
             </div>
           </div>
 
-          {/* Secondary Utility Links (Sucursales, Notificaciones, Chat, Personal & Usuarios, Configuración) */}
-          <div className="px-3.5 space-y-0.5 mb-2">
-            {bottomUtilityItems.map((u) => (
-              u.onClick ? (
-                <button
-                  key={u.name}
-                  type="button"
-                  onClick={u.onClick}
-                  className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors text-white/75 hover:text-white hover:bg-white/10 cursor-pointer text-left group"
+          {/* 3. Search Bar [ Buscar... ⌘K ] */}
+          <div className="px-4 py-2">
+            <div className="bg-white/10 hover:bg-white/15 border border-white/20 rounded-xl px-3 py-2 flex items-center justify-between text-xs text-white placeholder-white/60 transition-all focus-within:ring-2 focus-within:ring-white/40 focus-within:bg-white/20">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <Search size={14} className="text-white/60 shrink-0" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Buscar..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="bg-transparent border-none outline-none text-xs text-white placeholder-white/60 w-full min-w-0"
+                />
+              </div>
+              <kbd className="bg-white/20 text-white/90 text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 border border-white/10">
+                ⌘ K
+              </kbd>
+            </div>
+          </div>
+
+          {/* 4. Main Nav List con Acordeones Desplegables Estilo Commercy (Image 4) */}
+          <nav className="flex-1 px-3 space-y-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden py-2">
+            {filteredSections.map((sec) => {
+              // Caso 1: Ítem con submenú desplegable (Ventas, Inventario, Clientes)
+              if (sec.isDropdown) {
+                const isOpen = sec.forceOpen || openMenus[sec.id];
+                const isChildActive = sec.items.some(item => isSubItemActive(item.path, location.pathname));
+
+                return (
+                  <div key={sec.id} className="space-y-1">
+                    {/* Encabezado del Menú Desplegable */}
+                    <button
+                      onClick={() => toggleSubmenu(sec.id)}
+                      className={cn(
+                        "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 select-none cursor-pointer group",
+                        isChildActive && !isOpen
+                          ? "bg-white/15 text-white"
+                          : "text-white/85 hover:text-white hover:bg-white/10"
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <sec.icon size={17} strokeWidth={2.2} className="shrink-0 text-white" />
+                        <span className="truncate">{sec.name}</span>
+                      </div>
+                      {isOpen ? (
+                        <ChevronUp size={15} className="text-white/70 group-hover:text-white transition-transform" />
+                      ) : (
+                        <ChevronDown size={15} className="text-white/70 group-hover:text-white transition-transform" />
+                      )}
+                    </button>
+
+                    {/* Sub-ítems (Píldora blanca con texto naranja cuando está activo) */}
+                    {isOpen && (
+                      <div className="pl-6 pr-1 space-y-1 pt-0.5 pb-1 animate-in slide-in-from-top-1 duration-150">
+                        {sec.items.map((sub) => {
+                          const isSubActive = isSubItemActive(sub.path, location.pathname);
+                          return (
+                            <NavLink
+                              key={sub.name}
+                              to={sub.path}
+                              className={cn(
+                                "block px-3.5 py-2 rounded-xl text-xs transition-all duration-150 font-semibold",
+                                isSubActive
+                                  ? "bg-white text-orange-600 font-extrabold shadow-sm"
+                                  : "text-white/80 hover:text-white hover:bg-white/10"
+                              )}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="truncate">{sub.name}</span>
+                                {sub.isPos && (
+                                  <span className={cn(
+                                    "text-[9px] font-black px-1.5 py-0.2 rounded-full",
+                                    isSubActive ? "bg-orange-100 text-orange-600" : "bg-white/20 text-white"
+                                  )}>
+                                    POS
+                                  </span>
+                                )}
+                              </div>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              // Caso 2: Ítem simple (Puesta en marcha, Estadísticas, Tareas)
+              const isSetupActive = sec.path === '/setup' && (location.pathname === '/setup' || location.pathname === '/puesta-en-marcha');
+              return (
+                <NavLink
+                  key={sec.name}
+                  to={sec.path}
+                  end={sec.exact}
+                  className={({ isActive }) => {
+                    const active = isActive || isSetupActive;
+                    return cn(
+                      "flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 group",
+                      active
+                        ? "bg-white/20 text-white shadow-inner backdrop-blur-md"
+                        : "text-white/80 hover:text-white hover:bg-white/10"
+                    );
+                  }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <u.icon size={15} className="shrink-0 text-white/80 group-hover:text-white" />
-                    <span className="truncate">{u.name}</span>
+                    <sec.icon size={17} strokeWidth={2.2} className="shrink-0 text-white" />
+                    <span className="truncate">{sec.name}</span>
                   </div>
-                  {u.badge && (
-                    <span className="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-white/20 text-white shrink-0 group-hover:bg-white group-hover:text-orange-600 transition-colors">
-                      {u.badge}
+                  {sec.badge && (
+                    <span className="text-[10px] font-extrabold text-white/90 bg-white/20 px-2 py-0.5 rounded-full border border-white/15 shrink-0">
+                      {sec.badge}
                     </span>
                   )}
-                </button>
-              ) : (
-                <NavLink
-                  key={u.name}
-                  to={u.path}
-                  className={({ isActive }) => cn(
-                    "flex items-center gap-3 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
-                    isActive 
-                      ? "bg-white/20 text-white font-bold" 
-                      : "text-white/75 hover:text-white hover:bg-white/10"
-                  )}
-                >
-                  <u.icon size={15} className="shrink-0 text-white/80" />
-                  <span className="truncate">{u.name}</span>
                 </NavLink>
-              )
-            ))}
-          </div>
+              );
+            })}
+          </nav>
 
-          {/* User Profile Footer Card */}
-          <div className="mx-3.5 pt-2 border-t border-white/15 flex items-center justify-between">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative shrink-0">
-                <div className="w-8 h-8 rounded-full bg-white text-orange-600 font-black text-xs flex items-center justify-center shadow-xs border border-white/30 overflow-hidden">
-                  {storeLogo ? (
-                    <img src={storeLogo} alt={storeName} className="w-full h-full object-cover" />
-                  ) : (
-                    (storeName || 'A').charAt(0).toUpperCase()
-                  )}
+          {/* 5. Bottom Section: Trial Card + Utilities + User Card */}
+          <div className="shrink-0 pt-2 pb-3 border-t border-white/15 bg-black/5 backdrop-blur-xs">
+
+            {/* Tarjeta de Facturación por Pedidos Entregados ($0.20 USD c/u) */}
+            <div
+              onClick={() => navigate('/subscription')}
+              title="Ver detalle de pedidos facturados"
+              className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md shadow-xs space-y-2 cursor-pointer hover:bg-white/15 transition-colors select-none"
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold text-white">
+                <span className="flex items-center gap-1.5">
+                  <ShoppingBag size={13} className="text-amber-200" />
+                  <span>Pedidos Entregados</span>
+                </span>
+                <span className="font-mono text-sm font-black text-white">{deliveredVitrinaCount}</span>
+              </div>
+
+              <div className="flex items-center justify-between text-[10px] text-white/85 font-medium pt-1.5 border-t border-white/15">
+                <span>Comisión por pedido</span>
+                <span className="font-mono font-bold text-amber-200">$0.20 USD</span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs font-black text-white pt-1 border-t border-white/15">
+                <span>Total Facturado</span>
+                <span className="font-mono text-amber-300">${(deliveredVitrinaCount * 0.20).toFixed(2)} USD</span>
+              </div>
+            </div>
+
+            {/* Secondary Utility Links (Sucursales, Notificaciones, Chat, Personal & Usuarios, Configuración) */}
+            <div className="px-3.5 space-y-0.5 mb-2">
+              {bottomUtilityItems.map((u) => (
+                u.onClick ? (
+                  <button
+                    key={u.name}
+                    type="button"
+                    onClick={u.onClick}
+                    className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium transition-colors text-white/75 hover:text-white hover:bg-white/10 cursor-pointer text-left group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <u.icon size={15} className="shrink-0 text-white/80 group-hover:text-white" />
+                      <span className="truncate">{u.name}</span>
+                    </div>
+                    {u.badge && (
+                      <span className="text-[9px] font-black px-1.5 py-0.2 rounded-full bg-white/20 text-white shrink-0 group-hover:bg-white group-hover:text-orange-600 transition-colors">
+                        {u.badge}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <NavLink
+                    key={u.name}
+                    to={u.path}
+                    className={({ isActive }) => cn(
+                      "flex items-center gap-3 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors",
+                      isActive
+                        ? "bg-white/20 text-white font-bold"
+                        : "text-white/75 hover:text-white hover:bg-white/10"
+                    )}
+                  >
+                    <u.icon size={15} className="shrink-0 text-white/80" />
+                    <span className="truncate">{u.name}</span>
+                  </NavLink>
+                )
+              ))}
+            </div>
+
+            {/* User Profile Footer Card */}
+            <div className="mx-3.5 pt-2 border-t border-white/15 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="relative shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-white text-orange-600 font-black text-xs flex items-center justify-center shadow-xs border border-white/30 overflow-hidden">
+                    {storeLogo ? (
+                      <img src={storeLogo} alt={storeName} className="w-full h-full object-cover" />
+                    ) : (
+                      (storeName || 'A').charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 border border-orange-600" />
                 </div>
-                <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-400 border border-orange-600" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white leading-tight truncate">
+                    {storeName}
+                  </p>
+                  <p className="text-[10px] text-white/75 truncate">
+                    Admin · {storeName}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-white leading-tight truncate">
-                  {storeName}
-                </p>
-                <p className="text-[10px] text-white/75 truncate">
-                  Admin · {storeName}
-                </p>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={handleOpenVitrina}
+                  title="Ver Vitrina"
+                  className="p-1.5 rounded-lg hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+                >
+                  <ArrowUpDown size={15} />
+                </button>
+                <button
+                  onClick={handleLogout}
+                  title="Cerrar sesión"
+                  className="p-1.5 rounded-lg hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
+                >
+                  <LogOut size={15} />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button 
-                onClick={handleOpenVitrina}
-                title="Ver Vitrina"
-                className="p-1.5 rounded-lg hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
-              >
-                <ArrowUpDown size={15} />
-              </button>
-              <button 
-                onClick={handleLogout}
-                title="Cerrar sesión"
-                className="p-1.5 rounded-lg hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
-              >
-                <LogOut size={15} />
-              </button>
-            </div>
           </div>
 
-        </div>
-
-      </aside>
+        </aside>
       )}
 
       {/* ========================================================
           MOBILE HEADER (Oculto en Terminal POS, Dashboard y Más para estética Commercy)
           ======================================================== */}
       {!isPosRoute && location.pathname !== '/dashboard' && location.pathname !== '/more' && (
-        <header 
+        <header
           className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl border-b border-slate-200 dark:border-white/5 shrink-0 px-4 flex items-center justify-between"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))', paddingBottom: '0.75rem' }}
         >
@@ -1233,7 +1233,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
               </div>
             </div>
           ) : (
-            <div 
+            <div
               onClick={handleOpenVitrina}
               title="Ver mi Vitrina"
               className="flex items-center gap-2 max-w-[60%] cursor-pointer group active:scale-95 transition-transform select-none"
@@ -1257,8 +1257,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
 
           <div className="flex items-center gap-2.5 relative">
             {!isCashier && (
-              <button 
-                onClick={() => setShowNotifications(!showNotifications)} 
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
                 className="text-slate-500 hover:text-orange-500 p-2 relative cursor-pointer"
                 title="Notificaciones"
               >
@@ -1271,7 +1271,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             <button onClick={toggleTheme} className="text-slate-500 hover:text-orange-500 p-2 cursor-pointer">
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <button 
+            <button
               onClick={() => {
                 if (isCashier) {
                   if (window.confirm('¿Deseas cerrar sesión de la caja y finalizar tu turno de trabajo?')) {
@@ -1284,7 +1284,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 } else {
                   handleLogout();
                 }
-              }} 
+              }}
               title={isCashier ? "Cerrar Sesión de Caja" : "Cerrar sesión"}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20 border border-red-200/80 dark:border-red-900/40 text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
             >
@@ -1295,9 +1295,9 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             {/* Dropdown de Notificaciones Mobile */}
             {showNotifications && (
               <>
-                <div 
-                  className="fixed inset-0 z-40 bg-black/25 backdrop-blur-xs md:hidden" 
-                  onClick={() => setShowNotifications(false)} 
+                <div
+                  className="fixed inset-0 z-40 bg-black/25 backdrop-blur-xs md:hidden"
+                  onClick={() => setShowNotifications(false)}
                 />
                 <div className="absolute top-full right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="p-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
@@ -1312,9 +1312,9 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                         <div key={n.id} className={`p-4 border-b border-slate-100 dark:border-white/5 last:border-0 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer ${n.is_read ? 'opacity-60' : 'bg-orange-50/50 dark:bg-orange-500/5'}`}
                           onClick={() => {
                             markAsRead(n.id);
-                            if(n.type === 'stock_alert') {
+                            if (n.type === 'stock_alert') {
                               navigate('/inventory');
-                            } else if(n.product_id) {
+                            } else if (n.product_id) {
                               navigate(`/product-studio/${n.product_id}`);
                             }
                             setShowNotifications(false);
@@ -1357,11 +1357,11 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
         "flex-1 overflow-y-auto w-full custom-scrollbar bg-[#f4f7fb] dark:bg-zinc-950 relative",
         isPosRoute ? "p-0 pb-16 md:pb-0 overflow-hidden" : "pb-24 md:pb-8"
       )}>
-        
+
         {/* Desktop Top Bar Controls (Oculto en /pos para terminal limpia) */}
         {!isPosRoute && (
           <div className="sticky top-0 z-40 bg-[#f4f7fb]/80 dark:bg-zinc-950/80 backdrop-blur-md px-6 md:px-10 py-3.5 hidden md:flex items-center justify-between border-b border-slate-200/60 dark:border-white/5 mb-2">
-            
+
             <div className="flex items-center gap-2">
               {/* Botón Destacado para Entrar al POS Kiosco (Mostrador) */}
               <NavLink
@@ -1386,78 +1386,78 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
               </NavLink>
             </div>
 
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <button 
-                onClick={() => setShowNotifications(!showNotifications)} 
-                className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-orange-600 shadow-xs transition-colors relative cursor-pointer"
-              >
-                <Bell size={18} />
-                {notifications.filter(n => !n.is_read).length > 0 && (
-                  <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
-                )}
-              </button>
-              
-              {showNotifications && (
-                <div className="absolute top-full right-0 mt-2 w-80 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="p-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
-                    <h3 className="font-bold text-slate-800 dark:text-white">Notificaciones</h3>
-                    <span className="text-xs font-bold text-orange-500">{notifications.filter(n => !n.is_read).length} nuevas</span>
-                  </div>
-                  <div className="max-h-80 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <div className="p-6 text-center text-slate-500 dark:text-zinc-500 text-sm">No tienes notificaciones.</div>
-                    ) : (
-                      notifications.map(n => (
-                        <div key={n.id} className={`p-4 border-b border-slate-100 dark:border-white/5 last:border-0 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer ${n.is_read ? 'opacity-60' : 'bg-orange-50/50 dark:bg-orange-500/5'}`}
-                          onClick={() => {
-                            markAsRead(n.id);
-                            if(n.type === 'stock_alert') {
-                              navigate('/inventory');
-                            } else if(n.product_id) {
-                              navigate(`/product-studio/${n.product_id}`);
-                            }
-                            setShowNotifications(false);
-                          }}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className={`text-xs mb-1 ${n.is_read ? 'text-slate-500' : 'text-orange-600 font-bold'}`}>
-                                {n.type === 'stock_alert' ? '⚠️ Alerta de Stock' : 'Notificación'}
-                              </p>
-                              <p className="text-sm text-slate-700 dark:text-zinc-300 leading-tight">{n.message}</p>
-                              <span className="text-[10px] text-slate-400 mt-2 block">{new Date(n.created_at).toLocaleString()}</span>
-                            </div>
-                            {!n.is_read && (
-                              <button onClick={(e) => { e.stopPropagation(); markAsRead(n.id); }} className="text-slate-400 hover:text-orange-500" title="Marcar como leída">
-                                <CheckCheck size={16} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <div className="p-3 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-zinc-900/50">
-                    <button onClick={() => { setShowNotifications(false); navigate('/notifications'); }} className="w-full py-2 bg-orange-100 hover:bg-orange-200 dark:bg-orange-500/20 dark:hover:bg-orange-500/30 text-orange-700 dark:text-orange-400 font-bold text-xs rounded-xl transition-colors">
-                      Ver todas las notificaciones
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-            
-            <button 
-              onClick={toggleTheme} 
-              className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-orange-600 shadow-xs transition-colors cursor-pointer"
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
+            <div className="flex items-center gap-3">
+              <div className="relative">
+                <button
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-orange-600 shadow-xs transition-colors relative cursor-pointer"
+                >
+                  <Bell size={18} />
+                  {notifications.filter(n => !n.is_read).length > 0 && (
+                    <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+                  )}
+                </button>
 
-        </div>
+                {showNotifications && (
+                  <div className="absolute top-full right-0 mt-2 w-80 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="p-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                      <h3 className="font-bold text-slate-800 dark:text-white">Notificaciones</h3>
+                      <span className="text-xs font-bold text-orange-500">{notifications.filter(n => !n.is_read).length} nuevas</span>
+                    </div>
+                    <div className="max-h-80 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <div className="p-6 text-center text-slate-500 dark:text-zinc-500 text-sm">No tienes notificaciones.</div>
+                      ) : (
+                        notifications.map(n => (
+                          <div key={n.id} className={`p-4 border-b border-slate-100 dark:border-white/5 last:border-0 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer ${n.is_read ? 'opacity-60' : 'bg-orange-50/50 dark:bg-orange-500/5'}`}
+                            onClick={() => {
+                              markAsRead(n.id);
+                              if (n.type === 'stock_alert') {
+                                navigate('/inventory');
+                              } else if (n.product_id) {
+                                navigate(`/product-studio/${n.product_id}`);
+                              }
+                              setShowNotifications(false);
+                            }}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className={`text-xs mb-1 ${n.is_read ? 'text-slate-500' : 'text-orange-600 font-bold'}`}>
+                                  {n.type === 'stock_alert' ? '⚠️ Alerta de Stock' : 'Notificación'}
+                                </p>
+                                <p className="text-sm text-slate-700 dark:text-zinc-300 leading-tight">{n.message}</p>
+                                <span className="text-[10px] text-slate-400 mt-2 block">{new Date(n.created_at).toLocaleString()}</span>
+                              </div>
+                              {!n.is_read && (
+                                <button onClick={(e) => { e.stopPropagation(); markAsRead(n.id); }} className="text-slate-400 hover:text-orange-500" title="Marcar como leída">
+                                  <CheckCheck size={16} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="p-3 border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-zinc-900/50">
+                      <button onClick={() => { setShowNotifications(false); navigate('/notifications'); }} className="w-full py-2 bg-orange-100 hover:bg-orange-200 dark:bg-orange-500/20 dark:hover:bg-orange-500/30 text-orange-700 dark:text-orange-400 font-bold text-xs rounded-xl transition-colors">
+                        Ver todas las notificaciones
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={toggleTheme}
+                className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200/70 dark:border-white/10 text-slate-500 hover:text-orange-600 shadow-xs transition-colors cursor-pointer"
+              >
+                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
+            </div>
+
+          </div>
         )}
-        
+
         <Outlet />
       </main>
 
@@ -1497,8 +1497,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                 const searchParams = new URLSearchParams(location.search);
                 const currentView = searchParams.get('view') || 'pos';
                 const isActive = (item.path.includes('view=orders') && (currentView === 'orders' || location.pathname === '/orders')) ||
-                                 (item.path.includes('view=shifts') && (currentView === 'shifts' || location.pathname === '/shifts')) ||
-                                 (item.path.includes('view=pos') && location.pathname === '/pos' && currentView === 'pos');
+                  (item.path.includes('view=shifts') && (currentView === 'shifts' || location.pathname === '/shifts')) ||
+                  (item.path.includes('view=pos') && location.pathname === '/pos' && currentView === 'pos');
                 return (
                   <button
                     key={item.name}
@@ -1620,9 +1620,9 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       )}
 
       {/* Modal de Pago de Suscripción */}
-      <SubscriptionPaymentModal 
-        isOpen={isSubscriptionModalOpen} 
-        onClose={() => setIsSubscriptionModalOpen(false)} 
+      <SubscriptionPaymentModal
+        isOpen={isSubscriptionModalOpen}
+        onClose={() => setIsSubscriptionModalOpen(false)}
         storeInfo={{ name: storeName }}
         onPaymentReported={() => {
           setWorkspaceStatus('Pago_En_Revision');
