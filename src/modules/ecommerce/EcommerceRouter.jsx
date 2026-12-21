@@ -29,6 +29,7 @@ import MarketplaceDirectory from './pages/MarketplaceDirectory';
 import SocialFeedDirectory from './pages/SocialFeedDirectory';
 import WelcomeLanding from './pages/WelcomeLanding';
 import StoreScannerMap from './pages/StoreScannerMap';
+import TuViajePage from './pages/TuViajePage';
 import PricingPage from './pages/PricingPage';
 import MerchantFeaturesPage from './pages/MerchantFeaturesPage';
 import CustomerProfile from './pages/CustomerProfile';
@@ -489,6 +490,8 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
         <Route path="funciones-comercios" element={<MerchantFeaturesPage />} />
         <Route path="pricing" element={<PricingPage />} />
         <Route path="mapa" element={<StoreScannerMap />} />
+        <Route path="carreras" element={<TuViajePage />} />
+        <Route path="tu-viaje" element={<TuViajePage />} />
       </Route>
 
       {/* Rutas públicas de vitrina y bienvenida */}
