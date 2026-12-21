@@ -537,7 +537,7 @@ export default function MarketplaceDirectory() {
 
         {!showStoresList && (
           <>
-            {/* 2 TARJETAS PRINCIPALES ESTILO PEDIDOSYA: RESTAURANTES Y AXONMARKET */}
+            {/* 2 TARJETAS PRINCIPALES ESTILO PEDIDOSYA: RESTAURANTES Y SUPERMERCADOS */}
             <section className="grid grid-cols-2 gap-3">
               {/* Restaurantes */}
               <button
@@ -563,7 +563,7 @@ export default function MarketplaceDirectory() {
                 </div>
               </button>
 
-              {/* AxonMarket (Super / Bodegón) */}
+              {/* Supermercados (Estilo PedidosYa Market) */}
               <button
                 type="button"
                 onClick={() => openStoresDirectory('MARKET')}
@@ -574,40 +574,117 @@ export default function MarketplaceDirectory() {
                   <span className="font-bold opacity-95">Market</span>
                 </span>
                 <div className="flex justify-center py-0.5">
-                  <MerchantStoreIllustration className="w-24 h-18" />
+                  <svg viewBox="0 0 130 92" className="w-28 h-20" fill="none">
+                    {/* Bolsa de arroz roja */}
+                    <rect x="16" y="20" width="34" height="48" rx="6" fill="#ef4444" />
+                    <rect x="20" y="28" width="26" height="12" rx="3" fill="#ffffff" />
+                    <rect x="22" y="43" width="22" height="18" rx="3" fill="#fee2e2" />
+                    {/* Botella oscura atrás */}
+                    <rect x="84" y="14" width="22" height="54" rx="8" fill="#7f1d1d" />
+                    <rect x="89" y="6" width="12" height="10" rx="3" fill="#dc2626" />
+                    <rect x="84" y="34" width="22" height="14" fill="#ef4444" />
+                    {/* Lechuga fresca */}
+                    <ellipse cx="66" cy="44" rx="20" ry="22" fill="#22c55e" />
+                    <ellipse cx="58" cy="40" rx="14" ry="16" fill="#4ade80" />
+                    {/* Tomates y huevos adelante */}
+                    <circle cx="38" cy="70" r="10" fill="#dc2626" />
+                    <circle cx="52" cy="72" r="9" fill="#ef4444" />
+                    <ellipse cx="70" cy="73" rx="8" ry="10" fill="#fed7aa" />
+                    <ellipse cx="83" cy="73" rx="8" ry="10" fill="#fdba74" />
+                  </svg>
                 </div>
                 <div>
-                  <h2 className="text-base font-black text-slate-950 leading-tight">AxonMarket</h2>
+                  <h2 className="text-base font-black text-slate-950 leading-tight">Supermercados</h2>
                   <p className="text-[11px] font-medium text-slate-500 mt-0.5">Tu súper de confianza</p>
                 </div>
               </button>
             </section>
 
-            {/* SUBCATEGORÍAS: SÚPER, HELADOS, BEBIDAS, FARMACIAS */}
+            {/* SUBCATEGORÍAS CON ILUSTRACIONES COLORIDAS ESTILO PEDIDOSYA */}
             <section className="grid grid-cols-4 gap-2 sm:gap-3">
-              {[
-                { id: 'MARKET', label: 'Súper', icon: ShoppingBasket, color: 'text-orange-600 bg-orange-50 border-orange-100' },
-                { id: 'HELADOS', label: 'Helados', icon: IceCream, color: 'text-rose-600 bg-rose-50 border-rose-100' },
-                { id: 'BEBIDAS', label: 'Bebidas', icon: Wine, color: 'text-amber-700 bg-amber-50 border-amber-100' },
-                { id: 'FARMACIAS', label: 'Farmacias', icon: Pill, color: 'text-emerald-600 bg-emerald-50 border-emerald-100' },
-              ].map((sub) => {
-                const Icon = sub.icon;
-                return (
-                  <button
-                    key={sub.label}
-                    type="button"
-                    onClick={() => openStoresDirectory(sub.id)}
-                    className="bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200/80 shadow-2xs hover:shadow-sm transition-all flex flex-col items-center gap-2 cursor-pointer active:scale-95"
-                  >
-                    <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${sub.color}`}>
-                      <Icon size={21} strokeWidth={2.2} />
-                    </div>
-                    <span className="text-[11px] font-extrabold text-slate-900 truncate w-full text-center">
-                      {sub.label}
-                    </span>
-                  </button>
-                );
-              })}
+              {/* Súper */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('MARKET')}
+                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
+              >
+                <div className="flex items-center justify-center pt-1">
+                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
+                    <rect x="26" y="10" width="22" height="40" rx="4" fill="#ef4444" />
+                    <rect x="26" y="18" width="22" height="14" fill="#ffffff" />
+                    <rect x="48" y="16" width="16" height="34" rx="4" fill="#84cc16" />
+                    <rect x="12" y="24" width="16" height="26" rx="4" fill="#fde047" />
+                    <path d="M24 46c10-12 26-10 34 2-10 5-24 5-34-2z" fill="#facc15" />
+                  </svg>
+                </div>
+                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
+                  Súper
+                </span>
+              </button>
+
+              {/* Helados */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('HELADOS')}
+                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
+              >
+                <div className="flex items-center justify-center pt-1">
+                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
+                    <circle cx="30" cy="24" r="11" fill="#78350f" />
+                    <circle cx="50" cy="24" r="11" fill="#f472b6" />
+                    <circle cx="40" cy="18" r="12" fill="#fef3c7" />
+                    <path d="M18 32h44c-2 16-10 22-22 22s-20-6-22-22z" fill="#dc2626" />
+                    <ellipse cx="40" cy="32" rx="22" ry="4" fill="#b91c1c" />
+                  </svg>
+                </div>
+                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
+                  Helados
+                </span>
+              </button>
+
+              {/* Bebidas */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('BEBIDAS')}
+                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
+              >
+                <div className="flex items-center justify-center pt-1">
+                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
+                    <rect x="24" y="14" width="14" height="38" rx="4" fill="#92400e" />
+                    <rect x="27" y="8" width="8" height="8" rx="2" fill="#d97706" />
+                    <rect x="42" y="10" width="15" height="42" rx="4" fill="#b45309" />
+                    <rect x="45" y="5" width="9" height="7" rx="2" fill="#f59e0b" />
+                    <rect x="14" y="30" width="13" height="22" rx="3" fill="#ef4444" />
+                    <path d="M58 28h12l-2 13a5 5 0 0 1-5 4h0a5 5 0 0 1-5-4V28z" fill="#dc2626" opacity="0.85" />
+                    <path d="M64 45v7M59 52h10" stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" />
+                  </svg>
+                </div>
+                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
+                  Bebidas
+                </span>
+              </button>
+
+              {/* Farmacias */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('FARMACIAS')}
+                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
+              >
+                <div className="flex items-center justify-center pt-1">
+                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
+                    <rect x="20" y="18" width="22" height="34" rx="5" fill="#dc2626" />
+                    <rect x="25" y="11" width="12" height="8" rx="2" fill="#991b1b" />
+                    <rect x="29" y="28" width="4" height="14" rx="1" fill="#ffffff" />
+                    <rect x="24" y="33" width="14" height="4" rx="1" fill="#ffffff" />
+                    <rect x="46" y="24" width="18" height="28" rx="4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+                    <rect x="49" y="18" width="12" height="7" rx="2" fill="#ef4444" />
+                    <rect x="14" y="42" width="14" height="10" rx="5" fill="#fca5a5" />
+                  </svg>
+                </div>
+                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
+                  Farmacias
+                </span>
+              </button>
             </section>
 
             {/* TIRA DE LOGOS DE COMERCIOS REALES */}
