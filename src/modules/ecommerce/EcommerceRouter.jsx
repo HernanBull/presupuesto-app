@@ -174,7 +174,7 @@ const CustomerGuard = () => {
 };
 
 const PortalAccessGuard = () => {
-  return isPortalUnlocked() ? <Outlet /> : <Navigate to="/" replace />;
+  return <Outlet />;
 };
 
 const AdminGuard = () => {
