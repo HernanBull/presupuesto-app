@@ -38,7 +38,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icon-192x192.png', 'icon-512x512.png', 'icon-maskable.png'],
       workbox: {
-        maximumFileSizeToCacheInBytes: 5000000,
+        maximumFileSizeToCacheInBytes: 10485760,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

@@ -762,6 +762,12 @@ export default function OrdersManager() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+            {typeof navigator !== 'undefined' && !navigator.onLine && (
+              <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                <AlertCircle size={14} className="shrink-0 text-amber-600" />
+                <span>Sin conexión: Órdenes Online requiere internet (POS, Inventario y Libro SENIAT siguen activos).</span>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => loadOrders({ silent: true })}

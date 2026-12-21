@@ -4,6 +4,7 @@ import { PackageSearch, TrendingDown, TrendingUp, Truck, PackagePlus, Edit2, Tra
 import MultiImageUploader from '../components/MultiImageUploader';
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
+import { offlineSyncManager } from '../services/offlineSyncService';
 import { MARKETPLACE_CATEGORIES } from '../../../config/marketplaceCategories';
 
 const MARKETPLACE_DEPT_NAMES = new Set(
@@ -135,6 +136,34 @@ export default function InventoryManager() {
     }
   };
 
+  const normalizeInventoryItems = (rows = []) => {
+    return rows.map(p => {
+      const pMeta = typeof p.metadata === 'object' && p.metadata !== null 
+        ? p.metadata 
+        : (() => { try { return JSON.parse(p.metadata || '{}'); } catch(e) { return {}; } })();
+      const loadedImages = Array.isArray(p.images) && p.images.length > 0
+        ? p.images
+        : (Array.isArray(pMeta.images) && pMeta.images.length > 0 
+            ? pMeta.images 
+            : (p.image_url ? [p.image_url] : []));
+      return {
+        ...p,
+        stock: p.stock || 0,
+        cogs: p.cogs || 0,
+        category: p.category || '',
+        subcategory: p.subcategory || '',
+        minStock: p.min_stock || 5,
+        maxStock: p.max_stock || '',
+        supplier: p.supplier || '',
+        stockVitrina: p.stock_vitrina || 0,
+        publishStatus: p.publish_status || 'Publicado',
+        images: loadedImages,
+        imageUrl: loadedImages[0] || p.image_url || '',
+        metadata: pMeta
+      };
+    });
+  };
+
   const fetchInventory = async () => {
     try {
       const workspaceId = localStorage.getItem('activeWorkspace');
@@ -142,6 +171,20 @@ export default function InventoryManager() {
         window.location.reload();
         return;
       }
+
+      // 1. Cargar copia local inmediata desde IndexedDB (funciona 100% sin internet)
+      const cached = await offlineSyncManager.getCachedProducts(workspaceId);
+      if (cached?.products?.length > 0) {
+        setInventory(normalizeInventoryItems(cached.products));
+        if (Array.isArray(cached.customCategories) && cached.customCategories.length > 0) {
+          setCustomCategories(cached.customCategories);
+        }
+      }
+
+      if (!offlineSyncManager.effectiveOnline) {
+        return;
+      }
+
       const { data, error } = await supabase
         .from('ecommerce_products')
         .select('*')
@@ -170,31 +213,8 @@ export default function InventoryManager() {
       setCustomCategories(parsedCategories);
 
       if (!error && data) {
-        setInventory(data.map(p => {
-          const pMeta = typeof p.metadata === 'object' && p.metadata !== null 
-            ? p.metadata 
-            : (() => { try { return JSON.parse(p.metadata || '{}'); } catch(e) { return {}; } })();
-          const loadedImages = Array.isArray(p.images) && p.images.length > 0
-            ? p.images
-            : (Array.isArray(pMeta.images) && pMeta.images.length > 0 
-                ? pMeta.images 
-                : (p.image_url ? [p.image_url] : []));
-          return {
-            ...p,
-            stock: p.stock || 0,
-            cogs: p.cogs || 0,
-            category: p.category || '',
-            subcategory: p.subcategory || '',
-            minStock: p.min_stock || 5,
-            maxStock: p.max_stock || '',
-            supplier: p.supplier || '',
-            stockVitrina: p.stock_vitrina || 0,
-            publishStatus: p.publish_status || 'Publicado',
-            images: loadedImages,
-            imageUrl: loadedImages[0] || p.image_url || '',
-            metadata: pMeta
-          };
-        }));
+        setInventory(normalizeInventoryItems(data));
+        offlineSyncManager.cacheProducts(workspaceId, data, parsedCategories);
       }
     } catch(e) { console.error("Error loading inventory:", e) }
   };
@@ -684,6 +704,29 @@ export default function InventoryManager() {
           workspace_id: workspaceId
       };
       
+      if (!offlineSyncManager.effectiveOnline) {
+        const targetId = editingId || (newItem.id || `SKU-${Date.now()}`).trim();
+        const offlineRow = {
+          ...payload,
+          id: targetId,
+          created_at: editingId ? undefined : new Date().toISOString()
+        };
+        await offlineSyncManager.enqueueInventoryMutation(
+          workspaceId,
+          editingId ? 'update' : 'insert',
+          targetId,
+          offlineRow
+        );
+        const nextList = editingId
+          ? inventory.map(item => (item.id === editingId ? { ...item, ...offlineRow } : item))
+          : [...inventory, ...normalizeInventoryItems([offlineRow])];
+        setInventory(nextList);
+        await offlineSyncManager.cacheProducts(workspaceId, nextList, customCategories);
+        toast.success('Guardado localmente (Modo Offline). Se sincronizará al volver internet.');
+        closeEditor();
+        return;
+      }
+
       if (editingId) {
         const { error: updErr } = await supabase.from('ecommerce_products').update(payload).eq('id', editingId);
         if (updErr) throw updErr;

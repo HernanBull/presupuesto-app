@@ -13,6 +13,7 @@ import {
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
 import FiscalSalesBookTutorialOverlay from '../components/fiscal/FiscalSalesBookTutorialOverlay';
+import { offlineSyncManager } from '../services/offlineSyncService';
 
 export default function FiscalSalesBookPage() {
   const [loading, setLoading] = useState(true);
@@ -59,6 +60,28 @@ export default function FiscalSalesBookPage() {
     try {
       setLoading(true);
 
+      // 0. Carga instantánea desde caché local IndexedDB (para funcionar 100% offline)
+      const [cachedWs, cachedMergedSales] = await Promise.all([
+        offlineSyncManager.getCachedWorkspaceConfig(workspaceId),
+        offlineSyncManager.getCachedSalesHistory(workspaceId)
+      ]);
+      if (cachedWs) {
+        setStoreProfile({
+          name: cachedWs.name || 'Mi Comercio',
+          rif: cachedWs.rif || 'J-50000000-0',
+          address: cachedWs.address || 'Venezuela'
+        });
+        if (cachedWs.bcvRate) setBcvRate(Number(cachedWs.bcvRate));
+      }
+      if (cachedMergedSales?.length > 0) {
+        setOrders(cachedMergedSales);
+      }
+
+      if (!offlineSyncManager.effectiveOnline) {
+        setLoading(false);
+        return;
+      }
+
       // 1. Tasa BCV
       fetch('https://axonmarket-api.onrender.com/api/bcv')
         .then(r => r.json())
@@ -77,11 +100,14 @@ export default function FiscalSalesBookPage() {
           try { return JSON.parse(wsData.config || '{}'); } catch(e) { return {}; }
         })();
 
-        setStoreProfile({
+        const resolvedProfile = {
           name: wsData.name || cfg.businessName || 'Mi Comercio',
           rif: cfg.rif || cfg.taxId || 'J-50000000-0',
-          address: cfg.address || cfg.contact?.address || 'Venezuela'
-        });
+          address: cfg.address || cfg.contact?.address || 'Venezuela',
+          bcvRate: cfg.bcvRate || bcvRate
+        };
+        setStoreProfile(resolvedProfile);
+        offlineSyncManager.cacheWorkspaceConfig(workspaceId, resolvedProfile);
       }
 
       // 3. Pedidos / Ventas del comercio
@@ -92,12 +118,19 @@ export default function FiscalSalesBookPage() {
         .neq('status', 'Cancelado')
         .order('date', { ascending: true });
 
-      if (ordersErr) console.warn('Error cargando ventas fiscales:', ordersErr);
-      setOrders(ordersData || []);
+      if (ordersErr) {
+        console.warn('Error cargando ventas fiscales:', ordersErr);
+      } else if (Array.isArray(ordersData)) {
+        await offlineSyncManager.cacheSalesHistory(workspaceId, ordersData);
+        const merged = await offlineSyncManager.getCachedSalesHistory(workspaceId);
+        setOrders(merged.length > 0 ? merged : ordersData);
+      }
 
     } catch (e) {
       console.error('Error cargando libro SENIAT:', e);
-      toast.error('Error al consultar datos fiscales.');
+      if (offlineSyncManager.effectiveOnline) {
+        toast.error('Error al consultar datos fiscales.');
+      }
     } finally {
       setLoading(false);
     }

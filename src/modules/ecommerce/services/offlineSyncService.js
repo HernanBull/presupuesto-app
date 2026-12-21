@@ -35,6 +35,10 @@ export class AxonOfflineDatabase extends Dexie {
       products_cache: 'id, workspace_id, name, category, batch_number',
       customers_cache: 'id, workspace_id, name, phone'
     });
+    this.version(5).stores({
+      sales_history_cache: 'id, workspace_id, date',
+      inventory_mutations_queue: 'id, workspace_id, action, product_id, sync_status, timestamp'
+    });
   }
 }
 
@@ -78,6 +82,8 @@ const getOfflineDb = () => {
         system_backups: makeMockTable(),
         products_cache: makeMockTable(),
         customers_cache: makeMockTable(),
+        sales_history_cache: makeMockTable(),
+        inventory_mutations_queue: makeMockTable(),
       };
     }
   }
@@ -323,6 +329,151 @@ class OfflineSyncManager {
       return [];
     }
   }
+
+  // Guardar y leer configuración fiscal / tienda (RIF, dirección, tasa BCV, nombre)
+  async cacheWorkspaceConfig(workspaceId, data) {
+    if (!workspaceId || !data) return;
+    try {
+      await offlineDb.hardware_settings.put({
+        key: `workspace_config_${workspaceId}`,
+        value: data
+      });
+    } catch {}
+  }
+
+  async getCachedWorkspaceConfig(workspaceId) {
+    if (!workspaceId) return null;
+    try {
+      const row = await offlineDb.hardware_settings.get(`workspace_config_${workspaceId}`);
+      return row?.value || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Guardar historial de ventas descargadas para Libro SENIAT offline
+  async cacheSalesHistory(workspaceId, orders = []) {
+    if (!workspaceId || !Array.isArray(orders)) return;
+    try {
+      const sanitized = orders.map(o => ({
+        ...o,
+        workspace_id: o.workspace_id || workspaceId
+      }));
+      await offlineDb.sales_history_cache.where('workspace_id').equals(workspaceId).delete().catch(() => {});
+      if (sanitized.length > 0) {
+        await offlineDb.sales_history_cache.bulkPut(sanitized);
+      }
+    } catch {}
+  }
+
+  // Obtener historial de ventas combinando caché + ventas offline pendientes del POS
+  async getCachedSalesHistory(workspaceId) {
+    if (!workspaceId) return [];
+    try {
+      const [cachedOrders, pendingQueue] = await Promise.all([
+        offlineDb.sales_history_cache.where('workspace_id').equals(workspaceId).toArray(),
+        offlineDb.offline_sales_queue.where('sync_status').equals('pending').toArray()
+      ]);
+
+      const pendingMapped = (pendingQueue || [])
+        .filter(s => !s.workspace_id || s.workspace_id === workspaceId)
+        .map(s => {
+          const p = s.payload || s;
+          return {
+            id: p.id || s.id,
+            total: Number(p.total) || 0,
+            status: p.status || 'Entregado',
+            paymentmethod: p.paymentmethod || p.payment_method || 'Efectivo',
+            paymentdetails: p.paymentdetails || p.payment_details || {},
+            date: p.date || s.timestamp || new Date().toISOString(),
+            workspace_id: workspaceId,
+            items: p.items || [],
+            order_type: p.order_type || 'pos',
+            customer: p.customer || { name: 'Consumidor Final' },
+            isOfflinePending: true
+          };
+        });
+
+      const byId = new Map();
+      (cachedOrders || []).forEach(o => { if (o?.id) byId.set(o.id, o); });
+      pendingMapped.forEach(o => { if (o?.id && !byId.has(o.id)) byId.set(o.id, o); });
+
+      return Array.from(byId.values()).sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+    } catch {
+      return [];
+    }
+  }
+
+  // Encolar cambios de inventario hechos offline (crear, editar, stock)
+  async enqueueInventoryMutation(workspaceId, action, productId, payload) {
+    if (!workspaceId || !productId) return null;
+    const record = {
+      id: `inv_mut_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      workspace_id: workspaceId,
+      action, // 'upsert' | 'update' | 'delete'
+      product_id: productId,
+      payload,
+      sync_status: 'pending',
+      timestamp: new Date().toISOString()
+    };
+    try {
+      await offlineDb.inventory_mutations_queue.put(record);
+    } catch (e) {
+      console.warn('[OfflineSync] Error encolando mutación de inventario:', e);
+    }
+    return record;
+  }
+
+  async getPendingInventoryMutations(workspaceId) {
+    try {
+      const pending = await offlineDb.inventory_mutations_queue.where('sync_status').equals('pending').toArray();
+      return workspaceId ? pending.filter(m => m.workspace_id === workspaceId) : pending;
+    } catch {
+      return [];
+    }
+  }
+
+  async syncPendingInventory() {
+    if (!this.effectiveOnline) return { synced: 0 };
+    const pending = await this.getPendingInventoryMutations();
+    if (!pending.length) return { synced: 0 };
+
+    let syncedCount = 0;
+    for (const mut of pending) {
+      try {
+        let err = null;
+        if (mut.action === 'insert') {
+          const { error } = await supabase.from('ecommerce_products').insert([mut.payload]);
+          err = error;
+        } else if (mut.action === 'update') {
+          const { error } = await supabase.from('ecommerce_products').update(mut.payload).eq('id', mut.product_id);
+          err = error;
+        } else if (mut.action === 'delete') {
+          const { error } = await supabase.from('ecommerce_products').delete().eq('id', mut.product_id);
+          err = error;
+        }
+        if (!err) {
+          await offlineDb.inventory_mutations_queue.update(mut.id, { sync_status: 'synced' });
+          syncedCount++;
+        }
+      } catch (e) {
+        console.warn('[OfflineSync] Error sincronizando inventario:', e);
+      }
+    }
+    if (syncedCount > 0) {
+      toast.success(`${syncedCount} cambio(s) de inventario sincronizados con la nube.`);
+    }
+    return { synced: syncedCount };
+  }
 }
 
 export const offlineSyncManager = new OfflineSyncManager();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    setTimeout(() => {
+      offlineSyncManager.syncPendingSales?.();
+      offlineSyncManager.syncPendingInventory?.();
+    }, 1500);
+  });
+}

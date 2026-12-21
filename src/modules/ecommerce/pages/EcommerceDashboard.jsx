@@ -10,6 +10,7 @@ import { ComposedChart, Line, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, 
 import { supabase } from '../../../supabaseClient';
 import { useNavigate } from 'react-router-dom';
 import DashboardTutorialOverlay from '../components/dashboard/DashboardTutorialOverlay';
+import { offlineSyncManager } from '../services/offlineSyncService';
 
 // Helper para determinar si una orden tiene pago verificado y aprobado
 export const isOrderPaidAndApproved = (o) => {
@@ -209,6 +210,22 @@ export default function EcommerceDashboard() {
         const workspaceId = localStorage.getItem('activeWorkspace');
         if (!workspaceId) return;
 
+        // Cargar perfil local cacheado inmediatamente para arranque sin internet
+        const cachedWs = await offlineSyncManager.getCachedWorkspaceConfig(workspaceId);
+        if (cachedWs) {
+          setStoreInfo({
+            name: cachedWs.name || localStorage.getItem('merchant_store_name') || 'Mi Comercio',
+            slug: cachedWs.slug || localStorage.getItem('storeSlug') || '',
+            merchantName: cachedWs.merchantName || localStorage.getItem('merchant_owner_name') || ''
+          });
+          if (cachedWs.bcvRate) setBcvRate(Number(cachedWs.bcvRate));
+        }
+
+        if (!offlineSyncManager.effectiveOnline) {
+          setLoading(false);
+          return;
+        }
+
         // 1. Datos de la tienda y resolución del nombre del comerciante
         const { data: wsData } = await supabase
           .from('workspaces')
@@ -257,6 +274,14 @@ export default function EcommerceDashboard() {
             name: rawName,
             slug: rawSlug,
             merchantName: ownerName || ''
+          });
+          offlineSyncManager.cacheWorkspaceConfig(workspaceId, {
+            name: rawName,
+            slug: rawSlug,
+            merchantName: ownerName || '',
+            rif: wsData.config?.rif || wsData.config?.taxId || 'J-50000000-0',
+            address: wsData.config?.address || wsData.config?.contact?.address || 'Venezuela',
+            bcvRate: wsData?.config?.bcvRate || bcvRate
           });
 
           // Extraer tasa BCV configurada o consultar API oficial
