@@ -66,10 +66,10 @@ const isAppInstalledForCustomer = (cust) => {
 };
 
 const HERO_PROMO_PHRASES = [
-  'Tus compras esenciales, directo a tu casa',
-  'Ofertas reales cerca de ti todos los días',
-  'Compra en tus tiendas favoritas desde tu casa',
-  'Entrega rápida y directa a un toque',
+  { prefix: 'Tus compras ', highlight: 'esenciales', suffix: ', directo a tu casa' },
+  { prefix: 'Ofertas ', highlight: 'reales', suffix: ' cerca de ti todos los días' },
+  { prefix: 'Compra en tus ', highlight: 'tiendas favoritas', suffix: ' desde tu casa' },
+  { prefix: 'Entrega ', highlight: 'rápida', suffix: ' y directa a un toque' },
 ];
 
 export default function MarketplaceDirectory() {
@@ -101,19 +101,20 @@ export default function MarketplaceDirectory() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
-    const currentPhrase = HERO_PROMO_PHRASES[phraseIdx];
-    let delay = isDeleting ? 28 : 48;
+    const currentItem = HERO_PROMO_PHRASES[phraseIdx];
+    const fullLength = currentItem.prefix.length + currentItem.highlight.length + currentItem.suffix.length;
+    let delay = isDeleting ? 26 : 46;
 
-    if (!isDeleting && charIdx === currentPhrase.length) {
+    if (!isDeleting && charIdx === fullLength) {
       delay = 2200;
     } else if (isDeleting && charIdx === 0) {
-      delay = 320;
+      delay = 300;
     }
 
     const timer = setTimeout(() => {
-      if (!isDeleting && charIdx < currentPhrase.length) {
+      if (!isDeleting && charIdx < fullLength) {
         setCharIdx((prev) => prev + 1);
-      } else if (!isDeleting && charIdx === currentPhrase.length) {
+      } else if (!isDeleting && charIdx === fullLength) {
         setIsDeleting(true);
       } else if (isDeleting && charIdx > 0) {
         setCharIdx((prev) => prev - 1);
@@ -126,7 +127,10 @@ export default function MarketplaceDirectory() {
     return () => clearTimeout(timer);
   }, [charIdx, isDeleting, phraseIdx]);
 
-  const typedHeadline = HERO_PROMO_PHRASES[phraseIdx].slice(0, charIdx);
+  const currentHeroPhrase = HERO_PROMO_PHRASES[phraseIdx];
+  const typedPrefix = currentHeroPhrase.prefix.slice(0, charIdx);
+  const typedHighlight = currentHeroPhrase.highlight.slice(0, Math.max(0, charIdx - currentHeroPhrase.prefix.length));
+  const typedSuffix = currentHeroPhrase.suffix.slice(0, Math.max(0, charIdx - currentHeroPhrase.prefix.length - currentHeroPhrase.highlight.length));
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState('register');
@@ -433,8 +437,10 @@ export default function MarketplaceDirectory() {
                   <span>{customer ? `¡Hola, ${firstName}! 👋` : '¡Bienvenido a AxonMarket! 👋'}</span>
                 </p>
                 <h1 className="text-[22px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.1] min-h-[62px] sm:min-h-[72px]">
-                  <span>{typedHeadline}</span>
-                  <span className="inline-block w-[2.5px] h-[0.95em] bg-orange-500 ml-1 align-middle animate-pulse" />
+                  <span>{typedPrefix}</span>
+                  <span className="text-orange-500">{typedHighlight}</span>
+                  <span>{typedSuffix}</span>
+                  <span className="inline-block w-[3px] h-[0.95em] bg-orange-500 ml-1 align-middle animate-cursor-blink" />
                 </h1>
                 <p className="text-xs text-slate-500 font-medium leading-snug max-w-[240px] sm:max-w-xs">
                   Comercios verificados, ofertas reales y entrega rápida a un toque.
@@ -624,12 +630,9 @@ export default function MarketplaceDirectory() {
               <button
                 type="button"
                 onClick={() => openStoresDirectory('ALL')}
-                className="w-full bg-white rounded-3xl p-4 sm:p-5 border border-orange-200/80 shadow-xs hover:shadow-md transition-all text-left flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] relative overflow-hidden"
+                className="w-full bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] relative overflow-hidden"
               >
                 <div className="space-y-1.5 min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1 bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg shadow-2xs">
-                    Red de Comercios
-                  </span>
                   <h2 className="text-lg sm:text-xl font-black text-slate-950 leading-tight">
                     Mercado
                   </h2>
