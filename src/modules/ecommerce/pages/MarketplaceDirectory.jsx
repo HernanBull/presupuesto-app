@@ -287,89 +287,6 @@ export default function MarketplaceDirectory() {
 
   const customerInitial = firstName.charAt(0).toUpperCase() || 'E';
 
-  // Bloquear vista previa del panel si el cliente aún no se ha registrado
-  if (!customer) {
-    return (
-      <div className="min-h-screen bg-[#f5f6fa] flex flex-col items-center justify-center p-6 text-center">
-        <div className="max-w-sm w-full bg-white rounded-3xl p-8 shadow-xl border border-slate-100 space-y-5">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-orange-50 flex items-center justify-center">
-            <img src="/AxonMarket-logo.png" alt="AxonMarket" className="w-11 h-11 object-contain" />
-          </div>
-          <div>
-            <h1 className="text-xl font-black text-slate-950">Acceso Exclusivo para Clientes</h1>
-            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-              Regístrate primero para acceder a los comercios, hacer pedidos y descargar la app de AxonMarket en tu teléfono.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthInitialMode('register');
-              setIsAuthModalOpen(true);
-            }}
-            className="w-full py-3.5 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-sm shadow-lg shadow-orange-500/25 transition-all cursor-pointer flex items-center justify-center gap-2"
-          >
-            <span>Registrarme Ahora</span>
-            <ArrowRight size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="w-full py-2.5 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
-          >
-            Volver al inicio
-          </button>
-        </div>
-
-        <CustomerAuthModal
-          isOpen={isAuthModalOpen}
-          onClose={() => {
-            setIsAuthModalOpen(false);
-            navigate('/');
-          }}
-          initialMode={authInitialMode}
-          onSuccess={(loggedCustomer) => {
-            setCustomer(loggedCustomer);
-            setIsAuthModalOpen(false);
-            const needsProfile =
-              loggedCustomer?._isNewRegistration ||
-              loggedCustomer?._isNewGoogleUser ||
-              !loggedCustomer?.phone ||
-              !loggedCustomer?.doc_id ||
-              !loggedCustomer?.address;
-            if (needsProfile) {
-              setWizardInitialStep(0);
-              setShowProfileWizard(true);
-            } else if (!isAppInstalledForCustomer(loggedCustomer)) {
-              setWizardInitialStep(4);
-              setShowProfileWizard(true);
-            }
-          }}
-        />
-      </div>
-    );
-  }
-
-  // Ocultar el panel de clientes con fondo blanco mientras no haya completado registro + instalación PWA
-  if (showProfileWizard) {
-    return (
-      <div className="min-h-screen bg-white">
-        <ProfileWizardModal
-          isOpen={showProfileWizard}
-          initialStep={wizardInitialStep}
-          canClose={false}
-          forceInstall={true}
-          customer={customer}
-          onClose={() => setShowProfileWizard(false)}
-          onComplete={(updatedCustomer) => {
-            if (updatedCustomer) setCustomer(updatedCustomer);
-            setShowProfileWizard(false);
-          }}
-        />
-      </div>
-    );
-  }
-
   const loadCustomerNotifications = async () => {
     if (!customer) {
       setCustomerNotifications([]);
@@ -438,21 +355,6 @@ export default function MarketplaceDirectory() {
     loadCustomerNotifications();
   }, [customer?.id, customer?.email]);
 
-  const goToCarrerasShortcut = (place = null) => {
-    if (place && place.lat && place.lng) {
-      navigate('/carreras', {
-        state: {
-          initialDestinationQuery: place.label,
-          initialDestinationPoint: { lat: place.lat, lng: place.lng, label: place.label },
-        },
-      });
-      return;
-    }
-    navigate('/carreras', {
-      state: rideDestQuery.trim() ? { initialDestinationQuery: rideDestQuery.trim() } : undefined,
-    });
-  };
-
   useEffect(() => {
     if (showStoresList) return;
     const q = rideDestQuery.trim();
@@ -491,6 +393,41 @@ export default function MarketplaceDirectory() {
       clearTimeout(timer);
     };
   }, [rideDestQuery, showStoresList]);
+
+  // Ocultar el panel de clientes con fondo blanco mientras no haya completado registro + instalación PWA
+  if (showProfileWizard && customer) {
+    return (
+      <div className="min-h-screen bg-white">
+        <ProfileWizardModal
+          isOpen={showProfileWizard}
+          initialStep={wizardInitialStep}
+          canClose={false}
+          forceInstall={true}
+          customer={customer}
+          onClose={() => setShowProfileWizard(false)}
+          onComplete={(updatedCustomer) => {
+            if (updatedCustomer) setCustomer(updatedCustomer);
+            setShowProfileWizard(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  const goToCarrerasShortcut = (place = null) => {
+    if (place && place.lat && place.lng) {
+      navigate('/carreras', {
+        state: {
+          initialDestinationQuery: place.label,
+          initialDestinationPoint: { lat: place.lat, lng: place.lng, label: place.label },
+        },
+      });
+      return;
+    }
+    navigate('/carreras', {
+      state: rideDestQuery.trim() ? { initialDestinationQuery: rideDestQuery.trim() } : undefined,
+    });
+  };
 
   return (
     <div className="min-h-screen bg-white text-slate-950 font-sans pb-28">
