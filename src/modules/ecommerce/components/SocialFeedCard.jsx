@@ -953,7 +953,7 @@ export default function SocialFeedCard({
 
       {/* TikTok-Style Right Action Bar */}
       <div 
-        className={`absolute right-3 bottom-28 sm:bottom-24 z-30 flex flex-col items-center gap-3 select-none transition-all duration-300 ${
+        className={`absolute right-3 bottom-5 sm:bottom-6 z-30 flex flex-col items-center gap-3 select-none transition-all duration-300 ${
           isCleanMode ? 'opacity-0 pointer-events-none translate-x-6' : 'opacity-100'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -1066,7 +1066,7 @@ export default function SocialFeedCard({
 
       {/* TikTok-Style Bottom Left Info Overlay (Author, Caption, Comments, Date) */}
       <div 
-        className={`relative z-20 p-4 pb-28 sm:pb-24 pr-16 flex flex-col gap-1.5 select-none pointer-events-auto transition-all duration-300 ${
+        className={`relative z-20 p-4 pb-5 sm:pb-6 pr-16 flex flex-col gap-1.5 select-none pointer-events-auto transition-all duration-300 ${
           isCleanMode ? 'opacity-0 pointer-events-none translate-y-6' : 'opacity-100'
         }`}
         onClick={(e) => e.stopPropagation()}

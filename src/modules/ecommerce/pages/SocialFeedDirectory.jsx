@@ -2145,7 +2145,7 @@ export default function MarketplaceDirectory() {
                         setAuthMode('login');
                         setIsAuthModalOpen(true);
                       } else {
-                        navigate('/profile', { state: { tab: 'favoritas' } });
+                        navigate('/profile', { state: { tab: 'favoritas', from: '/redes-sociales' } });
                       }
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
@@ -2466,78 +2466,78 @@ export default function MarketplaceDirectory() {
           )}
         </AnimatePresence>
 
-        {/* Categories Slide-over / Modal (Responsive: Slide-over on Mobile, Centered Modal on Desktop) */}
-        <AnimatePresence>
-          {isCategoriesOpen && (
-            <div className="fixed inset-0 z-[100] flex justify-start md:items-center md:justify-center p-0 md:p-6">
-              <motion.div
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}
-                className="absolute inset-0 bg-black/70 backdrop-blur-xs" onClick={() => setIsCategoriesOpen(false)}
-              />
-              <motion.div
-                initial={{ x: isMobile ? '-100%' : 0, scale: isMobile ? 1 : 0.95, opacity: isMobile ? 1 : 0 }}
-                animate={{ x: 0, scale: 1, opacity: 1 }}
-                exit={{ x: isMobile ? '-100%' : 0, scale: isMobile ? 1 : 0.95, opacity: 0 }}
-                transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-                className="bg-white border border-zinc-200 w-full max-w-[88%] md:max-w-3xl h-full md:h-auto md:max-h-[85vh] md:rounded-3xl relative z-10 shadow-2xl flex flex-col overflow-hidden"
-              >
-                <div className="p-5 md:p-6 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-amber-500/10 rounded-xl flex items-center justify-center border border-amber-500/20 text-amber-600">
-                      <Menu size={20} />
-                    </div>
-                    <div>
-                      <h2 className="text-lg md:text-xl font-bold text-zinc-900 tracking-tight">Departamentos y Categorías</h2>
-                      <p className="text-xs text-zinc-500 hidden md:block">Selecciona un departamento para filtrar los comercios disponibles</p>
-                    </div>
+        {/* Modal de Categorías (Apertura instantánea sin animaciones lentas ni lag) */}
+        {isCategoriesOpen && (
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-6">
+            <div
+              className="absolute inset-0 bg-black/65"
+              onClick={() => setIsCategoriesOpen(false)}
+            />
+            <div className="bg-white border border-zinc-200 w-full sm:max-w-2xl max-h-[82vh] rounded-t-3xl sm:rounded-3xl relative z-10 shadow-2xl flex flex-col overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 bg-orange-500/10 rounded-xl flex items-center justify-center border border-orange-500/20 text-orange-600">
+                    <Menu size={18} />
                   </div>
-                  <div className="flex items-center gap-2">
-                    {activeCategory !== 'Todas' && (
-                      <button
-                        onClick={() => { setActiveCategory('Todas'); setIsCategoriesOpen(false); }}
-                        className="text-xs font-bold text-amber-600 hover:text-amber-700 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 rounded-xl transition-colors"
-                      >
-                        Limpiar filtro
-                      </button>
-                    )}
-                    <button onClick={() => setIsCategoriesOpen(false)} className="text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-full p-2 transition-all">
-                      <X size={20} />
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-zinc-900 tracking-tight">Departamentos y Categorías</h2>
+                    <p className="text-[11px] text-zinc-500 hidden sm:block">Selecciona un departamento para filtrar</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {activeCategory !== 'Todas' && (
+                    <button
+                      type="button"
+                      onClick={() => { setActiveCategory('Todas'); setIsCategoriesOpen(false); }}
+                      className="text-xs font-bold text-orange-600 hover:text-orange-700 bg-orange-50 px-3 py-1.5 rounded-xl cursor-pointer"
+                    >
+                      Limpiar
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoriesOpen(false)}
+                    className="text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-full p-2 cursor-pointer"
+                  >
+                    <X size={20} />
+                  </button>
                 </div>
+              </div>
 
-                <div className="flex-1 overflow-y-auto p-5 md:p-6 scrollbar-hide">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 md:gap-4 mb-4">
-                    {categories.map((cat) => {
-                      const isActive = activeCategory === cat.id;
-                      const IconComponent = cat.icon;
-                      return (
-                        <div
-                          key={cat.id}
-                          onClick={() => {
-                            setActiveCategory(cat.id);
-                            setIsCategoriesOpen(false);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className={`flex flex-col items-center gap-2.5 p-4 rounded-2xl border transition-all cursor-pointer text-center group ${isActive
-                              ? 'bg-amber-500/10 border-amber-500 text-amber-600 shadow-sm'
-                              : 'bg-zinc-50/80 border-zinc-200/80 hover:bg-amber-50/40 hover:border-amber-300 text-zinc-700'
-                            }`}
-                        >
-                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${isActive ? 'bg-amber-500 text-black shadow-xs' : 'bg-white border border-zinc-200 text-zinc-600 group-hover:text-amber-600 shadow-2xs'
-                            }`}>
-                            <IconComponent size={22} strokeWidth={isActive ? 2.5 : 1.8} />
-                          </div>
-                          <span className="text-xs font-bold leading-tight line-clamp-1">{cat.name}</span>
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 scrollbar-hide">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                  {categories.map((cat) => {
+                    const isActive = activeCategory === cat.id;
+                    const IconComponent = cat.icon;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveCategory(cat.id);
+                          setIsCategoriesOpen(false);
+                          window.scrollTo({ top: 0, behavior: 'auto' });
+                        }}
+                        className={`flex flex-col items-center gap-2 p-3 rounded-2xl border cursor-pointer text-center ${
+                          isActive
+                            ? 'bg-orange-50 border-orange-500 text-orange-600 shadow-2xs'
+                            : 'bg-zinc-50 border-zinc-200/80 hover:bg-orange-50/40 text-zinc-700'
+                        }`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                          isActive ? 'bg-orange-500 text-white' : 'bg-white border border-zinc-200 text-zinc-600'
+                        }`}>
+                          <IconComponent size={20} strokeWidth={isActive ? 2.5 : 1.8} />
                         </div>
-                      );
-                    })}
-                  </div>
+                        <span className="text-[11px] font-bold leading-tight line-clamp-1">{cat.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </motion.div>
+              </div>
             </div>
-          )}
-        </AnimatePresence>
+          </div>
+        )}
 
         <CustomerAuthModal
           isOpen={isAuthModalOpen}
