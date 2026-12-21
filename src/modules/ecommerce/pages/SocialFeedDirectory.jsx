@@ -2179,12 +2179,8 @@ export default function MarketplaceDirectory() {
           <div className="w-[1.5px] h-28 bg-gradient-to-t from-transparent via-amber-500/50 to-amber-500"></div>
         </div>
 
-        {/* Cabecera Superior Fija (siempre visible al hacer scroll hacia abajo) */}
-        <div
-          className={`fixed top-0 left-0 right-0 max-w-md md:max-w-2xl lg:max-w-[720px] mx-auto z-40 transition-all duration-300 ease-out ${
-            isFeedCleanMode ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100 pointer-events-auto'
-          }`}
-        >
+        {/* Cabecera Superior Fija (siempre visible, nunca se oculta al hacer scroll ni tocar) */}
+        <div className="fixed top-0 left-0 right-0 max-w-md md:max-w-2xl lg:max-w-[720px] mx-auto z-50 translate-y-0 opacity-100 pointer-events-auto">
           <header className="bg-gradient-to-b from-black/85 via-black/45 to-transparent pt-3 pb-6 px-4 md:px-6">
             <div className="w-full flex items-center justify-between gap-2">
               <button
