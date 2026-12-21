@@ -18,25 +18,49 @@ L.Icon.Default.mergeOptions({
 });
 
 function LocationPickerMarker({ position, setPosition, setAddressDetail }) {
+  const applyCoords = (lat, lng) => {
+    setPosition({ lat, lng });
+    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.display_name) setAddressDetail(data.display_name);
+      })
+      .catch(() => {});
+  };
+
   const map = useMapEvents({
     click(e) {
       const { lat, lng } = e.latlng;
-      setPosition({ lat, lng });
-      fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
-        .then(r => r.json())
-        .then(data => {
-          if (data && data.display_name) setAddressDetail(data.display_name);
-        }).catch(()=>{});
+      applyCoords(lat, lng);
     }
   });
 
   useEffect(() => {
+    if (!map) return;
+    const t = setTimeout(() => {
+      try { map.invalidateSize(); } catch {}
+    }, 250);
+    return () => clearTimeout(t);
+  }, [map]);
+
+  useEffect(() => {
     if (position && map) {
-      map.flyTo(position, 16, { animate: true });
+      map.setView(position, Math.max(map.getZoom() || 15, 16), { animate: true });
     }
   }, [position, map]);
 
-  return position ? <Marker position={position} /> : null;
+  return position ? (
+    <Marker
+      position={position}
+      draggable={true}
+      eventHandlers={{
+        dragend: (e) => {
+          const ll = e.target.getLatLng();
+          applyCoords(ll.lat, ll.lng);
+        }
+      }}
+    />
+  ) : null;
 }
 
 const VZLA_BANKS = [
@@ -87,6 +111,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [gpsStatus, setGpsStatus] = useState('idle'); // 'idle' | 'detecting' | 'success' | 'error'
   const [gpsErrorMsg, setGpsErrorMsg] = useState('');
+  const [addressMode, setAddressMode] = useState('gps'); // 'gps' | 'manual'
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isAppInstalled, setIsAppInstalled] = useState(false);
   const [isInstallingApp, setIsInstallingApp] = useState(false);
@@ -219,7 +244,9 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
 
   const isStep0Valid = isNameValid && isDocValid && isPhoneValid;
   const isStep1Valid = Boolean(formData.payment_bank) && isPayPhoneValid && isPayDocValid && Boolean(formData.payment_titular);
-  const isStep2Valid = Boolean(formData.addressSector) && Boolean(formData.addressDetail);
+  const isStep2Valid = addressMode === 'gps'
+    ? Boolean(formData.lat && formData.lng)
+    : (Boolean(formData.addressSector) && Boolean(formData.addressDetail));
   const isStep3Valid = Boolean(imageFile) || Boolean(formData.profile_pic);
 
   let isCurrentStepValid = true;
@@ -243,7 +270,14 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
       if (cleanPayCedula.length < 6) return alert('La cédula de Pago Móvil debe tener al menos 6 números.');
       if (!formData.payment_titular) return alert('El nombre del titular es requerido.');
     }
-    if (step === 2 && (!formData.addressSector || !formData.addressDetail)) return alert('Ingresa tu sector y dirección exacta de entrega');
+    if (step === 2) {
+      if (addressMode === 'gps' && (!formData.lat || !formData.lng)) {
+        return alert('Activa tu GPS o marca tu ubicación en el mapa (o cambia a modo Manual).');
+      }
+      if (addressMode === 'manual' && (!formData.addressSector || !formData.addressDetail)) {
+        return alert('Ingresa tu sector y dirección exacta de entrega.');
+      }
+    }
 
     if (step < 3) {
       if (step === 0) {
@@ -431,65 +465,46 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
         const { latitude, longitude } = position.coords;
         setGpsStatus('success');
         setGpsErrorMsg('');
+        setFormData(prev => ({ ...prev, lat: latitude, lng: longitude }));
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4000);
+          const timeoutId = setTimeout(() => controller.abort(), 5000);
           const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`, {
             signal: controller.signal
           });
           clearTimeout(timeoutId);
           const data = await res.json();
-          const addr = data.display_name || `Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`;
-          setFormData(prev => ({ ...prev, addressDetail: prev.addressDetail || addr, lat: latitude, lng: longitude }));
+          const addr = data?.display_name || `Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`;
+          setFormData(prev => ({ ...prev, addressDetail: addr, lat: latitude, lng: longitude }));
         } catch(e) {
-          setFormData(prev => ({ ...prev, lat: latitude, lng: longitude }));
+          setFormData(prev => ({
+            ...prev,
+            addressDetail: prev.addressDetail || `Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`,
+            lat: latitude,
+            lng: longitude
+          }));
         } finally {
           setIsDetectingLocation(false);
         }
       },
-      async (error) => {
-        console.warn('GPS hardware falló, intentando geolocalización por red...', error);
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch('https://ipwho.is/', { signal: controller.signal });
-          clearTimeout(timeoutId);
-          if (res.ok) {
-            const ipData = await res.json();
-            if (ipData.success && ipData.latitude && ipData.longitude) {
-              const fallbackAddr = [ipData.city, ipData.region, ipData.country].filter(Boolean).join(', ');
-              setFormData(prev => ({
-                ...prev,
-                addressDetail: prev.addressDetail || fallbackAddr,
-                lat: ipData.latitude,
-                lng: ipData.longitude
-              }));
-              setGpsStatus('success');
-              setGpsErrorMsg('');
-              setIsDetectingLocation(false);
-              return;
-            }
-          }
-        } catch (eFallback) {
-          console.warn('Fallback IP falló:', eFallback);
-        }
-
+      (error) => {
+        console.warn('Error obteniendo GPS de alta precisión:', error);
         setIsDetectingLocation(false);
         setGpsStatus('error');
         if (error.code === 1) {
-          setGpsErrorMsg('Permiso de GPS no concedido. Puedes escribir tu dirección en el recuadro o marcar tu punto en el mapa.');
+          setGpsErrorMsg('Permiso de GPS denegado. Actívalo, mueve el pin en el mapa o cambia a modo Manual.');
         } else if (error.code === 2) {
-          setGpsErrorMsg('GPS no disponible. Puedes escribir tu dirección en el recuadro o marcar tu punto en el mapa.');
+          setGpsErrorMsg('Señal GPS no disponible. Activa la ubicación del teléfono, mueve el pin en el mapa o usa modo Manual.');
         } else if (error.code === 3) {
-          setGpsErrorMsg('Tiempo de espera agotado buscando señal GPS. Puedes pulsar de nuevo o escribir tu dirección.');
+          setGpsErrorMsg('Tiempo de espera agotado buscando señal GPS. Intenta de nuevo o mueve el pin en el mapa.');
         } else {
-          setGpsErrorMsg('No se pudo obtener la señal GPS. Puedes escribir tu dirección en el recuadro.');
+          setGpsErrorMsg('No se pudo obtener tu GPS exacto. Mueve el pin en el mapa o cambia a modo Manual.');
         }
       },
       {
         enableHighAccuracy: true,
-        timeout: 9000,
-        maximumAge: 30000
+        timeout: 15000,
+        maximumAge: 0
       }
     );
   };
@@ -594,7 +609,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
         if (step === 4 && onComplete && savedCustomerData) onComplete(savedCustomerData);
         if (canClose) onClose();
       }}
-      title={step === 4 ? "¡Bienvenido a Axon Market!" : "Completa tu Perfil"}
+      title={step === 4 ? "¡Bienvenido a AxonMarket!" : "Completa tu Perfil"}
       showCloseButton={canClose}
       className="md:max-w-md bg-white border border-slate-200 shadow-2xl rounded-3xl"
       contentClassName="p-6 sm:p-8 relative bg-white text-slate-800"
@@ -728,15 +743,44 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
 
           {step === 2 && (
             <motion.div key="step2" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }}>
-              <div className="flex items-center gap-3 mb-6">
+              <div className="flex items-center gap-3 mb-4">
                 <div className="p-3 bg-orange-50 text-orange-600 rounded-2xl border border-orange-200/60 shadow-sm"><MapPin size={24} /></div>
                 <div>
                   <h3 className="text-xl font-bold text-slate-900 tracking-tight">Libreta de Direcciones</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Lugar donde entregaremos tus despachos.</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Elige cómo indicar el punto de entrega.</p>
                 </div>
               </div>
-              
-              <div className="space-y-4 mb-6">
+
+              {/* Selector Automático (GPS) vs Manual */}
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl mb-4">
+                <button
+                  type="button"
+                  onClick={() => setAddressMode('gps')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    addressMode === 'gps'
+                      ? 'bg-white text-orange-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Navigation size={14} />
+                  <span>Automático (GPS)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddressMode('manual')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    addressMode === 'manual'
+                      ? 'bg-white text-orange-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <MapPin size={14} />
+                  <span>Manual</span>
+                </button>
+              </div>
+
+              {addressMode === 'manual' ? (
+              <div className="space-y-4 mb-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Urbanización / Zona</label>
                   <select 
@@ -780,18 +824,18 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Calle / Casa / Piso <span className="font-normal text-slate-400">(Opcional con GPS)</span></label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Calle / Casa / Piso / Referencia *</label>
                   <input 
                     type="text"
-                    placeholder="Ej. Calle 4, Casa 12" 
+                    placeholder="Ej. Calle 4, Casa 12, frente a..." 
                     value={formData.addressDetail}
                     onChange={e => setFormData({...formData, addressDetail: e.target.value})}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white text-sm font-medium transition-all shadow-sm"
                   />
                 </div>
               </div>
-
-              <div className="space-y-4">
+              ) : (
+              <div className="space-y-3">
                 {/* WIDGET INTERACTIVO DE ACTIVACIÓN GPS */}
                 <div className={`p-4 rounded-2xl border transition-all ${
                   formData.lat && formData.lng 
@@ -800,7 +844,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                       ? 'bg-amber-50/90 border-amber-300 shadow-sm'
                       : 'bg-gradient-to-r from-blue-50 to-indigo-50/80 border-blue-200/90 shadow-sm'
                 }`}>
-                  <div className="flex items-start justify-between gap-3 mb-2.5">
+                  <div className="flex items-start justify-between gap-3 mb-2">
                     <div className="flex items-center gap-2.5">
                       <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                         formData.lat && formData.lng 
@@ -829,7 +873,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                         <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
                           {formData.lat && formData.lng 
                             ? `${formData.lat.toFixed(5)}, ${formData.lng.toFixed(5)}`
-                            : 'Enciende el GPS de tu teléfono para fijar la entrega exacta.'}
+                            : 'Enciende el GPS para fijar tu casa o toca el mapa.'}
                         </p>
                       </div>
                     </div>
@@ -871,18 +915,16 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                     </div>
                   )}
 
-                  {!formData.lat && gpsStatus !== 'error' && (
-                    <div className="mt-2 text-[10px] text-slate-500 flex items-center gap-1">
-                      <MapPin size={11} className="text-slate-400 shrink-0" />
-                      <span>O también puedes tocar directamente en el mapa para marcar tu casa.</span>
-                    </div>
-                  )}
+                  <div className="mt-2 text-[10px] text-slate-500 flex items-center gap-1">
+                    <MapPin size={11} className="text-slate-400 shrink-0" />
+                    <span>Toca cualquier punto del mapa o arrastra el pin azul para moverlo.</span>
+                  </div>
                 </div>
                 
-                <div className="h-[200px] w-full rounded-2xl overflow-hidden border border-slate-200 relative z-0 shadow-sm">
+                <div className="h-[220px] w-full rounded-2xl overflow-hidden border border-slate-200 relative z-0 shadow-sm">
                   <MapContainer 
-                    center={formData.lat && formData.lng ? [formData.lat, formData.lng] : [10.1833, -67.4500]} 
-                    zoom={formData.lat && formData.lng ? 16 : 12} 
+                    center={formData.lat && formData.lng ? [formData.lat, formData.lng] : [10.1863, -67.4594]} 
+                    zoom={formData.lat && formData.lng ? 16 : 14} 
                     style={{ height: '100%', width: '100%' }}
                   >
                     <TileLayer 
@@ -901,6 +943,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
                   </MapContainer>
                 </div>
               </div>
+              )}
             </motion.div>
           )}
 
@@ -931,115 +974,26 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
           )}
 
           {step === 4 && (
-            <motion.div key="step4" initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-2">
-              {isInstallingApp ? (
-                /* Pantalla de Instalación en Progreso con Animación de 4 Segundos */
-                <div className="py-6 px-4 bg-gradient-to-b from-amber-500/10 via-white to-amber-500/5 rounded-3xl border-2 border-amber-400/80 shadow-lg text-center">
-                  {/* Logo palpitante de Axon Market */}
-                  <div className="relative w-24 h-24 mx-auto mb-4 flex items-center justify-center">
-                    <div className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping"></div>
-                    <img 
-                      src="/axonmarket-logo-icon.png" 
-                      alt="Axon Market" 
-                      className="w-20 h-20 rounded-2xl shadow-md border-2 border-amber-400 relative z-10 object-cover"
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                    />
-                  </div>
-
-                  <h3 className="text-lg font-black text-slate-900 tracking-tight mb-1 flex items-center justify-center gap-1.5">
-                    <Sparkles size={18} className="text-amber-500" />
-                    <span>Instalando Axon Market</span>
-                  </h3>
-                  <p className="text-xs text-slate-600 font-medium max-w-xs mx-auto mb-5 min-h-[32px]">
-                    {installPhaseText}
-                  </p>
-
-                  {/* Barra de Progreso Dinámica */}
-                  <div className="w-full bg-slate-100 rounded-full h-3.5 p-0.5 border border-slate-200 overflow-hidden mb-2 relative">
-                    <div 
-                      className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 h-full rounded-full transition-all duration-150 ease-out flex items-center justify-end pr-1"
-                      style={{ width: `${installProgress}%` }}
-                    >
-                      <div className="w-2 h-2 rounded-full bg-white shadow-xs"></div>
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center text-[11px] font-black text-amber-700 px-1">
-                    <span>Configurando PWA</span>
-                    <span>{installProgress}%</span>
-                  </div>
-
-                  <p className="text-[11px] text-slate-400 mt-4 italic">
-                    Te estamos transfiriendo a la aplicación automáticamente...
-                  </p>
-                </div>
-              ) : (
-                /* Pantalla de Perfil Completado + Botón de Instalación Premium con Logo */
-                <>
-                  <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center mb-3 border border-emerald-200 shadow-sm">
-                    <Check size={32} className="stroke-[2.5]" />
-                  </div>
-                  <h3 className="text-xl font-bold text-slate-900 tracking-tight mb-1">¡Tu perfil está completado! 🎉</h3>
-                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed mb-5">
-                    Hemos registrado tus datos para tus pedidos y compras en Axon Market.
-                  </p>
-
-                  {/* Tarjeta de Descarga de App Móvil Premium */}
-                  <div className="bg-gradient-to-br from-amber-500/15 via-orange-500/5 to-amber-500/10 border-2 border-amber-400/90 rounded-3xl p-4 text-left shadow-md relative overflow-hidden">
-                    <div className="flex items-center gap-3.5 mb-3">
-                      <div className="w-14 h-14 rounded-2xl bg-white shadow-md border border-amber-300 p-1 shrink-0 flex items-center justify-center overflow-hidden">
-                        <img 
-                          src="/axonmarket-logo-icon.png" 
-                          alt="Logo Axon Market" 
-                          className="w-full h-full object-cover rounded-xl"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">
-                            App Oficial
-                          </span>
-                          <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                            ✓ Verificada
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-black text-slate-900 truncate">Axon Market Móvil</h4>
-                        <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
-                          Acceso rápido en 1 toque, seguimiento de pedidos y ofertas exclusivas.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-2 mt-4">
-                      <button
-                        type="button"
-                        onClick={handleInstallPWA}
-                        className="w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black py-3 px-4 rounded-2xl text-xs md:text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-orange-500/30 active:scale-98 transition-all cursor-pointer border border-amber-400/50"
-                      >
-                        <Download size={18} className="stroke-[2.5]" />
-                        <span>Instalar Axon Market en mi Teléfono</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onComplete && savedCustomerData) onComplete(savedCustomerData);
-                          if (onClose) onClose();
-                        }}
-                        className="w-full py-2.5 bg-white/80 hover:bg-white text-slate-700 hover:text-slate-900 font-bold rounded-xl text-xs border border-slate-200/90 transition-colors cursor-pointer text-center"
-                      >
-                        Continuar en el Navegador
-                      </button>
-                    </div>
-
-                    {showIosGuide && (
-                      <div className="mt-3 p-2.5 bg-white/95 rounded-xl border border-amber-200 text-[11px] text-slate-700 leading-tight">
-                        📲 <strong>En iPhone/iPad:</strong> Toca el botón <strong>Compartir</strong> <span className="font-mono">[↑]</span> en Safari y selecciona <strong>"Agregar a pantalla de inicio"</strong>.
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
+            <motion.div key="step4" initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-4 space-y-5">
+              <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center border border-emerald-200 shadow-sm">
+                <Check size={32} className="stroke-[2.5]" />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xl font-black text-slate-900 tracking-tight">¡Tu perfil está completado! 🎉</h3>
+                <p className="text-sm text-slate-600 max-w-xs mx-auto leading-relaxed">
+                  Gracias por registrarte en <strong>AxonMarket</strong>. Ahora disfruta de la tienda, ofertas exclusivas y entregas rápidas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onComplete && savedCustomerData) onComplete(savedCustomerData);
+                  if (onClose) onClose();
+                }}
+                className="w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
+              >
+                <span>Disfrutar de la Tienda</span>
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
