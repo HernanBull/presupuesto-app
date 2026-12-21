@@ -628,15 +628,15 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
   const storageKey = `${LOCAL_STORAGE_PREFIX}comment_reactions_${commentId}`;
   let currentReactions = {};
 
-  // 1. Obtener reacciones actuales desde Supabase para no sobrescribir las de otros usuarios
+  // 1. Obtener reacciones actuales desde Supabase y combinar con caché local
   try {
-    const { data: serverRow } = await supabase
+    const { data: serverRow, error: selErr } = await supabase
       .from('ecommerce_post_comments')
       .select('reactions')
       .eq('id', commentId)
       .maybeSingle();
 
-    if (serverRow?.reactions) {
+    if (!selErr && serverRow?.reactions) {
       if (typeof serverRow.reactions === 'string') {
         try { currentReactions = JSON.parse(serverRow.reactions); } catch { currentReactions = {}; }
       } else if (typeof serverRow.reactions === 'object') {
@@ -645,12 +645,15 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
     }
   } catch {}
 
-  if (Object.keys(currentReactions).length === 0) {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) currentReactions = JSON.parse(raw);
-    } catch {}
-  }
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const localMap = JSON.parse(raw);
+      if (localMap && typeof localMap === 'object') {
+        currentReactions = { ...localMap, ...currentReactions };
+      }
+    }
+  } catch {}
 
   const previousReaction = currentReactions[userKey];
   if (previousReaction === reactionType) {
@@ -665,10 +668,13 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
 
   // 2. Persistir en Supabase para todos los usuarios
   try {
-    await supabase
+    const { error: updErr } = await supabase
       .from('ecommerce_post_comments')
       .update({ reactions: currentReactions })
       .eq('id', commentId);
+    if (updErr) {
+      console.warn('No se pudo actualizar reactions en ecommerce_post_comments:', updErr.message);
+    }
   } catch {}
 
   // 3. Emitir por Realtime Broadcast para actualización inmediata en otros dispositivos

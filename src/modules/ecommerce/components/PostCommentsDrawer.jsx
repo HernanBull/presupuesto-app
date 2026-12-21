@@ -301,7 +301,7 @@ export default function PostCommentsDrawer({
     }
     const keyToUse = currentUserKey;
 
-    // Actualización optimista inmediata en estado para respuesta instantánea
+    // Actualización optimista inmediata en estado para respuesta instantánea (sin escribir localStorage antes de toggleCommentReaction)
     setComments(prev => prev.map(c => {
       if (c.id !== commentId) return c;
       const current = { ...(c.reactions || {}) };
@@ -310,19 +310,21 @@ export default function PostCommentsDrawer({
       } else {
         current[keyToUse] = reactionType;
       }
-      try {
-        localStorage.setItem(`axon_social_comment_reactions_${commentId}`, JSON.stringify(current));
-      } catch {}
       return { ...c, reactions: current };
     }));
 
     try {
-      await toggleCommentReaction({
+      const updatedReactions = await toggleCommentReaction({
         commentId,
         postId: effectivePostId,
         reactionType,
         userKey: keyToUse
       });
+      if (updatedReactions && typeof updatedReactions === 'object') {
+        setComments(prev => prev.map(c => (
+          String(c.id) === String(commentId) ? { ...c, reactions: updatedReactions } : c
+        )));
+      }
     } catch (err) {
       console.error('Error guardando reacción:', err);
     }
