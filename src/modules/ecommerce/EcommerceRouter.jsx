@@ -119,8 +119,13 @@ const MerchantGuard = () => {
       .eq('id', isMerchantLogged)
       .maybeSingle()
       .then(({ data: ws, error }) => {
-        if (!error && ws) {
-          // Modelo por pedido entregado ($0.20 USD c/u): no bloquear por vencimiento de 7 días
+        if (!error && !ws) {
+          // Si el comercio fue eliminado en Supabase, limpiar sesión fantasma del dispositivo
+          localStorage.removeItem('activeWorkspace');
+          localStorage.removeItem('storeSlug');
+          setExpiredWs('deleted');
+        } else if (!error && ws) {
+          // Modelo por pedido entregado ($0.20 USD c/u): acceso gratuito sin bloqueo por días
           checkMerchantPlanStatus(ws);
         }
         setCheckingPlan(false);
@@ -144,22 +149,13 @@ const MerchantGuard = () => {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-50 dark:bg-zinc-950 p-6 select-none">
         <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mb-3" />
-        <span className="text-xs font-bold text-slate-500 animate-pulse">Verificando suscripción VIP...</span>
+        <span className="text-xs font-bold text-slate-500 animate-pulse">Cargando panel del comercio...</span>
       </div>
     );
   }
 
-  if (expiredWs) {
-    return (
-      <MerchantPlanExpiredView 
-        workspace={expiredWs} 
-        onLogout={() => {
-          localStorage.removeItem('activeWorkspace');
-          localStorage.removeItem('storeSlug');
-          window.location.href = '/merchant/login';
-        }} 
-      />
-    );
+  if (expiredWs === 'deleted') {
+    return <Navigate to="/merchant/login" replace />;
   }
 
   return <Outlet />;

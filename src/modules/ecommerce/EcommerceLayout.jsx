@@ -842,8 +842,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                   onClick={() => navigate('/pos?view=pos')}
                   title="Vender · Mostrador POS"
                   className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${currentView === 'pos'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
+                    ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
+                    : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
                     }`}
                 >
                   <div className={`p-1.5 rounded-xl ${currentView === 'pos' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 dark:text-zinc-400'}`}>
@@ -859,8 +859,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                   onClick={() => navigate('/pos?view=orders')}
                   title="Pedidos y Entregas"
                   className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group relative ${currentView === 'orders'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
+                    ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
+                    : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
                     }`}
                 >
                   <Receipt size={20} className={currentView === 'orders' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
@@ -879,8 +879,8 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
                   onClick={() => navigate('/pos?view=shifts')}
                   title="Caja, Turnos y Arqueos"
                   className={`w-full py-3 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer group ${currentView === 'shifts'
-                      ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
-                      : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
+                    ? 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 font-bold border border-orange-200/80 shadow-xs'
+                    : 'text-slate-500 hover:text-orange-600 hover:bg-orange-50/50 dark:hover:bg-zinc-800'
                     }`}
                 >
                   <DollarSign size={20} className={currentView === 'shifts' ? 'text-orange-600 dark:text-orange-400' : 'group-hover:scale-110 group-hover:text-orange-600 transition-transform text-slate-600 dark:text-zinc-400'} />
@@ -1578,7 +1578,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       {/* ========================================================
           PANTALLA DE BLOQUEO POR TRIAL EXPIRADO
           ======================================================== */}
-      {isTrialExpired && workspaceStatus !== 'Activo' && (
+      {false && isTrialExpired && workspaceStatus !== 'Activo' && (
         <div className="fixed inset-0 z-[99990] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-white/10 rounded-3xl max-w-md w-full p-6 sm:p-7 text-center shadow-2xl space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 mx-auto flex items-center justify-center">
