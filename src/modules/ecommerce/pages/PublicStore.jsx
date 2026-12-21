@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Calendar, ShoppingCart, LayoutTemplate, Image as ImageIcon, Calculator, ChevronRight, Heart, X, Plus, Minus, ShoppingBag, ArrowLeft, Lock, Store, User, UserPlus, Zap, Package, ArrowRight, Loader2, Tag, Pen, Smartphone, UploadCloud, ShieldCheck, Hash, MapPin, Map as MapIcon, CreditCard, Star, CheckCircle, CheckCircle2, Clock, Trash2, Building2, Eye, EyeOff, Link, Camera, ChevronLeft, MoreHorizontal, Bike, ChefHat, MessageCircle, Music2, Search, Grid, Menu, Play, ExternalLink, RefreshCw, Repeat, AlertTriangle, Check, Copy, Palette, Sparkles, RotateCcw, Info, Film, Video, Briefcase, FileText, Download, CheckSquare, Square, CornerDownRight, Edit2, LayoutGrid, FolderTree, Boxes, Maximize2, ClipboardList, Target } from 'lucide-react';
+import { Calendar, ShoppingCart, LayoutTemplate, Image as ImageIcon, Calculator, ChevronRight, Heart, X, Plus, Minus, ShoppingBag, ArrowLeft, Lock, Store, User, UserPlus, Zap, Package, ArrowRight, Loader2, Tag, Pen, Smartphone, UploadCloud, ShieldCheck, Hash, MapPin, Map as MapIcon, CreditCard, Star, CheckCircle, CheckCircle2, Clock, Trash2, Building2, Eye, EyeOff, Link, Camera, ChevronLeft, MoreHorizontal, Bike, ChefHat, MessageCircle, Music2, Search, Grid, Menu, Play, ExternalLink, RefreshCw, Repeat, AlertTriangle, Check, Copy, Palette, Sparkles, RotateCcw, Info, Film, Video, Briefcase, FileText, Download, CheckSquare, Square, CornerDownRight, Edit2, LayoutGrid, FolderTree, Boxes, Maximize2, ClipboardList, Target, Home } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
@@ -5319,104 +5319,107 @@ export default function PublicStore() {
           </div>
         )}
 
-        {/* PRODUCTOS - VISTA 2 COLUMNAS ESTILO POS KIOSCO Y APP MODERNA */}
+        {/* PRODUCTOS - DISEÑO ESTILO MEESHO: COLUMNA VERTICAL DE CATEGORÍAS GENERALES + SUBCATEGORÍAS Y 3 COLUMNAS DE PRODUCTOS */}
         {currentPage === 'products' && (() => {
           return (
-            <div className="flex-1 flex flex-col w-full bg-slate-50 min-h-screen pb-20">
-              <div className="max-w-[1600px] mx-auto w-full flex px-2 sm:px-4 md:px-6 py-3 gap-2.5 sm:gap-4 items-start">
+            <div className="flex-1 flex flex-col w-full bg-white min-h-screen pb-24">
+              <div className="max-w-[1600px] mx-auto w-full flex items-start flex-1">
                 
-                {/* ═══ COLUMNA 1: SIDEBAR VERTICAL DE SUBCATEGORÍAS (CUADRADOS REDONDEADOS) ═══ */}
-                <aside className="w-20 sm:w-24 shrink-0 sticky top-[53px] self-start py-1">
-                  <div className="flex flex-col items-center gap-3 bg-white/95 backdrop-blur-xs rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs max-h-[calc(100vh-100px)] overflow-y-auto scrollbar-hide no-scrollbar">
+                {/* ═══ COLUMNA 1: SIDEBAR VERTICAL DE CATEGORÍAS GENERALES (ESTILO MEESHO) ═══ */}
+                <aside className="w-[82px] sm:w-24 shrink-0 sticky top-[53px] self-start bg-slate-50/90 border-r border-slate-200/80 min-h-[calc(100vh-53px)] max-h-[calc(100vh-53px)] overflow-y-auto scrollbar-hide no-scrollbar">
+                  <div className="flex flex-col divide-y divide-slate-200/60">
                     
-                    {/* Botón Maestro General (Todas las categorías y subcategorías) */}
+                    {/* Botón Superior: Popular (Todas las categorías) */}
                     <button
                       type="button"
                       onClick={() => {
                         setActiveMainCategory('Todas');
                         setActiveSubCategory('Todos');
                       }}
-                      className="group flex flex-col items-center gap-1 cursor-pointer w-full select-none"
+                      className={`relative flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 cursor-pointer w-full select-none transition-colors ${
+                        activeMainCategory === 'Todas'
+                          ? 'bg-white'
+                          : 'hover:bg-white/70'
+                      }`}
                     >
+                      {activeMainCategory === 'Todas' && (
+                        <span
+                          className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full"
+                          style={{ backgroundColor: primaryColor }}
+                        />
+                      )}
                       <div
-                        className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center transition-all ${
-                          activeMainCategory === 'Todas' && activeSubCategory === 'Todos'
-                            ? 'shadow-md scale-102 ring-2 ring-offset-2'
-                            : 'bg-slate-100 hover:bg-slate-200/80 text-slate-600'
-                        }`}
-                        style={activeMainCategory === 'Todas' && activeSubCategory === 'Todos' ? {
-                          backgroundColor: `${primaryColor}15`,
+                        className="w-12 h-12 rounded-full flex items-center justify-center transition-all shadow-2xs"
+                        style={activeMainCategory === 'Todas' ? {
+                          backgroundColor: `${primaryColor}18`,
                           color: primaryColor,
-                          ringColor: primaryColor
-                        } : {}}
+                        } : {
+                          backgroundColor: '#ffffff',
+                          color: '#f59e0b',
+                          border: '1px solid #e2e8f0'
+                        }}
                       >
-                        <Boxes size={26} className={activeMainCategory === 'Todas' && activeSubCategory === 'Todos' ? 'stroke-[2.5]' : 'stroke-2'} />
+                        <Star size={22} className="fill-current" />
                       </div>
-                      <span className={`text-[10px] font-black text-center truncate max-w-[70px] ${
-                        activeMainCategory === 'Todas' && activeSubCategory === 'Todos' ? 'text-slate-900 font-extrabold' : 'text-slate-500'
+                      <span className={`text-[10px] leading-tight text-center ${
+                        activeMainCategory === 'Todas' ? 'font-black text-slate-900' : 'font-semibold text-slate-600'
                       }`}>
-                        General
+                        Popular
                       </span>
                     </button>
 
-                    {currentCategorySubCats.length > 0 && (
-                      <div className="w-8 h-[1px] bg-slate-200 my-0.5"></div>
-                    )}
-
-                    {/* Subcategorías de la categoría activa con imágenes a cuadro completo */}
-                    {currentCategorySubCats.map((sc) => {
-                      const isSubActive = (activeSubCategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase();
-                      const subImg = sc.imageUrl || products.find(p => 
-                        (activeMainCategory === 'Todas' || (p.category || '').trim().toLowerCase() === activeMainCategory.trim().toLowerCase()) && 
-                        (p.subcategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase() && 
-                        p.image_url
-                      )?.image_url;
+                    {/* Categorías Generales en Columna Vertical */}
+                    {allGeneralCategoryNames.map((mc) => {
+                      const customCat = storeCustomCategories.find(c => (typeof c === 'string' ? c : c?.name || '').trim().toLowerCase() === mc.trim().toLowerCase());
+                      const catImg = (typeof customCat === 'object' ? (customCat?.imageUrl || customCat?.image_url) : null) ||
+                        products.find(p => (p.category || '').trim().toLowerCase() === mc.trim().toLowerCase() && p.image_url)?.image_url;
+                      const isActive = (activeMainCategory || '').trim().toLowerCase() === mc.trim().toLowerCase();
 
                       return (
                         <button
-                          key={sc.name}
+                          key={mc}
                           type="button"
                           onClick={() => {
-                            if (activeSubCategory.trim().toLowerCase() === sc.name.trim().toLowerCase()) {
-                              setActiveSubCategory('Todos');
-                            } else {
-                              setActiveSubCategory(sc.name);
-                            }
+                            setActiveMainCategory(mc);
+                            setActiveSubCategory('Todos');
                           }}
-                          className="group flex flex-col items-center gap-1 cursor-pointer w-full select-none"
+                          className={`relative flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 cursor-pointer w-full select-none transition-colors ${
+                            isActive ? 'bg-white' : 'hover:bg-white/70'
+                          }`}
                         >
+                          {isActive && (
+                            <span
+                              className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full"
+                              style={{ backgroundColor: primaryColor }}
+                            />
+                          )}
                           <div
-                            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden flex items-center justify-center relative transition-all ${
-                              isSubActive
-                                ? 'shadow-md ring-2 ring-offset-2 scale-102'
-                                : 'border border-slate-200/90 hover:border-slate-300 bg-white'
+                            className={`w-12 h-12 rounded-full overflow-hidden flex items-center justify-center shrink-0 transition-all ${
+                              isActive
+                                ? 'ring-2 ring-offset-1 shadow-xs'
+                                : 'bg-white border border-slate-200/80'
                             }`}
-                            style={isSubActive ? { ringColor: primaryColor } : {}}
+                            style={isActive ? { ringColor: primaryColor } : {}}
                           >
-                            {subImg ? (
+                            {catImg ? (
                               <img
-                                src={resolveImageUrl(subImg)}
-                                alt={sc.name}
+                                src={resolveImageUrl(catImg)}
+                                alt={mc}
                                 className="w-full h-full object-cover" loading="lazy" decoding="async"
                               />
                             ) : (
-                              <div
-                                className="w-full h-full flex items-center justify-center font-black text-base uppercase"
-                                style={{
-                                  backgroundColor: isSubActive ? `${primaryColor}20` : '#f1f5f9',
-                                  color: isSubActive ? primaryColor : '#64748b'
-                                }}
+                              <span
+                                className="text-xs font-black uppercase"
+                                style={{ color: isActive ? primaryColor : '#64748b' }}
                               >
-                                {sc.name.substring(0, 2)}
-                              </div>
+                                {mc.substring(0, 2)}
+                              </span>
                             )}
                           </div>
-                          <span
-                            className={`text-[10px] font-bold text-center leading-tight line-clamp-2 max-w-[72px] ${
-                              isSubActive ? 'text-slate-900 font-black' : 'text-slate-600'
-                            }`}
-                          >
-                            {sc.name}
+                          <span className={`text-[10px] leading-tight text-center line-clamp-2 max-w-[72px] ${
+                            isActive ? 'font-black text-slate-900' : 'font-semibold text-slate-600'
+                          }`}>
+                            {mc}
                           </span>
                         </button>
                       );
@@ -5424,282 +5427,271 @@ export default function PublicStore() {
                   </div>
                 </aside>
 
-                {/* ═══ COLUMNA 2: CATEGORÍAS GENERALES HORIZONTALES Y PRODUCTOS ═══ */}
-                <div className="flex-1 min-w-0">
-                   
-                   {/* Barra Horizontal Superior de Categorías Generales (Hacia la derecha, sin barra fea) */}
-                   <div className="bg-white p-2 sm:p-2.5 rounded-2xl shadow-xs border border-zinc-200/80 mb-3.5 relative overflow-hidden">
-                     <div 
-                       className="flex items-center gap-2.5 overflow-x-auto scrollbar-hide no-scrollbar py-1 scroll-smooth"
-                       onWheel={(e) => {
-                         if (e.deltaY !== 0) {
-                           e.currentTarget.scrollLeft += e.deltaY;
-                         }
-                       }}
-                     >
-                       {/* Categorías Generales con Foto Cuadrada Redondeada y Nombre (Sin duplicar botón Todas) */}
-                       {allGeneralCategoryNames.map((mc) => {
-                         const customCat = storeCustomCategories.find(c => (typeof c === 'string' ? c : c?.name || '').trim().toLowerCase() === mc.trim().toLowerCase());
-                         const catImg = (typeof customCat === 'object' ? (customCat?.imageUrl || customCat?.image_url) : null) ||
-                           products.find(p => (p.category || '').trim().toLowerCase() === mc.trim().toLowerCase() && p.image_url)?.image_url;
-                         const isActive = (activeMainCategory || '').trim().toLowerCase() === mc.trim().toLowerCase();
+                {/* ═══ COLUMNA 2: SUBCATEGORÍAS Y PRODUCTOS COMERCIALES EN 3 COLUMNAS ═══ */}
+                <div className="flex-1 min-w-0 px-2.5 sm:px-4 py-3 space-y-3.5">
+                  
+                  {/* Encabezado de Sección */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        {activeMainCategory === 'Todas' ? 'POPULAR' : activeMainCategory}
+                      </p>
+                      <h2 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
+                        {activeMainCategory === 'Todas' ? 'Productos Populares' : `Categoría: ${activeMainCategory}`}
+                      </h2>
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded-full shrink-0">
+                      {catalogProducts.length} {catalogProducts.length === 1 ? 'ítem' : 'ítems'}
+                    </span>
+                  </div>
 
-                         return (
-                           <button
-                             key={mc}
-                             type="button"
-                             onClick={() => {
-                               if (activeMainCategory.trim().toLowerCase() === mc.trim().toLowerCase()) {
-                                 setActiveMainCategory('Todas');
-                                 setActiveSubCategory('Todos');
-                               } else {
-                                 setActiveMainCategory(mc);
-                                 setActiveSubCategory('Todos');
-                               }
-                             }}
-                             className={`group flex items-center gap-2.5 px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 transition-all cursor-pointer select-none ${
-                               isActive
-                                 ? 'shadow-xs scale-102 ring-2 ring-offset-1'
-                                 : 'bg-white hover:bg-slate-50 text-slate-700 border-zinc-200/90'
-                             }`}
-                             style={isActive ? {
-                               backgroundColor: `${primaryColor}15`,
-                               borderColor: primaryColor,
-                               color: primaryColor,
-                               ringColor: primaryColor
-                             } : {}}
-                           >
-                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg overflow-hidden flex items-center justify-center shrink-0 bg-slate-100 border border-slate-200/80 shadow-2xs">
-                               {catImg ? (
-                                 <img
-                                   src={resolveImageUrl(catImg)}
-                                   alt={mc}
-                                   className="w-full h-full object-cover" loading="lazy" decoding="async"
-                                 />
-                               ) : (
-                                 <span className="text-xs font-black uppercase text-slate-600">
-                                   {mc.substring(0, 2)}
-                                 </span>
-                               )}
-                             </div>
-                             <span className="font-extrabold whitespace-nowrap text-xs md:text-sm">{mc}</span>
-                           </button>
-                         );
-                       })}
-                     </div>
-                   </div>
-
-                   {catalogProducts.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3.5 md:gap-5">
-                      {catalogProducts.map((p, i) => (
-                        <div 
-                          key={p.id}
-                          id={`product-card-${p.id}`}
-                          onClick={() => { if ((p.stock_vitrina || 0) > 0) openProductModal(p); }}
-                          className={`group bg-white rounded-2xl border border-zinc-200 shadow-sm hover:border-amber-300 overflow-hidden flex flex-col relative ${(p.stock_vitrina || 0) <= 0 ? 'opacity-50 grayscale cursor-not-allowed' : 'cursor-pointer'}`}
+                  {/* Subcategorías creadas dentro de la categoría general */}
+                  {currentCategorySubCats.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-extrabold text-slate-700">Subcategorías</p>
+                      <div className="flex items-start gap-2.5 overflow-x-auto pb-1 scrollbar-hide no-scrollbar">
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubCategory('Todos')}
+                          className="flex flex-col items-center gap-1 shrink-0 w-16 cursor-pointer select-none"
                         >
-                          {/* Top Badges */}
-                          {Boolean(p.is_offer) && (
-                            <div className={`absolute top-2 left-2 z-10 text-white text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm ${
-                              p.metadata?.is_combo 
-                                ? 'bg-gradient-to-r from-purple-600 to-indigo-600' 
-                                : 'bg-gradient-to-r from-red-500 to-amber-500'
-                            }`}>
-                              {p.metadata?.is_combo 
-                                ? (p.metadata?.combo_badge || '🎁 COMBO') 
-                                : (p.metadata?.offer_badge || 'Oferta')}
-                            </div>
-                          )}
-                          {(p.stock_vitrina || 0) <= 0 && (
-                            <div className="absolute inset-0 bg-black/10 backdrop-blur-[1px] flex items-center justify-center z-20">
-                              <span className="text-white text-xs font-bold uppercase tracking-widest bg-red-600/90 px-3 py-1.5 rounded-lg shadow-lg">Agotado</span>
-                            </div>
-                          )}
-
-                          {/* Image con encuadre total sin margen blanco y toque para zoom */}
-                          <div 
-                            className="w-full aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center border-b border-zinc-100 cursor-zoom-in"
-                            onClick={(e) => {
-                              if (p.image_url) {
-                                e.stopPropagation();
-                                setExpandedImage(resolveImageUrl(p.image_url));
-                              }
-                            }}
-                            title="Toca para ampliar foto"
+                          <div
+                            className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all ${
+                              activeSubCategory === 'Todos'
+                                ? 'shadow-xs ring-2 ring-offset-1'
+                                : 'bg-slate-50 border-slate-200 text-slate-500'
+                            }`}
+                            style={activeSubCategory === 'Todos' ? {
+                              backgroundColor: `${primaryColor}15`,
+                              borderColor: primaryColor,
+                              color: primaryColor,
+                              ringColor: primaryColor
+                            } : {}}
                           >
-                            {p.image_url ? (
-                              <img id={`product-img-${p.id}`} src={resolveImageUrl(p.image_url)} alt={p.name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-zinc-300 bg-slate-50">
-                                <Package size={36} className="stroke-[1.5]" />
-                              </div>
-                            )}
-
-                            {/* Badge de fotos múltiples */}
-                            {((Array.isArray(p.images) && p.images.length > 1) || (Array.isArray(p.metadata?.images) && p.metadata.images.length > 1)) && (
-                              <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-xs text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-1 shadow-sm">
-                                <ImageIcon size={10} />
-                                <span>{(p.images || p.metadata?.images)?.length || 0}</span>
-                              </div>
-                            )}
+                            <LayoutGrid size={18} />
                           </div>
-                          
-                          {/* Info */}
-                          <div className="p-3 flex flex-col flex-1">
-                            <h3 className="font-semibold text-zinc-800 text-sm line-clamp-2 leading-tight mb-1 min-h-[40px]">{p.name}</h3>
-                            {p.metadata?.is_combo && Array.isArray(p.metadata?.combo_items) && (
-                              <div className="mb-2">
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-700 bg-orange-50 border border-orange-200/80 px-2 py-0.5 rounded-md">
-                                  🎁 Incluye {p.metadata.combo_items.length} artículos
-                                </span>
+                          <span className={`text-[10px] text-center leading-tight line-clamp-1 ${
+                            activeSubCategory === 'Todos' ? 'font-black text-slate-900' : 'font-medium text-slate-600'
+                          }`}>
+                            Todas
+                          </span>
+                        </button>
+
+                        {currentCategorySubCats.map((sc) => {
+                          const isSubActive = (activeSubCategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase();
+                          const subImg = sc.imageUrl || products.find(p =>
+                            (activeMainCategory === 'Todas' || (p.category || '').trim().toLowerCase() === activeMainCategory.trim().toLowerCase()) &&
+                            (p.subcategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase() &&
+                            p.image_url
+                          )?.image_url;
+
+                          return (
+                            <button
+                              key={sc.name}
+                              type="button"
+                              onClick={() => {
+                                if (isSubActive) setActiveSubCategory('Todos');
+                                else setActiveSubCategory(sc.name);
+                              }}
+                              className="flex flex-col items-center gap-1 shrink-0 w-16 cursor-pointer select-none"
+                            >
+                              <div
+                                className={`w-12 h-12 rounded-full overflow-hidden flex items-center justify-center border transition-all ${
+                                  isSubActive
+                                    ? 'shadow-xs ring-2 ring-offset-1'
+                                    : 'bg-slate-50 border-slate-200'
+                                }`}
+                                style={isSubActive ? { borderColor: primaryColor, ringColor: primaryColor } : {}}
+                              >
+                                {subImg ? (
+                                  <img src={resolveImageUrl(subImg)} alt={sc.name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
+                                ) : (
+                                  <span className="text-[11px] font-black uppercase text-slate-600">
+                                    {sc.name.substring(0, 2)}
+                                  </span>
+                                )}
+                              </div>
+                              <span className={`text-[10px] text-center leading-tight line-clamp-2 ${
+                                isSubActive ? 'font-black text-slate-900' : 'font-medium text-slate-600'
+                              }`}>
+                                {sc.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Grilla de 3 Columnas para Productos Comerciales */}
+                  {catalogProducts.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+                      {catalogProducts.map((p) => {
+                        const qty = Number(p.stock_vitrina) || 0;
+                        const isOutOfStock = qty <= 0;
+                        const effectivePrice = p.is_offer ? Number(p.discount_price || p.price) : Number(p.price);
+                        const classificationLabel = p.subcategory || p.category || 'General';
+
+                        return (
+                          <div
+                            key={p.id}
+                            id={`product-card-${p.id}`}
+                            onClick={() => { if (!isOutOfStock) openProductModal(p); }}
+                            className={`group bg-white rounded-xl border border-zinc-200/90 shadow-2xs hover:border-orange-300 overflow-hidden flex flex-col relative transition-all ${isOutOfStock ? 'opacity-55 grayscale cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            {/* Badge de Oferta / Combo */}
+                            {Boolean(p.is_offer) && (
+                              <div className={`absolute top-1.5 left-1.5 z-10 text-white text-[8px] sm:text-[9px] font-black uppercase px-1.5 py-0.5 rounded shadow-xs ${
+                                p.metadata?.is_combo
+                                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600'
+                                  : 'bg-gradient-to-r from-red-500 to-amber-500'
+                              }`}>
+                                {p.metadata?.is_combo ? 'COMBO' : 'OFERTA'}
                               </div>
                             )}
 
-                            {/* Fila Superior: Precio (Subido aquí, libre y sin interferencia con el botón +) */}
-                            <div className="mb-2 min-w-0">
-                              {isUserAllowedToSeePrices ? (
-                                p.is_offer ? (
-                                  <div className="flex flex-col min-w-0">
-                                    <div className="flex items-baseline gap-1">
-                                      <p className="font-extrabold text-sm sm:text-base text-zinc-900 leading-none truncate">${Number(p.discount_price || p.price).toFixed(2)}</p>
-                                      <span className="text-[10px] text-zinc-500 font-semibold truncate">/ {p.unit_type || p.unit || 'und'}</span>
-                                    </div>
-                                    <p className="text-[10px] text-zinc-400 line-through mt-0.5">${Number(p.price).toFixed(2)}</p>
-                                    {p.metadata?.offer_limit_qty && (
-                                      <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded mt-0.5 inline-block truncate">
-                                        Máx. {p.metadata.offer_limit_qty} por pedido
+                            {isOutOfStock && (
+                              <div className="absolute inset-0 bg-black/15 backdrop-blur-[1px] flex items-center justify-center z-20">
+                                <span className="text-white text-[9px] font-black uppercase tracking-wider bg-red-600/90 px-2 py-1 rounded shadow">Agotado</span>
+                              </div>
+                            )}
+
+                            {/* Imagen cuadrada */}
+                            <div
+                              className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center border-b border-zinc-100"
+                              onClick={(e) => {
+                                if (p.image_url) {
+                                  e.stopPropagation();
+                                  setExpandedImage(resolveImageUrl(p.image_url));
+                                }
+                              }}
+                            >
+                              {p.image_url ? (
+                                <img
+                                  id={`product-img-${p.id}`}
+                                  src={resolveImageUrl(p.image_url)}
+                                  alt={p.name}
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                  decoding="async"
+                                />
+                              ) : (
+                                <Package size={24} className="text-zinc-300 stroke-[1.5]" />
+                              )}
+                            </div>
+
+                            {/* Info compacta: Nombre, Clasificación, Precio y Botón Agregar */}
+                            <div className="p-1.5 sm:p-2.5 flex flex-col flex-1 justify-between gap-1">
+                              <div>
+                                <h3 className="font-bold text-zinc-900 text-[11px] sm:text-xs line-clamp-2 leading-tight min-h-[28px]">
+                                  {p.name}
+                                </h3>
+                                <p className="text-[9px] sm:text-[10px] font-semibold text-slate-500 truncate mt-0.5">
+                                  {classificationLabel}
+                                </p>
+                              </div>
+
+                              <div className="pt-1 space-y-1.5">
+                                {/* Precio */}
+                                {isUserAllowedToSeePrices ? (
+                                  <div className="flex items-baseline gap-1 flex-wrap">
+                                    <span className="font-black text-xs sm:text-sm text-zinc-900 leading-none">
+                                      ${effectivePrice.toFixed(2)}
+                                    </span>
+                                    {p.is_offer && (
+                                      <span className="text-[9px] text-zinc-400 line-through">
+                                        ${Number(p.price).toFixed(2)}
                                       </span>
                                     )}
                                   </div>
                                 ) : (
-                                  <div className="flex items-baseline gap-1">
-                                    <p className="font-extrabold text-sm sm:text-base text-zinc-900 leading-none truncate">${Number(p.price).toFixed(2)}</p>
-                                    <span className="text-[10px] text-zinc-500 font-semibold truncate">/ {p.unit_type || p.unit || 'und'}</span>
-                                  </div>
-                                )
-                              ) : (
-                                <button onClick={(e) => { e.stopPropagation(); setShowAuthModal(true); }} className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded truncate">Ver Precio</button>
-                              )}
-                            </div>
-                            
-                            {/* Fila Inferior: Stock disponible a la izquierda, Botón + a la derecha */}
-                            <div className="mt-auto pt-1 flex items-center justify-between gap-1 w-full min-w-0">
-                              <div className="shrink-0">
-                                {(() => {
-                                  const qty = Number(p.stock_vitrina) || 0;
-                                  if (config?.hide_vitrina_stock_count) {
-                                    if (qty > 0) {
-                                      return (
-                                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs" title="Disponible">
-                                          En stock
-                                        </span>
-                                      );
-                                    }
-                                    return (
-                                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200 shadow-2xs" title="Agotado">
-                                        Agotado
-                                      </span>
-                                    );
-                                  }
-                                  if (qty > 5) {
-                                    return (
-                                      <span className="text-xs font-black px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs" title={`Disponible: ${qty}`}>
-                                        {qty}
-                                      </span>
-                                    );
-                                  }
-                                  if (qty > 0) {
-                                    return (
-                                      <span className="text-xs font-black px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs animate-pulse" title={`Pocas unidades: ${qty}`}>
-                                        {qty}
-                                      </span>
-                                    );
-                                  }
-                                  return (
-                                    <span className="text-xs font-black px-2 py-0.5 rounded-md bg-rose-50 text-rose-600 border border-rose-200 shadow-2xs" title="Agotado">
-                                      0
-                                    </span>
-                                  );
-                                })()}
-                              </div>
-                              
-                              {/* Add Button & Quantity Selector Widget (Anti-overflow shrink-0) */}
-                              {isUserAllowedToSeePrices && (p.stock_vitrina || 0) > 0 && (
-                                cart[p.id] > 0 ? (
-                                  <div 
-                                    className="flex items-center gap-1 sm:gap-1.5 border rounded-lg p-0.5 sm:p-1 bg-white shadow-2xs shrink-0 select-none" 
-                                    style={{ backgroundColor: hexToRgba(primaryColor, 0.08), borderColor: hexToRgba(primaryColor, 0.35) }} 
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <button 
-                                      type="button"
-                                      onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }} 
-                                      className="w-5 h-5 sm:w-6 sm:h-6 rounded-md bg-white border border-slate-200/90 flex items-center justify-center shadow-xs text-slate-700 active:scale-90 transition-transform cursor-pointer" 
-                                      style={{ color: primaryColor }}
-                                      title="Disminuir"
-                                    >
-                                      <Minus size={11} className="stroke-[2.5]" />
-                                    </button>
-                                    
-                                    <span className="text-[11px] sm:text-xs font-black min-w-[14px] text-center px-0.5" style={{ color: primaryColor }}>
-                                      {cart[p.id]}
-                                    </span>
-                                    
-                                    <button 
-                                      type="button"
-                                      onClick={(e) => { e.stopPropagation(); if(!storeClosed) addToCart(p.id, p.step_size); }} 
-                                      style={{ backgroundColor: primaryColor, color: primaryTextColor }} 
-                                      className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md flex items-center justify-center shadow-xs active:scale-90 transition-transform cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                      title="Aumentar"
-                                    >
-                                      <Plus size={11} className="stroke-[2.5]" />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button 
+                                  <button
                                     type="button"
-                                    onClick={(e) => { e.stopPropagation(); if(storeClosed) return; addToCart(p.id, p.step_size || 1); }}
-                                    className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center shadow-2xs transition-all hover:scale-105 active:scale-90 cursor-pointer shrink-0 bg-white"
-                                    style={{ borderColor: hexToRgba(primaryColor, 0.4), color: primaryColor }}
-                                    title="Añadir al carrito"
+                                    onClick={(e) => { e.stopPropagation(); setShowAuthModal(true); }}
+                                    className="text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded"
                                   >
-                                    <Plus size={14} className="stroke-[3]" />
+                                    Ver Precio
                                   </button>
-                                )
-                              )}
+                                )}
+
+                                {/* Botón Agregar al Carrito */}
+                                {isUserAllowedToSeePrices && !isOutOfStock && (
+                                  cart[p.id] > 0 ? (
+                                    <div
+                                      className="flex items-center justify-between border rounded-lg p-0.5 bg-white select-none"
+                                      style={{ backgroundColor: hexToRgba(primaryColor, 0.08), borderColor: hexToRgba(primaryColor, 0.35) }}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }}
+                                        className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                                        style={{ color: primaryColor }}
+                                        title="Disminuir"
+                                      >
+                                        <Minus size={10} className="stroke-[2.5]" />
+                                      </button>
+                                      <span className="text-[10px] font-black px-0.5" style={{ color: primaryColor }}>
+                                        {cart[p.id]}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); if (!storeClosed) addToCart(p.id, p.step_size); }}
+                                        style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                                        className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                        title="Aumentar"
+                                      >
+                                        <Plus size={10} className="stroke-[2.5]" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); if (storeClosed) return; addToCart(p.id, p.step_size || 1); }}
+                                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                                      className={`w-full py-1.5 px-1.5 rounded-lg font-extrabold text-[10px] sm:text-[11px] flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition-transform cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                      title="Agregar al carrito"
+                                    >
+                                      <Plus size={11} className="stroke-[2.8]" />
+                                      <span>Agregar</span>
+                                    </button>
+                                  )
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="py-12 px-4 text-center flex flex-col items-center justify-center bg-white rounded-2xl border border-zinc-200/80 shadow-xs max-w-md mx-auto my-6">
-                       <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-3.5 shadow-xs">
-                         <Package size={28} className="stroke-[1.8]" />
-                       </div>
-                       <h3 className="text-base font-bold text-zinc-800 mb-1">No se encontraron productos</h3>
-                       <p className="text-xs text-zinc-500 max-w-xs mb-4">
-                         {searchQuery ? `No hay resultados para "${searchQuery}".` : 'No hay productos disponibles con los filtros actuales.'}
-                       </p>
-                       {(searchQuery || activeSubCategory !== 'Todos' || activeMainCategory !== 'Todas') && (
-                         <button
-                           type="button"
-                           onClick={() => {
-                             setSearchQuery('');
-                             setActiveSubCategory('Todos');
-                             setActiveMainCategory('Todas');
-                           }}
-                           className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-black rounded-xl transition-all shadow-xs active:scale-95 cursor-pointer"
-                         >
-                           Ver todo el catálogo
-                         </button>
-                       )}
+                      <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-3.5 shadow-xs">
+                        <Package size={28} className="stroke-[1.8]" />
+                      </div>
+                      <h3 className="text-base font-bold text-zinc-800 mb-1">No se encontraron productos</h3>
+                      <p className="text-xs text-zinc-500 max-w-xs mb-4">
+                        {searchQuery ? `No hay resultados para "${searchQuery}".` : 'No hay productos disponibles con los filtros actuales.'}
+                      </p>
+                      {(searchQuery || activeSubCategory !== 'Todos' || activeMainCategory !== 'Todas') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setActiveSubCategory('Todos');
+                            setActiveMainCategory('Todas');
+                          }}
+                          className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-black rounded-xl transition-all shadow-xs active:scale-95 cursor-pointer"
+                        >
+                          Ver todo el catálogo
+                        </button>
+                      )}
                     </div>
                   )}
-               </div>
+                </div>
+              </div>
             </div>
-          </div>
-        ); })()}
+          );
+        })()}
 
         {/* MIS COMPRAS (PEDIDOS DEL CLIENTE) - VISTA DENTRO DE LA VITRINA */}
         {currentPage === 'orders' && (
@@ -6979,7 +6971,7 @@ export default function PublicStore() {
               style={currentPage === 'home' ? { color: primaryColor } : { color: '#ffffff' }}
             >
               <Store size={22} className={currentPage === 'home' ? "stroke-[2.4]" : "text-white opacity-95"} style={currentPage === 'home' ? { color: primaryColor } : {}} />
-              <span className={`text-[10px] ${currentPage === 'home' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'home' ? { color: primaryColor } : {}}>{texts?.nav1 || 'Inicio'}</span>
+              <span className={`text-[10px] ${currentPage === 'home' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'home' ? { color: primaryColor } : {}}>{texts?.nav1 === 'Inicio' ? 'Tienda' : (texts?.nav1 || 'Tienda')}</span>
             </button>
             
             <button
@@ -7001,19 +6993,14 @@ export default function PublicStore() {
               <span className={`text-[10px] ${currentPage === 'offers' ? 'font-black' : 'font-bold text-white'}`} style={currentPage === 'offers' ? { color: primaryColor } : {}}>{texts?.nav3 || 'Ofertas'}</span>
             </button>
 
-            {/* 4. Botón para Redes Sociales / Anuncios del Comercio */}
+            {/* 4. Botón Inicio (Portal Consumidor /explorar reciclado de Enminutos) */}
             <button
-              onClick={() => {
-                setCurrentPage('home');
-                setTimeout(() => {
-                  window.scrollTo({ top: 320, behavior: 'smooth' });
-                }, 120);
-              }}
+              onClick={() => navigate('/explorar')}
               className="flex-1 flex flex-col items-center gap-1 p-2 active:scale-90 transition-transform relative cursor-pointer"
-              style={currentPage === 'home' ? { color: primaryColor } : { color: '#ffffff' }}
+              style={{ color: '#ffffff' }}
             >
-              <ShoppingBag size={22} className="text-white opacity-95" />
-              <span className="text-[10px] font-bold text-white">Mercado</span>
+              <Home size={22} className="text-white opacity-95" />
+              <span className="text-[10px] font-bold text-white">Inicio</span>
             </button>
 
             {/* Botón para cerrar la barra al instante y liberar pantalla */}
