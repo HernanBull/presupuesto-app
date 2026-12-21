@@ -623,7 +623,6 @@ export default function SocialFeedCard({
 
     if (newFollowing) {
       toast.success(`Siguiendo a @${storeName}`, {
-        icon: '✨',
         duration: 2000
       });
     }
