@@ -61,7 +61,10 @@ export default function SocialFeedCard({
   const storeSlug = post.store_slug || post.slug;
   const storeName = post.store_name || post.name;
   const storeLogo = post.store_logo || post.config?.logoUrl || post.config?.storefront?.logoUrl;
-  const storeCover = post.image_url || post.config?.coverUrl || post.config?.storefront?.heroUrl;
+  const rawCover = post.image_url || post.config?.coverUrl || post.config?.storefront?.heroUrl;
+  const storeCover = (typeof rawCover === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(rawCover))
+    ? (post.config?.coverUrl || post.config?.storefront?.heroUrl || storeLogo)
+    : rawCover;
   const caption = post.content || post.config?.description || '¡Visita nuestra tienda para ver el catálogo completo!';
   const address = post.map_address || post.config?.address || post.config?.location?.address || post.config?.expediente?.city || 'Venezuela';
   const isVerified = post.is_verified || post.config?.is_verified;
@@ -122,7 +125,8 @@ export default function SocialFeedCard({
   const videoRef = useRef(null);
   const containerRef = useRef(null);
   const userPausedRef = useRef(false);
-  const isVideo = Boolean(post.video_url || post.media_type === 'video' || (storeCover && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(storeCover)));
+  // Modo solo fotos para ahorrar consumo de datos y almacenamiento
+  const isVideo = false;
 
   // Barra de progreso interactiva (Scrubber) para videos
   const [videoProgress, setVideoProgress] = useState(0);

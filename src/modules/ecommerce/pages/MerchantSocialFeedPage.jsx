@@ -119,9 +119,6 @@ export default function MerchantSocialFeedPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef(null);
-  const videoFileInputRef = useRef(null);
-  const videoRecordInputRef = useRef(null);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState(0);
 
   const [formData, setFormData] = useState({
@@ -450,44 +447,6 @@ export default function MerchantSocialFeedPage() {
     toast.success('Foto establecida como Portada');
   };
 
-  // Manejar subida y grabación de Video
-  const handleVideoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 50 * 1024 * 1024) {
-      toast.error('El video no debe superar los 50 MB');
-      return;
-    }
-    setUploadingVideo(true);
-    const toastId = toast.loading('Subiendo video a Axon Market...');
-    try {
-      const ext = file.name.split('.').pop() || 'mp4';
-      const uniqueName = `${Date.now()}_video_${Math.random().toString(36).substring(2, 8)}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from('ecommerce')
-        .upload(uniqueName, file, { upsert: true, contentType: file.type || 'video/mp4' });
-
-      if (uploadError) {
-        console.error('Error al subir video a Supabase Storage:', uploadError);
-        toast.error(`Error al subir video: ${uploadError.message || 'Error de almacenamiento'}`, { id: toastId });
-        return;
-      }
-
-      const { data } = supabase.storage.from('ecommerce').getPublicUrl(uniqueName);
-      if (data?.publicUrl) {
-        setFormData(prev => ({ ...prev, image_url: data.publicUrl, media_type: 'video' }));
-        toast.success('¡Video subido exitosamente!', { id: toastId });
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error('Error al procesar el video', { id: toastId });
-    } finally {
-      setUploadingVideo(false);
-      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
-      if (videoRecordInputRef.current) videoRecordInputRef.current.value = '';
-    }
-  };
-
   // Manejar subida directa fallback
   const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -543,7 +502,6 @@ export default function MerchantSocialFeedPage() {
   const handleOpenModal = (newsItem = null, defaultType = 'post', defaultPermanent = false) => {
     setPreviewPhotoIndex(0);
     if (newsItem) {
-      const isVid = newsItem.media_type === 'video' || (newsItem.image_url && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(newsItem.image_url));
       const isPermanent = newsItem.is_permanent === true || (typeof newsItem.title === 'string' && (newsItem.title.startsWith('[ESTADO_PERMANENTE]') || newsItem.title.startsWith('[ESTADO_FIJO]')));
       const isStatus = newsItem.post_type === 'status' || (newsItem.title && newsItem.title.startsWith('[ESTADO'));
       const cleanTitle = (newsItem.title || '')
@@ -552,14 +510,17 @@ export default function MerchantSocialFeedPage() {
         .replace(/^\[ESTADO\]\s*/i, '')
         .trim();
       const existingImages = resolvePostImages(newsItem);
+      const safeImageUrl = (typeof newsItem.image_url === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(newsItem.image_url))
+        ? ''
+        : (newsItem.image_url || '');
 
       setFormData({
         id: newsItem.id,
         title: cleanTitle,
         content: newsItem.content || '',
-        image_url: newsItem.image_url || '',
+        image_url: safeImageUrl,
         images: existingImages,
-        media_type: isVid ? 'video' : 'image',
+        media_type: 'image',
         status: newsItem.status || 'Publicado',
         badge: newsItem.badge || '🔥 Oferta Exclusiva',
         post_type: isStatus ? 'status' : 'post',
@@ -595,7 +556,6 @@ export default function MerchantSocialFeedPage() {
 
     setIsSubmitting(true);
     try {
-      const isVideo = Boolean(formData.media_type === 'video' || (formData.image_url && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(formData.image_url)));
       const isStatus = formData.post_type === 'status';
       const isPermanent = Boolean(formData.is_permanent);
       const cleanTitle = formData.title.trim()
@@ -612,7 +572,7 @@ export default function MerchantSocialFeedPage() {
         finalImageUrl = JSON.stringify(finalImages);
       } else if (finalImages.length === 1) {
         finalImageUrl = finalImages[0];
-      } else if (formData.image_url) {
+      } else if (formData.image_url && !/\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(formData.image_url)) {
         finalImageUrl = formData.image_url.trim();
       }
 
@@ -621,7 +581,7 @@ export default function MerchantSocialFeedPage() {
         title: finalTitle,
         content: formData.content.trim(),
         image_url: finalImageUrl,
-        media_type: isVideo ? 'video' : 'image',
+        media_type: 'image',
         status: formData.status || 'Publicado',
         post_type: isStatus ? 'status' : 'post',
         is_permanent: isStatus ? isPermanent : false
@@ -999,8 +959,7 @@ export default function MerchantSocialFeedPage() {
             const cleanTitle = (item.title || '').replace(/^\[ESTADO\]\s*/i, '').trim();
 
             const postImages = resolvePostImages(item);
-            const isVideo = Boolean(item.media_type === 'video' || (typeof item.image_url === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(item.image_url)));
-            const primaryImage = postImages[0] || (typeof item.image_url === 'string' && !item.image_url.startsWith('[') ? item.image_url : '');
+            const primaryImage = postImages[0] || (typeof item.image_url === 'string' && !item.image_url.startsWith('[') && !/\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(item.image_url) ? item.image_url : '');
             const hasMultipleImages = postImages.length > 1;
 
             return (
@@ -1008,22 +967,9 @@ export default function MerchantSocialFeedPage() {
                 key={item.id} 
                 className="bg-white dark:bg-zinc-900 rounded-3xl border border-gray-200 dark:border-white/5 overflow-hidden flex flex-col shadow-xs hover:border-amber-500/30 transition-all group"
               >
-                {/* Imagen o Video del Post (Proporción vertical móvil 4:5 estilo TikTok) */}
+                {/* Imagen del Post (Proporción vertical móvil 4:5, solo fotografías) */}
                 <div className="relative aspect-[4/5] bg-zinc-950 overflow-hidden">
-                  {isVideo && item.image_url ? (
-                    <>
-                      <video 
-                        src={resolveImageUrl(item.image_url)} 
-                        muted 
-                        playsInline 
-                        loop 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                      />
-                      <div className="absolute bottom-3 left-3 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] text-white flex items-center gap-1.5 font-bold z-10 border border-white/10">
-                        <Video size={12} className="text-amber-400" /> Video MP4
-                      </div>
-                    </>
-                  ) : primaryImage ? (
+                  {primaryImage ? (
                     <>
                       <img 
                         src={resolveImageUrl(primaryImage)} 
@@ -1447,53 +1393,16 @@ export default function MerchantSocialFeedPage() {
                       accept="image/*" 
                       className="hidden" 
                     />
-                    <input 
-                      type="file" 
-                      ref={videoRecordInputRef} 
-                      onChange={handleVideoUpload} 
-                      accept="video/*" 
-                      capture="environment" 
-                      className="hidden" 
-                    />
-                    <input 
-                      type="file" 
-                      ref={videoFileInputRef} 
-                      onChange={handleVideoUpload} 
-                      accept="video/mp4,video/webm,video/quicktime" 
-                      className="hidden" 
-                    />
 
-                    {/* Botón Subir Foto con Auto-centrado 9:16 (Carrusel múltiple) */}
+                    {/* Botón Subir Foto con Auto-centrado 9:16 (Carrusel múltiple, solo fotos) */}
                     <button
                       type="button"
-                      disabled={uploadingImage || uploadingVideo}
+                      disabled={uploadingImage}
                       onClick={() => fileInputRef.current?.click()}
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
                     >
                       {uploadingImage ? <Loader2 size={14} className="animate-spin text-amber-500" /> : <ImageIcon size={14} className="text-amber-500" />}
                       Subir Fotos (Carrusel / Hasta 10)
-                    </button>
-
-                    {/* Botón Grabar Video desde Cámara */}
-                    <button
-                      type="button"
-                      disabled={uploadingImage || uploadingVideo}
-                      onClick={() => videoRecordInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/30 bg-red-500/10 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
-                    >
-                      <Camera size={14} />
-                      Grabar Video
-                    </button>
-
-                    {/* Botón Subir Video MP4 */}
-                    <button
-                      type="button"
-                      disabled={uploadingImage || uploadingVideo}
-                      onClick={() => videoFileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-500/30 bg-blue-500/10 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors cursor-pointer"
-                    >
-                      {uploadingVideo ? <Loader2 size={14} className="animate-spin text-blue-500" /> : <Video size={14} />}
-                      Subir Video MP4
                     </button>
 
                     {storeProducts.length > 0 && (

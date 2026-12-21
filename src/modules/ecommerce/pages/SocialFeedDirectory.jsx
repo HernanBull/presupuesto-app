@@ -1666,15 +1666,20 @@ export default function MarketplaceDirectory() {
           ? parentCfg.categories
           : (parentCfg.category ? [parentCfg.category] : (parentStore.business_type ? [parentStore.business_type] : []));
 
+        const rawMedia = news.image_url;
+        const safeImage = (typeof rawMedia === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(rawMedia))
+          ? (parentCfg.coverUrl || parentCfg.storefront?.heroUrl || parentCfg.logoUrl)
+          : (rawMedia || parentCfg.coverUrl || parentCfg.storefront?.heroUrl);
+
         return {
           id: news.id,
           workspace_id: news.workspace_id,
           store_slug: parentStore.store_slug || news.workspace_id,
           store_name: parentStore.name || 'Comercio Axon',
           store_logo: parentCfg.logoUrl || parentCfg.storefront?.logoUrl,
-          image_url: news.image_url || parentCfg.coverUrl || parentCfg.storefront?.heroUrl,
+          image_url: safeImage,
           image_urls: news.image_urls || news.images || null,
-          media_type: news.media_type || 'image',
+          media_type: 'image',
           content: `${news.title ? `📢 ${news.title}: ` : ''}${news.content}`,
           map_address: parentStore.map_address || parentCfg.address || 'Venezuela',
           is_verified: parentCfg.is_verified,

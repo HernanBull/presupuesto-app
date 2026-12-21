@@ -4366,26 +4366,20 @@ export default function PublicStore() {
                         className="relative w-24 sm:w-28 h-36 sm:h-40 rounded-2xl overflow-hidden cursor-pointer group snap-start shrink-0 select-none shadow-md hover:shadow-lg transition-all duration-200 hover:scale-[1.03] active:scale-95 border border-zinc-200/80 bg-zinc-900"
                         title={`Ver estado permanente: ${status.caption || status.name}`}
                       >
-                        {/* Imagen o Video de fondo / Preview del Estado */}
-                        {(status.media_type === 'video' || (typeof status.mediaUrl === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(status.mediaUrl))) ? (
-                          <video 
-                            src={resolveImageUrl(status.mediaUrl || status.avatar)} 
-                            muted 
-                            playsInline 
-                            loop 
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" 
-                          />
-                        ) : (
-                          <img 
-                            src={resolveImageUrl(status.mediaUrl || status.avatar)} 
-                            alt="" 
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" 
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = config?.coverUrl || config?.logoUrl || 'https://images.unsplash.com/photo-1550547660-d9450f859349?w=400&q=80';
-                            }}
-                          />
-                        )}
+                        {/* Imagen de fondo / Preview del Estado (solo fotos para ahorrar consumo) */}
+                        <img 
+                          src={resolveImageUrl(
+                            (typeof status.mediaUrl === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(status.mediaUrl))
+                              ? (status.avatar || config?.coverUrl || config?.logoUrl)
+                              : (status.mediaUrl || status.avatar)
+                          )} 
+                          alt="" 
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" 
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = config?.coverUrl || config?.logoUrl || 'https://images.unsplash.com/photo-1550547660-d9450f859349?w=400&q=80';
+                          }}
+                        />
 
                         {/* Degradado oscuro para que el texto y avatar resalten como en WhatsApp/Instagram */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/40" />
@@ -4929,41 +4923,31 @@ export default function PublicStore() {
                             className="relative aspect-[9/16] rounded-xl overflow-hidden bg-zinc-900 group cursor-pointer shadow-xs hover:scale-[1.02] active:scale-98 transition-all select-none"
                             title={item.caption || item.title || 'Ver publicación'}
                           >
-                            {/* Video o Imagen de Fondo */}
-                            {item.isVideo ? (
-                              <video 
-                                src={resolveImageUrl(item.mediaUrl)} 
-                                muted 
-                                playsInline 
-                                loop 
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" 
-                              />
-                            ) : (
-                              <img 
-                                src={resolveImageUrl(item.mediaUrl)} 
-                                alt={item.title || ''} 
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                onError={(e) => {
-                                  e.currentTarget.onerror = null;
-                                  e.currentTarget.src = config?.coverUrl || config?.logoUrl || 'https://images.unsplash.com/photo-1550547660-d9450f859349?w=400&q=80';
-                                }}
-                              />
-                            )}
+                            {/* Imagen de Fondo (solo fotos para ahorrar consumo) */}
+                            <img 
+                              src={resolveImageUrl(
+                                item.isVideo
+                                  ? (config?.coverUrl || config?.logoUrl)
+                                  : item.mediaUrl
+                              )} 
+                              alt={item.title || ''} 
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              onError={(e) => {
+                                e.currentTarget.onerror = null;
+                                e.currentTarget.src = config?.coverUrl || config?.logoUrl || 'https://images.unsplash.com/photo-1550547660-d9450f859349?w=400&q=80';
+                              }}
+                            />
 
                             {/* Degradado inferior cinematográfico */}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent pointer-events-none" />
 
-                            {/* Badge Play si es video / Badge Álbum si son varias fotos */}
-                            {item.isVideo ? (
-                              <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/60 backdrop-blur-xs flex items-center justify-center text-white/90 shadow-xs">
-                                <Play size={10} fill="currentColor" className="text-white translate-x-[0.5px]" />
-                              </div>
-                            ) : item.imageCount > 1 ? (
+                            {/* Badge Álbum si son varias fotos */}
+                            {item.imageCount > 1 && (
                               <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-xs flex items-center gap-1 text-[10px] font-bold text-white shadow-xs">
                                 <Copy size={10} />
                                 <span>{item.imageCount}</span>
                               </div>
-                            ) : null}
+                            )}
 
                             {/* Métricas en el pie (Reproducciones y Likes) */}
                             <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-white text-[11px] font-black drop-shadow-md">
