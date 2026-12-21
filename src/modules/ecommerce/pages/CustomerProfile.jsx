@@ -690,7 +690,7 @@ export default function CustomerProfile() {
       const { data, error } = await supabase
         .from('ecommerce_orders_v2')
         .select('*')
-        .eq('customer_email', email)
+        .ilike('customer_email', String(email || '').trim())
         .order('date', { ascending: false });
 
       if (!error && data) {
@@ -2228,7 +2228,25 @@ export default function CustomerProfile() {
                             </div>
                           )}
                           
-                          {/* Seguridad: PIN del Delivery */}
+                          {/* Seguridad: PIN del Delivery (ocultar cuando el pedido ya fue entregado o cancelado) */}
+                          {(() => {
+                            const stLower = String(order.status || '').toLowerCase();
+                            const isFinishedOrder = ['entregado', 'completado', 'finalizado', 'cerrado', 'delivered'].includes(stLower) || Boolean(order.customer_confirmed);
+                            const isCancelledOrder = stLower === 'cancelado';
+
+                            if (isFinishedOrder) {
+                              return (
+                                <div className="mt-6 border-t border-slate-100 pt-4">
+                                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-center gap-2.5 text-emerald-900 text-xs font-bold">
+                                    <CheckCircle size={16} className="text-emerald-600 shrink-0" />
+                                    <span>Entrega verificada y finalizada correctamente.</span>
+                                  </div>
+                                </div>
+                              );
+                            }
+                            if (isCancelledOrder) return null;
+
+                            return (
                           <div className="mt-6 border-t border-slate-100 pt-4">
                             <div className="flex items-center justify-between mb-2">
                               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -2279,6 +2297,8 @@ export default function CustomerProfile() {
                               </div>
                             )}
                           </div>
+                            );
+                          })()}
                         </div>
                         
                         <div className="w-full md:w-64 bg-slate-50 p-5 rounded-2xl flex flex-col justify-between shrink-0 border border-slate-200">

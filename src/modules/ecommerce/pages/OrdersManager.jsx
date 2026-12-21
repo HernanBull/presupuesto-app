@@ -381,16 +381,18 @@ export default function OrdersManager() {
 
   // Telegram Listener para Entregas
   useEffect(() => {
-    const handleComplete = (completedOrderId) => {
+    const handleComplete = async (completedOrderId) => {
       setOrders(prevOrders => prevOrders.map(order =>
         order.id === completedOrderId ? { ...order, status: 'Entregado' } : order
       ));
 
-      // Update en backend
-      supabase.from('ecommerce_orders_v2')
-        .update({ status: 'Entregado' })
-        .eq('id', completedOrderId)
-        .catch(console.error);
+      try {
+        await supabase.from('ecommerce_orders_v2')
+          .update({ status: 'Entregado' })
+          .eq('id', completedOrderId);
+      } catch (err) {
+        console.error(err);
+      }
     };
 
     globalListeners.onComplete.push(handleComplete);

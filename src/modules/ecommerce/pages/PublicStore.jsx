@@ -563,13 +563,28 @@ export default function PublicStore() {
         }
       }
 
-      // Si no hay pedidos en BD o para respaldo de compra reciente en esta sesión
+      // Si no hay pedidos por email o para respaldo de compra reciente, validar siempre sus IDs reales en Supabase
       if (ordersList.length === 0) {
         try {
           const localStr = localStorage.getItem(`orders_${wsId}`) || localStorage.getItem('lastPlacedOrder');
           if (localStr) {
             const parsed = JSON.parse(localStr);
-            ordersList = Array.isArray(parsed) ? parsed : [parsed];
+            const localArr = Array.isArray(parsed) ? parsed : [parsed];
+            const localIds = localArr.map(o => o?.id).filter(Boolean);
+            if (localIds.length > 0) {
+              const { data: freshByIds } = await supabase
+                .from('ecommerce_orders_v2')
+                .select('*')
+                .in('id', localIds)
+                .order('date', { ascending: false });
+              if (Array.isArray(freshByIds) && freshByIds.length > 0) {
+                ordersList = freshByIds;
+              } else {
+                ordersList = localArr;
+              }
+            } else {
+              ordersList = localArr;
+            }
           }
         } catch (e) {}
       }
@@ -5433,11 +5448,11 @@ export default function PublicStore() {
         {/* PRODUCTOS - DISEÑO ESTILO MEESHO: COLUMNA VERTICAL DE CATEGORÍAS GENERALES + SUBCATEGORÍAS Y 3 COLUMNAS DE PRODUCTOS */}
         {currentPage === 'products' && (() => {
           return (
-            <div className="flex-1 flex flex-col w-full bg-white min-h-screen pb-24">
-              <div className="max-w-[1600px] mx-auto w-full flex items-start flex-1">
+            <div className="flex-1 flex flex-col w-full bg-white h-[calc(100dvh-53px)] overflow-hidden">
+              <div className="max-w-[1600px] mx-auto w-full flex items-stretch flex-1 h-full overflow-hidden">
                 
-                {/* ═══ COLUMNA 1: SIDEBAR VERTICAL DE CATEGORÍAS GENERALES (ESTILO MEESHO) ═══ */}
-                <aside className="w-[82px] sm:w-24 shrink-0 sticky top-[53px] self-start bg-slate-50/90 border-r border-slate-200/80 min-h-[calc(100vh-53px)] max-h-[calc(100vh-53px)] overflow-y-auto scrollbar-hide no-scrollbar">
+                {/* ═══ COLUMNA 1: SIDEBAR VERTICAL DE CATEGORÍAS GENERALES (ESTÁTICA CON SCROLL INDEPENDIENTE) ═══ */}
+                <aside className="w-[82px] sm:w-24 shrink-0 h-full overflow-y-auto bg-slate-50/90 border-r border-slate-200/80 scrollbar-hide no-scrollbar pb-24">
                   <div className="flex flex-col divide-y divide-slate-200/60">
                     
                     {/* Botón Superior: Popular (Todas las categorías) */}
@@ -5538,49 +5553,27 @@ export default function PublicStore() {
                   </div>
                 </aside>
 
-                {/* ═══ COLUMNA 2: SUBCATEGORÍAS Y PRODUCTOS COMERCIALES EN 3 COLUMNAS ═══ */}
-                <div className="flex-1 min-w-0 px-2.5 sm:px-4 py-3 space-y-3.5">
+                {/* ═══ COLUMNA 2: SUBCATEGORÍAS Y PRODUCTOS COMERCIALES EN 3 COLUMNAS (SCROLL INDEPENDIENTE) ═══ */}
+                <div className="flex-1 min-w-0 h-full overflow-y-auto px-2.5 sm:px-4 py-3 pb-28 space-y-3.5">
                   
-                  {/* Encabezado de Sección */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                        {activeMainCategory === 'Todas' ? 'POPULAR' : activeMainCategory}
-                      </p>
-                      <h2 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
-                        {activeMainCategory === 'Todas' ? 'Productos Populares' : `Categoría: ${activeMainCategory}`}
-                      </h2>
-                    </div>
-                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded-full shrink-0">
-                      {catalogProducts.length} {catalogProducts.length === 1 ? 'ítem' : 'ítems'}
-                    </span>
-                  </div>
-
-                  {/* Píldoras de Subcategorías estilo Meesho cuando hay subcategorías */}
-                  {activeMainCategory !== 'Todas' && subCategories.length > 1 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                      {subCategories.map((subName) => {
-                        const isSubActive = activeSubCategory.trim().toLowerCase() === subName.trim().toLowerCase();
-                        return (
-                          <button
-                            key={subName}
-                            type="button"
-                            onClick={() => setActiveSubCategory(subName)}
-                            style={isSubActive ? { backgroundColor: primaryColor, color: primaryTextColor } : {}}
-                            className={`px-3 py-1 rounded-full text-[11px] font-extrabold shrink-0 transition-all cursor-pointer border ${
-                              isSubActive
-                                ? 'border-transparent shadow-xs'
-                                : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                            }`}
-                          >
-                            {subName}
-                          </button>
-                        );
-                      })}
+                  {/* Encabezado limpio (sin repetir "Categoría: X") */}
+                  {activeMainCategory === 'Todas' && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          POPULAR
+                        </p>
+                        <h2 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
+                          Productos Populares
+                        </h2>
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded-full shrink-0">
+                        {catalogProducts.length} {catalogProducts.length === 1 ? 'ítem' : 'ítems'}
+                      </span>
                     </div>
                   )}
 
-                  {/* Productos agrupados por Subcategoría (estilo Meesho) en Grilla de 3 Columnas */}
+                  {/* Productos agrupados por Subcategoría (scroll natural continuo estilo Meesho) */}
                   {catalogProducts.length > 0 ? (() => {
                     const renderProductCard = (p) => {
                       const qty = Number(p.stock_vitrina) || 0;
@@ -5958,7 +5951,8 @@ export default function PublicStore() {
                 return (
                   <div className="space-y-4">
                     {filtered.map(order => {
-                      const isCompleted = order.status === 'Entregado' || order.status === 'Completado';
+                      const stLower = String(order.status || '').toLowerCase();
+                      const isCompleted = ['entregado', 'completado', 'finalizado', 'cerrado', 'delivered'].includes(stLower) || Boolean(order.customer_confirmed);
                       return (
                       <div key={order.id} className={`bg-white rounded-3xl p-5 sm:p-6 border shadow-xs flex flex-col gap-4 ${isCompleted ? 'border-emerald-200' : 'border-slate-200'}`}>
                         
