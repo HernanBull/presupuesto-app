@@ -440,6 +440,16 @@ export default function MarketplaceDirectory() {
       }
 
       try {
+        const cachedNews = localStorage.getItem('ecommerce_cached_store_news_v1');
+        if (cachedNews) {
+          const parsedNews = JSON.parse(cachedNews);
+          if (Array.isArray(parsedNews) && parsedNews.length > 0) {
+            setStoreNews(parsedNews);
+          }
+        }
+      } catch {}
+
+      try {
         const { data: newsData } = await supabase
           .from('ecommerce_store_news')
           .select('*')
@@ -447,6 +457,9 @@ export default function MarketplaceDirectory() {
           .order('created_at', { ascending: false });
         if (newsData && newsData.length > 0) {
           setStoreNews(newsData);
+          try {
+            localStorage.setItem('ecommerce_cached_store_news_v1', JSON.stringify(newsData));
+          } catch {}
         }
       } catch (newsErr) {
         console.warn("Error fetching store news:", newsErr);

@@ -7,6 +7,7 @@
 const CACHE_NAME = 'axon-market-media-v1';
 const isCacheSupported = typeof window !== 'undefined' && 'caches' in window;
 const preloadedUrls = new Set();
+const isVideoMediaUrl = (url) => typeof url === 'string' && /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(url);
 
 /**
  * Normaliza la URL de una imagen o video para asegurar acceso absoluto
@@ -23,7 +24,7 @@ export const resolveMediaUrl = (url) => {
  * Precarga una imagen en la memoria RAM y en el caché de decodificación del navegador
  */
 export const preloadImage = (url) => {
-  if (!url) return;
+  if (!url || isVideoMediaUrl(url)) return;
   const fullUrl = resolveMediaUrl(url);
   if (preloadedUrls.has(fullUrl)) return;
   preloadedUrls.add(fullUrl);
@@ -41,7 +42,7 @@ export const preloadImage = (url) => {
  * Guarda el recurso binario en CacheStorage del teléfono para persistencia offline permanente
  */
 export const cacheMediaUrl = async (url) => {
-  if (!url || !isCacheSupported) return url;
+  if (!url || isVideoMediaUrl(url) || !isCacheSupported) return url;
   const fullUrl = resolveMediaUrl(url);
 
   try {
@@ -85,12 +86,15 @@ export const preloadAdjacentPostsMedia = (posts = [], currentIndex = 0, count = 
     if (Array.isArray(p.media_urls)) {
       mediaToPreload.push(...p.media_urls);
     }
+    if (Array.isArray(p.image_urls)) {
+      mediaToPreload.push(...p.image_urls);
+    }
     if (Array.isArray(p.images)) {
       mediaToPreload.push(...p.images);
     }
 
     mediaToPreload.forEach((item) => {
-      if (typeof item === 'string' && item.trim()) {
+      if (typeof item === 'string' && item.trim() && !isVideoMediaUrl(item)) {
         const full = resolveMediaUrl(item);
         preloadImage(full);
         // Cachear asíncronamente en tiempo libre

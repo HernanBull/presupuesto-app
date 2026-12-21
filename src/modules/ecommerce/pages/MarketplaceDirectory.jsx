@@ -87,9 +87,29 @@ export default function MarketplaceDirectory() {
   });
 
   const [bcvRate, setBcvRate] = useState(() => localStorage.getItem('axon_bcv_rate') || '936.35');
-  const [stores, setStores] = useState([]);
-  const [catalogProducts, setCatalogProducts] = useState([]);
-  const [loadingStores, setLoadingStores] = useState(true);
+  const [stores, setStores] = useState(() => {
+    try {
+      const cached = localStorage.getItem('axon_cached_stores_v1');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [catalogProducts, setCatalogProducts] = useState(() => {
+    try {
+      const cached = localStorage.getItem('axon_cached_products_v1');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [loadingStores, setLoadingStores] = useState(() => {
+    try {
+      return !localStorage.getItem('axon_cached_stores_v1');
+    } catch {
+      return true;
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
@@ -206,6 +226,9 @@ export default function MarketplaceDirectory() {
         });
 
       setStores(normalized);
+      try {
+        localStorage.setItem('axon_cached_stores_v1', JSON.stringify(normalized));
+      } catch {}
     } catch (err) {
       console.error('Error cargando comercios:', err);
     } finally {
@@ -221,7 +244,12 @@ export default function MarketplaceDirectory() {
       .select('id, workspace_id, name, price, discount_price, is_offer, image_url, category')
       .limit(150)
       .then(({ data }) => {
-        if (Array.isArray(data)) setCatalogProducts(data);
+        if (Array.isArray(data)) {
+          setCatalogProducts(data);
+          try {
+            localStorage.setItem('axon_cached_products_v1', JSON.stringify(data));
+          } catch {}
+        }
       })
       .catch(() => {});
   }, []);

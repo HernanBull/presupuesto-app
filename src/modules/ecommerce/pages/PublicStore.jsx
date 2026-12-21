@@ -23,6 +23,7 @@ import {
 } from '../utils/storefrontThemeUtils';
 import Tesseract from 'tesseract.js';
 import { supabase } from '../../../supabaseClient';
+import { offlineSyncManager } from '../services/offlineSyncService';
 import logoAxon from '../../presupuesto/logo/logo-sin-fondo.png';
 import FlashOfferCountdown from '../components/FlashOfferCountdown';
 import QrPwaInstallOverlay from '../components/QrPwaInstallOverlay';
@@ -2758,10 +2759,23 @@ export default function PublicStore() {
         setConfig(saved);
         trackEvent('visit', storeData.id);
 
-        // ═══ CARGA AISLADA DE PRODUCTOS (ERRORES NO TUMBAN LA TIENDA) ═══
+        // ═══ CARGA AISLADA DE PRODUCTOS (CON CACHÉ LOCAL INDEXEDDB STALE-WHILE-REVALIDATE) ═══
         let finalPublished = [];
         let finalCats = ['Todas'];
         try {
+          const cachedCatalog = await offlineSyncManager.getCachedProducts(storeData.id);
+          if (cachedCatalog?.products?.length > 0) {
+            setProducts(cachedCatalog.products);
+            const cachedCatSet = new Set();
+            cachedCatalog.products.forEach((p) => {
+              const pCat = (p.category || '').trim();
+              if (pCat) cachedCatSet.add(pCat);
+            });
+            if (cachedCatSet.size > 0) {
+              setMainCategories(['Todas', ...Array.from(cachedCatSet)]);
+            }
+          }
+
           const { data: pData, error: pError } = await supabase.from('ecommerce_products').select('*').eq('workspace_id', storeData.id);
           if (!pError && pData) {
             finalPublished = pData
@@ -2782,6 +2796,7 @@ export default function PublicStore() {
                 return 0;
               });
             setProducts(finalPublished);
+            offlineSyncManager.cacheProducts(storeData.id, finalPublished, normalizedCustomCats);
             const cats = new Set();
             if (Array.isArray(normalizedCustomCats)) {
               normalizedCustomCats.forEach(c => {
