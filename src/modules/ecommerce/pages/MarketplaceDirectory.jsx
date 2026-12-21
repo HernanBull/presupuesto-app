@@ -14,7 +14,6 @@ import {
   MerchantStoreIllustration,
   MobileAppIllustration
 } from '../components/LandingIllustrations';
-import tireTracksImg from '../../../assets/tire-tracks-em.png?inline';
 import { searchPlacesAutocomplete, DEFAULT_VE_CENTER } from '../utils/placeSearchService';
 
 const resolveImageUrl = (url) => {
@@ -463,10 +462,8 @@ export default function MarketplaceDirectory() {
     <div className="min-h-screen bg-white text-slate-950 font-sans pb-28">
       {/* Portada Superior (se oculta naturalmente al hacer scroll hacia abajo) */}
       {!showStoresList && (
-        <header className="bg-gradient-to-b from-orange-100/75 via-orange-50/35 to-white pt-4 pb-1 px-4 sm:px-6 overflow-hidden">
-          <div className="max-w-2xl mx-auto space-y-3.5 relative">
-              {/* Decoración suave en esquina superior derecha */}
-              <div className="pointer-events-none select-none absolute -top-4 -right-6 w-48 h-48 rounded-full bg-gradient-to-bl from-orange-500/18 via-orange-200/20 to-transparent blur-xl z-0" />
+        <header className="bg-white pt-4 pb-2 px-4 sm:px-6 overflow-hidden">
+          <div className="max-w-2xl mx-auto space-y-2 relative">
 
               {/* Fila Usuario (Píldora Blanca + BCV debajo a la izquierda) y Campanita a la derecha */}
               <div className="flex items-start justify-between gap-3 relative z-10">
@@ -519,31 +516,25 @@ export default function MarketplaceDirectory() {
                 </button>
               </div>
 
-              {/* Título Promocional Fijo Grande + Bolso EM⚡ con sombra + Huellas Curvas de Moto (Rojo y Negro) */}
-              <div className="relative z-10 -mt-1">
-                <div className="flex items-center justify-between gap-2 pb-1">
-                  <h1 className="relative z-10 text-[24px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12] min-w-0 flex-1 pr-1">
-                    Todo lo que buscas, en minutos
-                  </h1>
+              {/* Título Comercial + Foto Grande Inclinada de Bolsa AxonMarket */}
+              <div className="relative z-10 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 pr-1 space-y-1.5">
+                    <h1 className="text-[23px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12]">
+                      Compra en tus tiendas favoritas, directo a tu casa
+                    </h1>
+                    <p className="text-xs sm:text-sm font-medium text-slate-500 leading-snug max-w-[260px] sm:max-w-xs">
+                      Comercios locales, ofertas reales y entrega rápida en un solo lugar.
+                    </p>
+                  </div>
 
-                  <div className="relative shrink-0 flex flex-col items-center -mt-4 -mr-2">
+                  <div className="relative shrink-0 flex items-center justify-center -mr-3 -my-2">
                     <img
                       src="/axonmarket-hand-bag.jpg"
                       alt="AxonMarket"
-                      className="relative z-10 pointer-events-none select-none w-32 sm:w-40 object-contain mix-blend-multiply rounded-2xl"
+                      className="relative z-10 pointer-events-none select-none w-40 sm:w-52 object-contain -rotate-6 mix-blend-multiply"
                     />
                   </div>
-                </div>
-
-                {/* Huellas curvas de moto en rojo y negro debajo del titular hacia el bolso */}
-                <div className="relative z-10 pointer-events-none select-none -mt-4 mb-2 pr-24 sm:pr-32">
-                  <img
-                    src={tireTracksImg}
-                    alt=""
-                    aria-hidden="true"
-                    style={{ filter: 'hue-rotate(28deg) saturate(1.45) brightness(1.06)' }}
-                    className="w-full max-w-[320px] h-auto object-contain object-left block"
-                  />
                 </div>
               </div>
             </div>
