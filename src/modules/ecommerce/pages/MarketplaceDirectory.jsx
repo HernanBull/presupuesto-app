@@ -91,6 +91,21 @@ export default function MarketplaceDirectory() {
   const [placesSearchDone, setPlacesSearchDone] = useState(false);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
   const [showStoresList, setShowStoresList] = useState(false);
+  const [promoIndex, setPromoIndex] = useState(0);
+
+  const heroPromos = [
+    'Comercios locales a un clic de distancia',
+    'Ofertas reales todos los días cerca de ti',
+    'Compra rápido y recíbelo directo en tu puerta',
+    'Supermercados, bodegones y tiendas en un solo lugar'
+  ];
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setPromoIndex((prev) => (prev + 1) % heroPromos.length);
+    }, 3200);
+    return () => clearInterval(timer);
+  }, []);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(() => !customer);
   const [authInitialMode, setAuthInitialMode] = useState('register');
@@ -516,23 +531,31 @@ export default function MarketplaceDirectory() {
                 </button>
               </div>
 
-              {/* Título Comercial + Foto Grande Inclinada de Bolsa AxonMarket */}
-              <div className="relative z-10 pt-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1 pr-1 space-y-1.5">
-                    <h1 className="text-[23px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12]">
-                      Compra en tus tiendas favoritas, directo a tu casa
+              {/* Título Comercial con acento naranja + Frase rotativa + Foto Grande Inclinada */}
+              <div className="relative z-10 pt-2 pb-1">
+                <div className="flex items-center justify-between gap-1">
+                  <div className="min-w-0 flex-1 pr-1 space-y-2.5">
+                    <h1 className="text-[24px] sm:text-[30px] font-black text-slate-950 tracking-tight leading-[1.1]">
+                      Compra en tus{' '}
+                      <span className="text-orange-500">tiendas favoritas</span>, directo a tu casa
                     </h1>
-                    <p className="text-xs sm:text-sm font-medium text-slate-500 leading-snug max-w-[260px] sm:max-w-xs">
-                      Comercios locales, ofertas reales y entrega rápida en un solo lugar.
-                    </p>
+
+                    <div className="inline-flex items-center gap-2 bg-orange-50 border border-orange-200/80 px-3 py-1.5 rounded-full max-w-full shadow-2xs">
+                      <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
+                      <p
+                        key={promoIndex}
+                        className="text-[11px] sm:text-xs font-extrabold text-orange-700 truncate transition-opacity duration-300"
+                      >
+                        {heroPromos[promoIndex]}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="relative shrink-0 flex items-center justify-center -mr-3 -my-2">
+                  <div className="relative shrink-0 flex items-center justify-center -mr-5 -my-5 sm:-mr-6 sm:-my-6 overflow-visible">
                     <img
                       src="/axonmarket-hand-bag.jpg"
                       alt="AxonMarket"
-                      className="relative z-10 pointer-events-none select-none w-40 sm:w-52 object-contain -rotate-6 mix-blend-multiply"
+                      className="relative z-10 pointer-events-none select-none w-48 sm:w-64 scale-125 object-contain -rotate-6 mix-blend-multiply"
                     />
                   </div>
                 </div>
