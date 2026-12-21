@@ -2246,7 +2246,7 @@ export default function MarketplaceDirectory() {
                   </button>
                 )}
 
-                {!isMerchantLoggedIn && Object.keys(globalCart).length > 0 && (
+                {(!hasMerchantAccess || Boolean(currentCustomer)) && Object.keys(globalCart).length > 0 && (
                   <button
                     onClick={() => setIsCartOpen(true)}
                     className="relative p-1.5 text-white/85 hover:text-white transition-colors rounded-lg hover:bg-white/10"
