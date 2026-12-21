@@ -175,7 +175,21 @@ export default function PublicStore() {
     } catch {}
     return null;
   });
-  const [currentCustomer, setCurrentCustomer] = useState(null);
+  const [currentCustomer, setCurrentCustomer] = useState(() => {
+    try {
+      const savedCustomer = localStorage.getItem('ecommerce_current_customer');
+      if (!savedCustomer) return null;
+      const parsed = JSON.parse(savedCustomer);
+      if (parsed && parsed.profilePic && !parsed.profile_pic) {
+        parsed.profile_pic = parsed.profilePic;
+        delete parsed.profilePic;
+        localStorage.setItem('ecommerce_current_customer', JSON.stringify(parsed));
+      }
+      return parsed || null;
+    } catch {
+      return null;
+    }
+  });
   const [showFullSchedule, setShowFullSchedule] = useState(false);
   const [showSocialMenu, setShowSocialMenu] = useState(false);
   const [storeNotFound, setStoreNotFound] = useState(false);
@@ -729,23 +743,33 @@ export default function PublicStore() {
       if (params.get('qr') === '1') {
         if (slug) localStorage.setItem('axon_qr_preferred_store', slug);
 
-        if (!currentCustomer) {
-          const isStandalone =
-            window.matchMedia?.('(display-mode: standalone)')?.matches ||
-            window.matchMedia?.('(display-mode: minimal-ui)')?.matches ||
-            window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
-            window.navigator?.standalone === true ||
-            (typeof document !== 'undefined' && document.referrer?.includes('android-app://'));
+        if (currentCustomer) {
+          setShowQrInstallOverlay(false);
+          setShowAuthModal(false);
+          // Limpiar parámetros ?qr=1 / ?installed=1 para no repetir el flujo al recargar
+          params.delete('qr');
+          params.delete('installed');
+          const cleanSearch = params.toString();
+          const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash || ''}`;
+          window.history.replaceState({}, '', cleanUrl);
+          return;
+        }
 
-          const cameFromInstall = params.get('installed') === '1';
+        const isStandalone =
+          window.matchMedia?.('(display-mode: standalone)')?.matches ||
+          window.matchMedia?.('(display-mode: minimal-ui)')?.matches ||
+          window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+          window.navigator?.standalone === true ||
+          (typeof document !== 'undefined' && document.referrer?.includes('android-app://'));
 
-          if (!isStandalone && !cameFromInstall) {
-            setShowQrInstallOverlay(true);
-          } else {
-            setShowQrInstallOverlay(false);
-            setAuthGateMode('register');
-            setShowAuthModal(true);
-          }
+        const cameFromInstall = params.get('installed') === '1';
+
+        if (!isStandalone && !cameFromInstall) {
+          setShowQrInstallOverlay(true);
+        } else {
+          setShowQrInstallOverlay(false);
+          setAuthGateMode('register');
+          setShowAuthModal(true);
         }
       }
     } catch {}
@@ -1235,7 +1259,8 @@ export default function PublicStore() {
         localStorage.setItem('ecommerce_current_customer', JSON.stringify(parsed));
       }
       setCurrentCustomer(parsed);
-      if (!parsed.phone || (!parsed.docId && !parsed.doc_id) || !parsed.address || !parsed.name || parsed.name === parsed.email.split('@')[0] || parsed.name === parsed.email) {
+      const emailPrefix = parsed.email ? parsed.email.split('@')[0] : '';
+      if (!parsed.phone || (!parsed.docId && !parsed.doc_id) || !parsed.address || !parsed.name || (emailPrefix && parsed.name === emailPrefix) || (parsed.email && parsed.name === parsed.email)) {
         setIsWizardOpen(true);
       }
     }
@@ -3459,6 +3484,17 @@ export default function PublicStore() {
         onSuccess={(user) => {
           setCurrentCustomer(user);
           setShowAuthModal(false);
+          setShowQrInstallOverlay(false);
+          try {
+            const params = new URLSearchParams(window.location.search);
+            if (params.has('qr') || params.has('installed')) {
+              params.delete('qr');
+              params.delete('installed');
+              const cleanSearch = params.toString();
+              const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash || ''}`;
+              window.history.replaceState({}, '', cleanUrl);
+            }
+          } catch {}
           const cleanPhone = (user.phone || '').replace(/\D/g, '');
           const cleanDoc = (user.docId || user.doc_id || '').replace(/\D/g, '');
           if (!user.name || user.name === user.email?.split('@')[0] || cleanPhone.length < 11 || cleanDoc.length < 6 || !user.address) {

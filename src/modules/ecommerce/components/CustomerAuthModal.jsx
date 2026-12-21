@@ -183,6 +183,20 @@ export default function CustomerAuthModal({
     try {
       await supabase.auth.signOut();
 
+      // Verificar si el correo ya existe en ecommerce_customers
+      const { data: existingEmailCustomer } = await supabase
+        .from('ecommerce_customers')
+        .select('id, email')
+        .ilike('email', cleanEmail)
+        .maybeSingle();
+
+      if (existingEmailCustomer) {
+        setErrorMessage('Este correo ya está registrado en AxonMarket. Por favor, inicia sesión.');
+        setAuthMode('login');
+        setLoading(false);
+        return;
+      }
+
       // Verificar nombre de usuario existente
       const finalName = cleanName || cleanEmail.split('@')[0];
       const { data: existingName } = await supabase
@@ -197,7 +211,19 @@ export default function CustomerAuthModal({
         return;
       }
 
-      const authData = await registerUser(cleanEmail, password, { name: finalName });
+      let authData = null;
+      try {
+        authData = await registerUser(cleanEmail, password, { name: finalName });
+      } catch (signUpErr) {
+        const errMsg = (signUpErr?.message || '').toLowerCase();
+        if (errMsg.includes('already registered') || errMsg.includes('already exists')) {
+          setErrorMessage('Este correo ya está registrado en nuestra plataforma. Por favor, inicia sesión.');
+          setAuthMode('login');
+          setLoading(false);
+          return;
+        }
+        throw signUpErr;
+      }
 
       if (authData?.user?.identities && authData.user.identities.length === 0) {
         setErrorMessage('Este correo ya está registrado en nuestra plataforma. Por favor, inicia sesión.');
@@ -206,11 +232,12 @@ export default function CustomerAuthModal({
         return;
       }
 
+      const customerId = authData?.user?.id || ('CUS-' + Date.now());
       const newCustomer = {
-        id: authData.user.id,
+        id: customerId,
         name: finalName,
         email: cleanEmail,
-        password: 'SUPABASE_AUTH',
+        password: password,
         doc_id: '',
         phone: '',
         address: '',
@@ -219,18 +246,20 @@ export default function CustomerAuthModal({
       };
 
       const { error: insertErr } = await supabase.from('ecommerce_customers').insert([newCustomer]);
-      if (insertErr && insertErr.code !== '23505') throw insertErr;
-
-      // Si Supabase requiere verificación de correo
-      if (!authData?.session) {
-        setSuccessMessage('¡Registro exitoso! Por favor revisa tu bandeja de entrada o spam para confirmar tu correo electrónico.');
-        setAuthMode('login');
-        setLoading(false);
-        return;
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          await supabase
+            .from('ecommerce_customers')
+            .update({ name: finalName, password: password, id: customerId })
+            .ilike('email', cleanEmail);
+        } else {
+          console.error('Error guardando cliente en ecommerce_customers:', insertErr);
+          throw new Error('No se pudo guardar tu cuenta en la base de datos. Intenta nuevamente.');
+        }
       }
 
-      const user = normalizeAndSaveCustomer(newCustomer, authData.user.id);
-      toast.success(`¡Bienvenido a Axon Market, ${user.name || 'Cliente'}! Cuenta creada con éxito.`, {
+      const user = normalizeAndSaveCustomer(newCustomer, customerId);
+      toast.success(`¡Bienvenido a AxonMarket, ${user.name || 'Cliente'}! Cuenta creada con éxito.`, {
         icon: '🎉',
         duration: 3500,
         style: {
@@ -344,7 +373,9 @@ export default function CustomerAuthModal({
     } catch (err) {
       console.error('Error de login:', err);
       let msg = 'Correo electrónico o contraseña incorrectos. Revisa tus datos.';
-      if (err.message && err.message.includes('Invalid login credentials')) {
+      if (err.message && err.message.includes('Email not confirmed')) {
+        msg = 'Tu correo aún no ha sido confirmado. Revisa tu bandeja de entrada o spam.';
+      } else if (err.message && err.message.includes('Invalid login credentials')) {
         msg = 'Correo electrónico o contraseña incorrectos.';
       }
       setErrorMessage(msg);
