@@ -111,6 +111,7 @@ export default function MarketplaceDirectory() {
   const [activeCategory, setActiveCategory] = useState('Todas');
   const [discoveryFilter, setDiscoveryFilter] = useState('all');
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const [isFavoritesOpen, setIsFavoritesOpen] = useState(false);
   const [bannerSlide, setBannerSlide] = useState(0);
   const categoriesScrollRef = useRef(null);
   const mainContainerRef = useRef(null);
@@ -135,6 +136,63 @@ export default function MarketplaceDirectory() {
 
   // Auth State
   const [currentCustomer, setCurrentCustomer] = useState(null);
+
+  const uniqueFollowedStores = useMemo(() => {
+    const map = new Map();
+    if (Array.isArray(currentCustomer?.following)) {
+      currentCustomer.following.forEach((f) => {
+        if (!f) return;
+        const key = f.workspace_id || f.id || f.slug || f.store_slug;
+        if (key && !map.has(String(key))) {
+          map.set(String(key), {
+            id: f.id || f.workspace_id,
+            slug: f.slug || f.store_slug || f.id,
+            name: f.name || f.store_name || 'Tienda',
+            logo: f.logo || f.store_logo || null,
+          });
+        }
+      });
+    }
+    const rawFavs = Array.isArray(currentCustomer?.favorites) ? currentCustomer.favorites : [];
+    rawFavs.forEach((item) => {
+      if (!item || typeof item === 'string') return;
+      const isPost = item.type === 'post' || Boolean(item.postId) || item.isPost === true;
+      if (!isPost) {
+        const key = item.slug || item.store_slug || item.id;
+        if (key && !map.has(String(key))) {
+          map.set(String(key), {
+            id: item.id,
+            slug: item.slug || item.store_slug || item.id,
+            name: item.name || item.store_name || 'Tienda',
+            logo: item.logo || item.store_logo || null,
+          });
+        }
+      }
+    });
+    return Array.from(map.values());
+  }, [currentCustomer?.following, currentCustomer?.favorites]);
+
+  const handleUnfollowStore = async (storeKey) => {
+    if (!currentCustomer || !storeKey) return;
+    const nextFollowing = (Array.isArray(currentCustomer.following) ? currentCustomer.following : []).filter(
+      (f) => String(f?.workspace_id || f?.id || f?.slug || f?.store_slug) !== String(storeKey)
+    );
+    const nextFavs = (Array.isArray(currentCustomer.favorites) ? currentCustomer.favorites : []).filter(
+      (f) => String(f?.slug || f?.store_slug || f?.id) !== String(storeKey)
+    );
+    const updatedCustomer = { ...currentCustomer, following: nextFollowing, favorites: nextFavs };
+    setCurrentCustomer(updatedCustomer);
+    try {
+      localStorage.setItem('ecommerce_current_customer', JSON.stringify(updatedCustomer));
+      if (currentCustomer.id) {
+        await supabase
+          .from('ecommerce_customers')
+          .update({ following: nextFollowing, favorites: nextFavs })
+          .eq('id', currentCustomer.id);
+      }
+      toast.success('Comercio quitado de tus seguidos');
+    } catch {}
+  };
   const [currentMerchant, setCurrentMerchant] = useState(() => {
     if (typeof window === 'undefined') return null;
     const wsId = localStorage.getItem('activeWorkspace') || localStorage.getItem('workspace_id');
@@ -2145,11 +2203,11 @@ export default function MarketplaceDirectory() {
                         setAuthMode('login');
                         setIsAuthModalOpen(true);
                       } else {
-                        navigate('/profile', { state: { tab: 'favoritas', from: '/redes-sociales' } });
+                        setIsFavoritesOpen(true);
                       }
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
-                    title="Favoritos"
+                    title="Comercios seguidos"
                   >
                     <Heart size={14} />
                     <span>Favoritos</span>
@@ -2534,6 +2592,106 @@ export default function MarketplaceDirectory() {
                     );
                   })}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Comercios Seguidos / Favoritos dentro de Redes Sociales */}
+        {isFavoritesOpen && (
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-6">
+            <div
+              className="absolute inset-0 bg-black/65"
+              onClick={() => setIsFavoritesOpen(false)}
+            />
+            <div className="bg-white border border-zinc-200 w-full sm:max-w-xl max-h-[82vh] rounded-t-3xl sm:rounded-3xl relative z-10 shadow-2xl flex flex-col overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-zinc-100 flex items-center justify-between bg-zinc-50/70">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 bg-orange-500/10 rounded-xl flex items-center justify-center border border-orange-500/20 text-orange-600">
+                    <Heart size={18} />
+                  </div>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-zinc-900 tracking-tight">Comercios Seguidos</h2>
+                    <p className="text-[11px] text-zinc-500">Tiendas a las que sigues desde redes sociales</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsFavoritesOpen(false)}
+                  className="text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-full p-2 cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 scrollbar-hide">
+                {uniqueFollowedStores.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-3">
+                    <div className="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto border border-orange-100">
+                      <Store size={26} />
+                    </div>
+                    <h3 className="text-base font-bold text-zinc-900">Aún no sigues comercios</h3>
+                    <p className="text-xs text-zinc-500 max-w-xs mx-auto">
+                      Pulsa el botón (+ Seguir) en las publicaciones para guardar tus tiendas favoritas aquí.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {uniqueFollowedStores.map((st, idx) => (
+                      <div
+                        key={st.slug || st.id || idx}
+                        className="bg-zinc-50/70 rounded-2xl p-3.5 border border-zinc-200/80 flex items-center justify-between gap-3 hover:border-orange-300 transition-colors"
+                      >
+                        <div
+                          onClick={() => {
+                            setIsFavoritesOpen(false);
+                            navigate(`/${st.slug || st.id}`);
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                        >
+                          {st.logo ? (
+                            <img src={resolveImageUrl(st.logo)} alt={st.name} className="w-12 h-12 rounded-xl object-cover border border-zinc-200 shrink-0 bg-white" />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center shrink-0">
+                              <Store size={22} />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-black text-sm text-zinc-900 truncate">{st.name}</h4>
+                            <span className="text-[11px] font-bold text-orange-600 flex items-center gap-0.5 mt-0.5">
+                              <span>Vitrina oficial</span>
+                              <ChevronRight size={12} />
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsFavoritesOpen(false);
+                              navigate(`/${st.slug || st.id}`);
+                            }}
+                            className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-black text-xs rounded-xl cursor-pointer active:scale-95 transition-all"
+                          >
+                            Visitar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleUnfollowStore(st.slug || st.id);
+                            }}
+                            className="p-2 rounded-xl text-zinc-400 hover:text-red-500 hover:bg-red-50 cursor-pointer transition-colors"
+                            title="Dejar de seguir"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
