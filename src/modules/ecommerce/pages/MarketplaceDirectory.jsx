@@ -352,21 +352,21 @@ export default function MarketplaceDirectory() {
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-slate-950 font-sans pb-28">
-      {/* HERO OSCURO ELEGANTE (Menú 3 barras, Notificaciones, Saludo, Canasta y Buscador de Comercios/Productos) */}
-      <header className="bg-[#090d11] text-white pt-4 pb-5 px-4 sm:px-6 rounded-b-[2rem] shadow-lg relative z-30">
+      {/* HERO BLANCO LIMPIO (Menú 3 barras, Notificaciones, Saludo, Canasta y Buscador de Comercios/Productos) */}
+      <header className="bg-white text-slate-950 pt-4 pb-5 px-4 sm:px-6 rounded-b-[2rem] shadow-xs border-b border-slate-100 relative z-30">
         <div className="max-w-2xl mx-auto space-y-4">
           {/* Top Bar: 3 barritas a la izquierda + Notificaciones a la derecha */}
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setIsQuickMenuOpen(true)}
-              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200/80 text-slate-800 flex items-center justify-center cursor-pointer active:scale-95 transition-all"
               title="Menú y categorías"
             >
               <Menu size={20} />
             </button>
 
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-bold text-zinc-300">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-extrabold text-slate-700">
               <span>BCV: Bs. {bcvRate}</span>
             </div>
 
@@ -378,11 +378,11 @@ export default function MarketplaceDirectory() {
                 loadCustomerNotifications();
               }}
               title="Notificaciones"
-              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all relative"
+              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200/80 text-slate-800 flex items-center justify-center cursor-pointer active:scale-95 transition-all relative"
             >
               <Bell size={19} />
               {hasUnreadNotifs && (
-                <span className="w-2.5 h-2.5 rounded-full bg-orange-500 absolute top-1.5 right-1.5 ring-2 ring-[#090d11]" />
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-500 absolute top-1.5 right-1.5 ring-2 ring-white" />
               )}
             </button>
           </div>
@@ -390,14 +390,14 @@ export default function MarketplaceDirectory() {
           {!showStoresList && (
             <div className="flex items-center justify-between gap-2 pt-1">
               <div className="min-w-0 flex-1 space-y-1.5">
-                <p className="text-xs sm:text-sm font-bold text-orange-400 flex items-center gap-1.5">
+                <p className="text-xs sm:text-sm font-bold text-orange-600 flex items-center gap-1.5">
                   <span>{customer ? `¡Hola, ${firstName}! 👋` : '¡Bienvenido a AxonMarket! 👋'}</span>
                 </p>
-                <h1 className="text-[24px] sm:text-[30px] font-black text-white tracking-tight leading-[1.08]">
+                <h1 className="text-[24px] sm:text-[30px] font-black text-slate-950 tracking-tight leading-[1.08]">
                   Tus compras{' '}
                   <span className="text-orange-500">esenciales</span>, directo a tu casa
                 </h1>
-                <p className="text-xs text-zinc-400 font-medium leading-snug max-w-[240px] sm:max-w-xs">
+                <p className="text-xs text-slate-500 font-medium leading-snug max-w-[240px] sm:max-w-xs">
                   Supermercados, restaurantes y productos frescos a un toque.
                 </p>
               </div>
@@ -407,7 +407,7 @@ export default function MarketplaceDirectory() {
                 <img
                   src="/axonmarket-basket-hero.png"
                   alt="AxonMarket Entrega Rápida"
-                  className="w-40 sm:w-52 h-auto object-contain drop-shadow-[0_14px_24px_rgba(249,115,22,0.28)] pointer-events-none select-none"
+                  className="w-40 sm:w-52 h-auto object-contain drop-shadow-[0_10px_18px_rgba(249,115,22,0.18)] pointer-events-none select-none"
                 />
               </div>
             </div>
@@ -415,8 +415,8 @@ export default function MarketplaceDirectory() {
 
           {/* Buscador de Comercios o Productos + Botón de Categorías/Filtros */}
           <div className="relative">
-            <div className="flex items-center bg-zinc-900/95 border border-zinc-800 rounded-full p-1.5 pl-4 shadow-inner focus-within:ring-2 focus-within:ring-orange-500/40 transition-all gap-2">
-              <Search size={18} className="text-zinc-400 shrink-0" />
+            <div className="flex items-center bg-slate-50 border border-slate-200 rounded-full p-1.5 pl-4 shadow-2xs focus-within:ring-2 focus-within:ring-orange-500/30 transition-all gap-2">
+              <Search size={18} className="text-orange-500 shrink-0" />
               <input
                 type="text"
                 value={searchQuery}
@@ -434,13 +434,13 @@ export default function MarketplaceDirectory() {
                   }
                 }}
                 placeholder="Buscar comercios o productos..."
-                className="w-full bg-transparent text-sm font-medium text-white placeholder:text-zinc-500 focus:outline-none min-w-0"
+                className="w-full bg-transparent text-sm font-semibold text-slate-950 placeholder:text-slate-400 focus:outline-none min-w-0"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="text-zinc-400 hover:text-white p-1 cursor-pointer shrink-0"
+                  className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer shrink-0"
                 >
                   <X size={16} />
                 </button>
