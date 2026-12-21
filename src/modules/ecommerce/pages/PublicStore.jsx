@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Calendar, ShoppingCart, LayoutTemplate, Image as ImageIcon, Calculator, ChevronRight, Heart, X, Plus, Minus, ShoppingBag, ArrowLeft, Lock, Store, User, UserPlus, Zap, Package, ArrowRight, Loader2, Tag, Pen, Smartphone, UploadCloud, ShieldCheck, Hash, MapPin, Map as MapIcon, CreditCard, Star, CheckCircle, CheckCircle2, Clock, Trash2, Building2, Eye, EyeOff, Link, Camera, ChevronLeft, MoreHorizontal, Bike, ChefHat, MessageCircle, Music2, Search, Grid, Menu, Play, ExternalLink, RefreshCw, Repeat, AlertTriangle, Check, Copy, Palette, Sparkles, RotateCcw, Info, Film, Video, Briefcase, FileText, Download, CheckSquare, Square, CornerDownRight, Edit2, LayoutGrid, FolderTree, Boxes, Maximize2, ClipboardList, Target, Home } from 'lucide-react';
+import { Calendar, ShoppingCart, LayoutTemplate, Image as ImageIcon, Calculator, ChevronRight, Heart, X, Plus, Minus, ShoppingBag, ArrowLeft, Lock, Store, User, UserPlus, Zap, Package, ArrowRight, Loader2, Tag, Pen, Smartphone, UploadCloud, ShieldCheck, Hash, MapPin, Map as MapIcon, CreditCard, Star, CheckCircle, CheckCircle2, Clock, Trash2, Building2, Eye, EyeOff, Link, Camera, ChevronLeft, MoreHorizontal, Bike, ChefHat, MessageCircle, Music2, Search, Grid, Menu, Play, ExternalLink, RefreshCw, Repeat, AlertTriangle, Check, Copy, Palette, Sparkles, RotateCcw, Info, Film, Video, Briefcase, FileText, Download, CheckSquare, Square, CornerDownRight, Edit2, LayoutGrid, FolderTree, Boxes, Maximize2, ClipboardList, Target, Home, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
@@ -2345,6 +2345,36 @@ export default function PublicStore() {
     }
   };
 
+  const [shareProductTarget, setShareProductTarget] = useState(null);
+
+  const getProductShareUrl = (p) => {
+    const storePath = slug || config?.store_slug || workspaceId;
+    return `${window.location.origin}/${storePath}?producto=${encodeURIComponent(p.id)}`;
+  };
+
+  const handleShareProduct = async (p, e) => {
+    if (e) e.stopPropagation();
+    if (!p) return;
+    const shareUrl = getProductShareUrl(p);
+    const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
+    const storeLabel = config?.business_name || slug || 'AxonMarket';
+    const shareText = `Mira *${p.name}* ($${priceVal.toFixed(2)}) en ${storeLabel}: ${shareUrl}`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${p.name} - ${storeLabel}`,
+          text: shareText,
+          url: shareUrl
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    setShareProductTarget(p);
+  };
+
   const openProductModal = (p) => {
     setSelectedProduct(p);
     setActiveImageIndex(0);
@@ -2354,6 +2384,25 @@ export default function PublicStore() {
     setReviewSent(false);
     fetchProductReviews(p.id, workspaceId);
   };
+
+  // Abrir producto automáticamente si entra por enlace compartido (?producto=ID)
+  useEffect(() => {
+    if (!products || products.length === 0) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sharedProductId = params.get('producto');
+      if (!sharedProductId) return;
+      const found = products.find((item) => String(item.id) === String(sharedProductId));
+      if (found) {
+        setCurrentPage('products');
+        openProductModal(found);
+        params.delete('producto');
+        const cleanSearch = params.toString();
+        const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {}
+  }, [products]);
 
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
@@ -5481,84 +5530,6 @@ export default function PublicStore() {
                     </span>
                   </div>
 
-                  {/* Subcategorías creadas dentro de la categoría general */}
-                  {currentCategorySubCats.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-extrabold text-slate-700">Subcategorías</p>
-                      <div className="flex items-start gap-2.5 overflow-x-auto pb-1 scrollbar-hide no-scrollbar">
-                        <button
-                          type="button"
-                          onClick={() => setActiveSubCategory('Todos')}
-                          className="flex flex-col items-center gap-1 shrink-0 w-16 cursor-pointer select-none"
-                        >
-                          <div
-                            className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all ${
-                              activeSubCategory === 'Todos'
-                                ? 'shadow-xs ring-2 ring-offset-1'
-                                : 'bg-slate-50 border-slate-200 text-slate-500'
-                            }`}
-                            style={activeSubCategory === 'Todos' ? {
-                              backgroundColor: `${primaryColor}15`,
-                              borderColor: primaryColor,
-                              color: primaryColor,
-                              ringColor: primaryColor
-                            } : {}}
-                          >
-                            <LayoutGrid size={18} />
-                          </div>
-                          <span className={`text-[10px] text-center leading-tight line-clamp-1 ${
-                            activeSubCategory === 'Todos' ? 'font-black text-slate-900' : 'font-medium text-slate-600'
-                          }`}>
-                            Todas
-                          </span>
-                        </button>
-
-                        {currentCategorySubCats.map((sc) => {
-                          const isSubActive = (activeSubCategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase();
-                          const subImg = sc.imageUrl || products.find(p =>
-                            (activeMainCategory === 'Todas' || (p.category || '').trim().toLowerCase() === activeMainCategory.trim().toLowerCase()) &&
-                            (p.subcategory || '').trim().toLowerCase() === sc.name.trim().toLowerCase() &&
-                            p.image_url
-                          )?.image_url;
-
-                          return (
-                            <button
-                              key={sc.name}
-                              type="button"
-                              onClick={() => {
-                                if (isSubActive) setActiveSubCategory('Todos');
-                                else setActiveSubCategory(sc.name);
-                              }}
-                              className="flex flex-col items-center gap-1 shrink-0 w-16 cursor-pointer select-none"
-                            >
-                              <div
-                                className={`w-12 h-12 rounded-full overflow-hidden flex items-center justify-center border transition-all ${
-                                  isSubActive
-                                    ? 'shadow-xs ring-2 ring-offset-1'
-                                    : 'bg-slate-50 border-slate-200'
-                                }`}
-                                style={isSubActive ? { borderColor: primaryColor, ringColor: primaryColor } : {}}
-                              >
-                                {subImg ? (
-                                  <img src={resolveImageUrl(subImg)} alt={sc.name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
-                                ) : (
-                                  <span className="text-[11px] font-black uppercase text-slate-600">
-                                    {sc.name.substring(0, 2)}
-                                  </span>
-                                )}
-                              </div>
-                              <span className={`text-[10px] text-center leading-tight line-clamp-2 ${
-                                isSubActive ? 'font-black text-slate-900' : 'font-medium text-slate-600'
-                              }`}>
-                                {sc.name}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Grilla de 3 Columnas para Productos Comerciales */}
                   {catalogProducts.length > 0 ? (
                     <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
@@ -5592,7 +5563,7 @@ export default function PublicStore() {
                               </div>
                             )}
 
-                            {/* Imagen cuadrada */}
+                            {/* Imagen cuadrada con botón Compartir */}
                             <div
                               className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center border-b border-zinc-100"
                               onClick={(e) => {
@@ -5602,6 +5573,14 @@ export default function PublicStore() {
                                 }
                               }}
                             >
+                              <button
+                                type="button"
+                                onClick={(e) => handleShareProduct(p, e)}
+                                className="absolute top-1.5 right-1.5 z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/90 hover:bg-white text-slate-700 border border-slate-200/80 shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+                                title="Compartir producto por WhatsApp o redes"
+                              >
+                                <Share2 size={12} />
+                              </button>
                               {p.image_url ? (
                                 <img
                                   id={`product-img-${p.id}`}
@@ -5634,7 +5613,7 @@ export default function PublicStore() {
                                     <span className="font-black text-xs sm:text-sm text-zinc-900 leading-none">
                                       ${effectivePrice.toFixed(2)}
                                     </span>
-                                    {p.is_offer && (
+                                    {Boolean(p.is_offer) && (
                                       <span className="text-[9px] text-zinc-400 line-through">
                                         ${Number(p.price).toFixed(2)}
                                       </span>
@@ -6333,7 +6312,15 @@ export default function PublicStore() {
               </div>
 
               {/* Barra de Compra Integrada (Blanco y Anaranjado) */}
-              <div className="mt-auto pt-3 border-t border-slate-100 flex items-center gap-2.5">
+              <div className="mt-auto pt-3 border-t border-slate-100 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => handleShareProduct(selectedProduct, e)}
+                  className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                  title="Compartir producto"
+                >
+                  <Share2 size={16} />
+                </button>
                 {isUserAllowedToSeePrices ? (
                   <>
                     <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 shrink-0">
@@ -6540,6 +6527,60 @@ export default function PublicStore() {
       />
 
       {renderAuthModal()}
+
+      {/* Modal Compartir Producto (WhatsApp / Instagram / Copiar enlace) */}
+      {shareProductTarget && (
+        <div
+          className="fixed inset-0 z-[140] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShareProductTarget(null)}
+        >
+          <div
+            className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="min-w-0 pr-2">
+                <h3 className="text-base font-black text-slate-950 truncate">Compartir producto</h3>
+                <p className="text-xs text-slate-500 truncate">{shareProductTarget.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareProductTarget(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Mira *${shareProductTarget.name}* ($${(Boolean(shareProductTarget.is_offer) ? Number(shareProductTarget.discount_price || shareProductTarget.price) : Number(shareProductTarget.price)).toFixed(2)}) en ${config?.business_name || slug || 'AxonMarket'}: ${getProductShareUrl(shareProductTarget)}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setShareProductTarget(null)}
+                className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+              >
+                <MessageCircle size={16} />
+                <span>Compartir por WhatsApp</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const url = getProductShareUrl(shareProductTarget);
+                  navigator.clipboard?.writeText(url);
+                  toast.success('Enlace copiado para pegar en Instagram o cualquier red');
+                  setShareProductTarget(null);
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+              >
+                <Copy size={15} />
+                <span>Copiar enlace (Instagram / Redes)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileWizardModal 
         isOpen={isWizardOpen} 
