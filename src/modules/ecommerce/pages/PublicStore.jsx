@@ -3227,32 +3227,7 @@ export default function PublicStore() {
   const currentJobsRaw = config?.jobs || {};
   const jobsConfig = {
     enabled: currentJobsRaw.enabled !== false,
-    openings: Array.isArray(currentJobsRaw.openings) ? currentJobsRaw.openings : [
-      {
-        id: '1',
-        title: 'Personal de Atención y Ventas',
-        description: 'Atención al cliente, toma de pedidos en mostrador y despacho de productos.',
-        ageRange: '20 a 35 años',
-        locationRequired: 'Residenciado en zonas cercanas al establecimiento',
-        educationLevel: 'Bachiller',
-        requiredDocs: 'Cédula de identidad, RIF vigente, Certificado de manipulación de alimentos',
-        requirements: 'Buena presencia, dinamismo y orientación al cliente',
-        active: true,
-        createdAt: '2026-11-10'
-      },
-      {
-        id: '2',
-        title: 'Personal de Cocina y Preparación',
-        description: 'Preparación de alimentos a la parrilla, ensamble y apoyo en inventario.',
-        ageRange: '20 a 40 años',
-        locationRequired: 'Disponibilidad para turnos vespertinos y nocturnos',
-        educationLevel: 'Bachiller o TSU',
-        requiredDocs: 'Cédula, RIF, Curso de manipulación de alimentos vigente',
-        requirements: 'Mínimo 6 meses de experiencia en comida rápida o plancha',
-        active: true,
-        createdAt: '2026-11-10'
-      }
-    ],
+    openings: Array.isArray(currentJobsRaw.openings) ? currentJobsRaw.openings : [],
     applications: Array.isArray(currentJobsRaw.applications) ? currentJobsRaw.applications : []
   };
 
@@ -4760,7 +4735,8 @@ export default function PublicStore() {
                       </div>
                     </div>
 
-                    {/* Módulo de Empleo / Trabaja con Nosotros */}
+                    {/* Módulo de Empleo / Trabaja con Nosotros (solo visible al público si el comercio publicó vacantes activas) */}
+                    {(isMerchantOwner || jobsConfig.openings.filter(o => o.active).length > 0) && (
                     <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-2">
@@ -4774,11 +4750,27 @@ export default function PublicStore() {
                             className="text-xs font-black px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 transition-all flex items-center gap-1 cursor-pointer"
                           >
                             <FileText size={12} />
-                            <span>Postulaciones ({jobsConfig.applications.length})</span>
+                            <span>Vacantes y Postulaciones ({jobsConfig.applications.length})</span>
                           </button>
                         )}
                       </div>
 
+                      {jobsConfig.openings.filter(o => o.active).length === 0 ? (
+                        <div className="py-4 px-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
+                          <p className="text-xs font-semibold text-slate-600">
+                            No has publicado vacantes todavía. Los clientes no verán esta sección hasta que publiques una oferta laboral.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setJobAdminModalOpen(true)}
+                            style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                            className="px-4 py-2 rounded-xl text-xs font-black shadow-xs cursor-pointer active:scale-95 transition-transform"
+                          >
+                            + Publicar Vacante
+                          </button>
+                        </div>
+                      ) : (
+                      <>
                       <p className="text-xs text-slate-600 mb-3.5 leading-relaxed">
                         Conoce nuestras vacantes activas y sus requisitos o postúlate directamente enviando tus datos y currículum vitae (CV).
                       </p>
@@ -4913,7 +4905,10 @@ export default function PublicStore() {
                         <UploadCloud size={15} />
                         <span>Enviar CV Abierto / Espontáneo</span>
                       </button>
+                      </>
+                      )}
                     </div>
+                    )}
                   </div>
                 )}
 
