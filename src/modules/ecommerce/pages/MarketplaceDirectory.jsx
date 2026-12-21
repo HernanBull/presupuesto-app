@@ -550,75 +550,30 @@ export default function MarketplaceDirectory() {
                 </button>
               </div>
 
-              {/* Título Comercial + Typewriter Moderno + Imagen Ajustada sin Recortes + Chips de Ofertas */}
-              <div className="relative z-10 pt-2 pb-2 space-y-2.5">
+              {/* Título Comercial + Typewriter Negro Limpio + Foto Grande Centrada */}
+              <div className="relative z-10 py-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1 space-y-2">
+                  <div className="min-w-0 flex-1 space-y-2.5">
                     <h1 className="text-[22px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12]">
                       Compra en tus{' '}
                       <span className="text-orange-500">tiendas favoritas</span>, directo a tu casa
                     </h1>
 
-                    {/* Texto escribiéndose (Typewriter moderno) */}
-                    <div className="inline-flex items-center gap-2 bg-orange-50 border border-orange-200/80 px-3 py-1.5 rounded-full max-w-full shadow-2xs min-h-[30px]">
-                      <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
-                      <p className="text-[11px] sm:text-xs font-extrabold text-orange-700 truncate">
-                        {typedPromo}
-                        <span className="inline-block w-[2px] h-3.5 bg-orange-500 ml-0.5 align-middle animate-pulse" />
-                      </p>
-                    </div>
+                    {/* Texto escribiéndose en negro limpio (sin recuadro naranja) */}
+                    <p className="text-xs sm:text-sm font-semibold text-slate-900 min-h-[22px] leading-snug">
+                      {typedPromo}
+                      <span className="inline-block w-[2px] h-3.5 bg-slate-900 ml-0.5 align-middle animate-pulse" />
+                    </p>
                   </div>
 
-                  {/* Foto ajustada al máximo sin chocar arriba ni abajo */}
+                  {/* Foto grande y centrada sin tapar la barra de Carreras */}
                   <div className="relative shrink-0 flex items-center justify-center">
                     <img
                       src="/axonmarket-hand-bag.jpg"
                       alt="AxonMarket"
-                      className="relative z-10 pointer-events-none select-none w-36 sm:w-44 max-h-40 sm:max-h-48 object-contain -rotate-3 mix-blend-multiply"
+                      className="relative z-10 pointer-events-none select-none w-44 sm:w-52 max-h-44 sm:max-h-52 object-contain -rotate-3 mix-blend-multiply"
                     />
-                    <span className="absolute top-1 left-0 z-20 bg-orange-500 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-sm -rotate-6">
-                      Ofertas
-                    </span>
-                    <span className="absolute bottom-1 right-0 z-20 bg-slate-950 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-sm rotate-3">
-                      Hoy
-                    </span>
                   </div>
-                </div>
-
-                {/* Franja elegante de accesos comerciales de Ofertas */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => openStoresDirectory('ALL')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-black shadow-2xs shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Sparkles size={12} />
-                    <span>Ofertas del Día</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openStoresDirectory('MARKET')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <ShoppingBasket size={12} />
-                    <span>Ofertas Súper</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openStoresDirectory('FOOD')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Utensils size={12} />
-                    <span>Combos Comida</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openStoresDirectory('GIFTS')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Gift size={12} />
-                    <span>Tiendas</span>
-                  </button>
                 </div>
               </div>
             </div>
@@ -732,43 +687,36 @@ export default function MarketplaceDirectory() {
 
         {!showStoresList && (
           <>
-
-            {/* Carrusel Horizontal: Carreras, Mapa, Ofertas y Compras (con vectores precreados) */}
-            <section aria-label="Servicios y ofertas" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-black text-slate-950 tracking-tight">
-                  Servicios y ofertas para ti
-                </h2>
-              </div>
-
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 no-scrollbar">
-                {/* Tarjeta 1: Carreras / Envíos */}
+            {/* Cuadros de Funciones Tipo Aplicativo con Vectores */}
+            <section aria-label="Funciones principales" className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                {/* 1. Pedir Carrera */}
                 <button
                   type="button"
                   onClick={() => navigate('/carreras')}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-orange-100 to-white border border-orange-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  className="rounded-3xl bg-gradient-to-b from-orange-50 to-white border border-orange-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
                 >
                   <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-700">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
                       Envíos y Traslados
                     </span>
                     <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
                       Pedir Carrera
                     </p>
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
                       Cotiza ruta real
                     </p>
                   </div>
                   <div className="mt-2 flex justify-center">
-                    <DeliveryRiderIllustration className="w-28 h-24" />
+                    <DeliveryRiderIllustration className="w-28 h-20" />
                   </div>
                 </button>
 
-                {/* Tarjeta 2: Escanear Mapa */}
+                {/* 2. Escanear Mapa */}
                 <button
                   type="button"
                   onClick={() => navigate('/mapa')}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-blue-100 to-white border border-blue-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  className="rounded-3xl bg-gradient-to-b from-blue-50 to-white border border-blue-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
                 >
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
@@ -777,47 +725,47 @@ export default function MarketplaceDirectory() {
                     <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
                       Escanear Mapa
                     </p>
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
                       Tiendas cercanas
                     </p>
                   </div>
-                  <div className="mt-2 flex justify-center items-center h-24">
-                    <div className="w-20 h-20 rounded-2xl bg-blue-600/10 border border-blue-200 flex items-center justify-center relative">
-                      <Compass size={38} className="text-blue-600" />
+                  <div className="mt-2 flex justify-center items-center h-20">
+                    <div className="w-16 h-16 rounded-2xl bg-blue-600/10 border border-blue-200 flex items-center justify-center relative">
+                      <Compass size={32} className="text-blue-600" />
                       <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-amber-300 text-slate-950 flex items-center justify-center shadow-xs">
-                        <MapPin size={13} strokeWidth={2.5} />
+                        <MapPin size={12} strokeWidth={2.5} />
                       </span>
                     </div>
                   </div>
                 </button>
 
-                {/* Tarjeta 3: Compra Personalizada / Ofertas */}
+                {/* 3. Compra Directa (Comercios) */}
                 <button
                   type="button"
                   onClick={() => openStoresDirectory('ALL')}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-amber-50 to-white border border-amber-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  className="rounded-3xl bg-gradient-to-b from-amber-50 to-white border border-amber-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
                 >
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
-                      Vitrinas y Ofertas
+                      Vitrinas y Tiendas
                     </span>
                     <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
                       Compra Directa
                     </p>
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                      Promos del día
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                      Entra a los comercios
                     </p>
                   </div>
                   <div className="mt-2 flex justify-center">
-                    <MerchantStoreIllustration className="w-28 h-24" />
+                    <MerchantStoreIllustration className="w-28 h-20" />
                   </div>
                 </button>
 
-                {/* Tarjeta 4: Redes Sociales (Anuncios, Estados y Videos) */}
+                {/* 4. Redes Sociales */}
                 <button
                   type="button"
                   onClick={() => navigate('/redes-sociales')}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-fuchsia-50 to-white border border-fuchsia-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  className="rounded-3xl bg-gradient-to-b from-fuchsia-50 to-white border border-fuchsia-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
                 >
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-fuchsia-700">
@@ -826,47 +774,116 @@ export default function MarketplaceDirectory() {
                     <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
                       Redes Sociales
                     </p>
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
                       Anuncios y videos
                     </p>
                   </div>
-                  <div className="mt-2 flex justify-center items-center h-24">
-                    <div className="w-20 h-20 rounded-2xl bg-fuchsia-600/10 border border-fuchsia-200 flex items-center justify-center relative">
-                      <Sparkles size={36} className="text-fuchsia-600" />
+                  <div className="mt-2 flex justify-center items-center h-20">
+                    <div className="w-16 h-16 rounded-2xl bg-fuchsia-600/10 border border-fuchsia-200 flex items-center justify-center relative">
+                      <Sparkles size={30} className="text-fuchsia-600" />
                       <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-orange-500 text-white flex items-center justify-center shadow-xs">
-                        <MessageSquare size={12} strokeWidth={2.5} />
+                        <MessageSquare size={11} strokeWidth={2.5} />
                       </span>
                     </div>
                   </div>
                 </button>
+              </div>
+            </section>
 
-                {/* Tarjeta 4: Mis Compras / App */}
+            {/* Vallas Publicitarias */}
+            <section aria-label="Vallas publicitarias" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-black text-slate-950 tracking-tight">
+                  Destacados en AxonMarket
+                </h2>
                 <button
                   type="button"
-                  onClick={() => navigate('/profile', { state: { tab: 'pedidos', from: '/explorar' } })}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-emerald-50 to-white border border-emerald-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  onClick={() => openStoresDirectory('ALL')}
+                  className="text-xs font-extrabold text-orange-600 hover:text-orange-700 cursor-pointer"
                 >
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                      Pedidos y Favoritos
+                  Ver comercios →
+                </button>
+              </div>
+
+              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 no-scrollbar">
+                {/* Valla 1: Publicidad Principal Vitrinas */}
+                <button
+                  type="button"
+                  onClick={() => openStoresDirectory('ALL')}
+                  className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-orange-950 p-5 text-left text-white shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <span className="inline-block text-[10px] font-black uppercase tracking-widest bg-orange-500 text-white px-2.5 py-0.5 rounded-full">
+                      Publicidad
                     </span>
-                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
-                      Mis Compras
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                      Historial y tracking
+                    <h3 className="text-base font-black leading-tight">
+                      Compra directo en tus comercios locales
+                    </h3>
+                    <p className="text-xs text-slate-300 font-medium line-clamp-2">
+                      Explora catálogos actualizados y recibe tus pedidos en casa.
                     </p>
                   </div>
-                  <div className="mt-2 flex justify-center">
-                    <MobileAppIllustration className="w-28 h-24" />
+                  <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+                    <ShoppingBag size={26} className="text-orange-400" />
                   </div>
                 </button>
+
+                {/* Valla 2: Publicidad Redes Sociales */}
+                <button
+                  type="button"
+                  onClick={() => navigate('/redes-sociales')}
+                  className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-gradient-to-r from-orange-500 to-amber-500 p-5 text-left text-white shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <span className="inline-block text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2.5 py-0.5 rounded-full">
+                      Novedades
+                    </span>
+                    <h3 className="text-base font-black leading-tight">
+                      Estados, promos y videos en vivo
+                    </h3>
+                    <p className="text-xs text-orange-50 font-medium line-clamp-2">
+                      Descubre lo nuevo que publican las tiendas cerca de ti.
+                    </p>
+                  </div>
+                  <div className="w-14 h-14 rounded-2xl bg-white/20 border border-white/25 flex items-center justify-center shrink-0">
+                    <Sparkles size={26} className="text-white" />
+                  </div>
+                </button>
+
+                {/* Vallas dinámicas de comercios reales */}
+                {stores.slice(0, 3).map((st) => (
+                  <button
+                    key={`billboard-${st.id}`}
+                    type="button"
+                    onClick={() => navigate(`/${st.slug}`)}
+                    className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-white border border-slate-200 p-4 text-left shadow-sm hover:shadow-md transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 overflow-hidden flex items-center justify-center shrink-0">
+                        {st.logoUrl && !storeLogoErrors[st.id] ? (
+                          <img src={st.logoUrl} alt={st.name} className="w-full h-full object-cover" loading="lazy" />
+                        ) : (
+                          <Store size={24} className="text-orange-500" />
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-orange-600">
+                          Comercio Destacado
+                        </span>
+                        <h3 className="text-sm font-black text-slate-950 truncate">{st.name}</h3>
+                        <p className="text-xs text-slate-500 truncate">{st.category} · {st.address}</p>
+                      </div>
+                    </div>
+                    <ChevronRight size={18} className="text-slate-400 shrink-0" />
+                  </button>
+                ))}
               </div>
             </section>
           </>
         )}
 
-        {/* Listado Scrolleable de Comercios (visible en Inicio y en Vista Comercios) */}
+        {/* Listado Scrolleable de Comercios (solo visible al entrar a Comercios / Compra Directa) */}
+        {showStoresList && (
         <section ref={storesSectionRef} className="space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
@@ -1016,6 +1033,7 @@ export default function MarketplaceDirectory() {
             </div>
           )}
         </section>
+        )}
       </main>
 
       {/* Barra Inferior Flotante Moderna para Clientes */}
