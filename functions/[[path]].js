@@ -113,7 +113,6 @@ export async function onRequest(context) {
       const safeTitle = escapeHtmlAttr(title);
       const safeDesc = escapeHtmlAttr(description);
       const safeStore = escapeHtmlAttr(storeName);
-      const safeOgBanner = escapeHtmlAttr(ogBanner);
       const safeUrl = escapeHtmlAttr(canonicalUrl);
 
       html = html
@@ -122,12 +121,10 @@ export async function onRequest(context) {
         .replace(/<meta property="og:title"[^>]*>/gi, `<meta property="og:title" content="${safeTitle}" />`)
         .replace(/<meta property="og:description"[^>]*>/gi, `<meta property="og:description" content="${safeDesc}" />`)
         .replace(/<meta property="og:url"[^>]*>/gi, `<meta property="og:url" content="${safeUrl}" />`)
-        .replace(/<meta property="og:image"[^>]*>/gi, `<meta property="og:image" content="${safeOgBanner}" />`)
-        .replace(/<meta property="og:image:secure_url"[^>]*>/gi, `<meta property="og:image:secure_url" content="${safeOgBanner}" />`)
-        .replace(/<meta property="og:image:alt"[^>]*>/gi, `<meta property="og:image:alt" content="${safeTitle}" />`)
+        .replace(/<meta property="og:image[^"]*"[^>]*>/gi, '')
         .replace(/<meta name="twitter:title"[^>]*>/gi, `<meta name="twitter:title" content="${safeTitle}" />`)
         .replace(/<meta name="twitter:description"[^>]*>/gi, `<meta name="twitter:description" content="${safeDesc}" />`)
-        .replace(/<meta name="twitter:image"[^>]*>/gi, `<meta name="twitter:image" content="${safeOgBanner}" />`);
+        .replace(/<meta name="twitter:image[^"]*"[^>]*>/gi, '');
 
       return new Response(html, {
         status: response.status,
