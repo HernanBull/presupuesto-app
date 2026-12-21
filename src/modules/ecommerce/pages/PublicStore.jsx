@@ -2860,8 +2860,21 @@ export default function PublicStore() {
     };
 
     fetchStoreData();
+    let lastRefreshAt = Date.now();
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAt > 12000) {
+        lastRefreshAt = Date.now();
+        fetchStoreData();
+      }
+    };
     window.addEventListener('storage', fetchStoreData);
-    return () => window.removeEventListener('storage', fetchStoreData);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('storage', fetchStoreData);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [slug]);
 
   if (storeNotFound) {
@@ -5541,147 +5554,204 @@ export default function PublicStore() {
                     </span>
                   </div>
 
-                  {/* Grilla de 3 Columnas para Productos Comerciales */}
-                  {catalogProducts.length > 0 ? (
-                    <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
-                      {catalogProducts.map((p) => {
-                        const qty = Number(p.stock_vitrina) || 0;
-                        const isOutOfStock = qty <= 0;
-                        const effectivePrice = p.is_offer ? Number(p.discount_price || p.price) : Number(p.price);
-                        const classificationLabel = p.subcategory || p.category || 'General';
-
+                  {/* Píldoras de Subcategorías estilo Meesho cuando hay subcategorías */}
+                  {activeMainCategory !== 'Todas' && subCategories.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                      {subCategories.map((subName) => {
+                        const isSubActive = activeSubCategory.trim().toLowerCase() === subName.trim().toLowerCase();
                         return (
-                          <div
-                            key={p.id}
-                            id={`product-card-${p.id}`}
-                            onClick={() => { if (!isOutOfStock) openProductModal(p); }}
-                            className={`group bg-white rounded-xl border border-zinc-200/90 shadow-2xs hover:border-orange-300 overflow-hidden flex flex-col relative transition-all ${isOutOfStock ? 'opacity-55 grayscale cursor-not-allowed' : 'cursor-pointer'}`}
+                          <button
+                            key={subName}
+                            type="button"
+                            onClick={() => setActiveSubCategory(subName)}
+                            style={isSubActive ? { backgroundColor: primaryColor, color: primaryTextColor } : {}}
+                            className={`px-3 py-1 rounded-full text-[11px] font-extrabold shrink-0 transition-all cursor-pointer border ${
+                              isSubActive
+                                ? 'border-transparent shadow-xs'
+                                : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                            }`}
                           >
-                            {/* Badge de Oferta / Combo */}
-                            {Boolean(p.is_offer) && (
-                              <div className={`absolute top-1.5 left-1.5 z-10 text-white text-[8px] sm:text-[9px] font-black uppercase px-1.5 py-0.5 rounded shadow-xs ${
-                                p.metadata?.is_combo
-                                  ? 'bg-gradient-to-r from-purple-600 to-indigo-600'
-                                  : 'bg-gradient-to-r from-red-500 to-amber-500'
-                              }`}>
-                                {p.metadata?.is_combo ? 'COMBO' : 'OFERTA'}
-                              </div>
-                            )}
+                            {subName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                            {isOutOfStock && (
-                              <div className="absolute inset-0 bg-black/15 backdrop-blur-[1px] flex items-center justify-center z-20">
-                                <span className="text-white text-[9px] font-black uppercase tracking-wider bg-red-600/90 px-2 py-1 rounded shadow">Agotado</span>
-                              </div>
-                            )}
+                  {/* Productos agrupados por Subcategoría (estilo Meesho) en Grilla de 3 Columnas */}
+                  {catalogProducts.length > 0 ? (() => {
+                    const renderProductCard = (p) => {
+                      const qty = Number(p.stock_vitrina) || 0;
+                      const isOutOfStock = qty <= 0;
+                      const effectivePrice = p.is_offer ? Number(p.discount_price || p.price) : Number(p.price);
+                      const classificationLabel = p.subcategory || p.category || 'General';
 
-                            {/* Imagen cuadrada limpia (sin botones encima) */}
-                            <div
-                              className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center border-b border-zinc-100"
-                              onClick={(e) => {
-                                if (p.image_url) {
-                                  e.stopPropagation();
-                                  setExpandedImage(resolveImageUrl(p.image_url));
-                                }
-                              }}
-                            >
-                              {p.image_url ? (
-                                <img
-                                  id={`product-img-${p.id}`}
-                                  src={resolveImageUrl(p.image_url)}
-                                  alt={p.name}
-                                  className="w-full h-full object-cover"
-                                  loading="lazy"
-                                  decoding="async"
-                                />
-                              ) : (
-                                <Package size={24} className="text-zinc-300 stroke-[1.5]" />
-                              )}
+                      return (
+                        <div
+                          key={p.id}
+                          id={`product-card-${p.id}`}
+                          onClick={() => { if (!isOutOfStock) openProductModal(p); }}
+                          className={`group bg-white rounded-xl border border-zinc-200/90 shadow-2xs hover:border-orange-300 overflow-hidden flex flex-col relative transition-all ${isOutOfStock ? 'opacity-55 grayscale cursor-not-allowed' : 'cursor-pointer'}`}
+                        >
+                          {/* Badge de Oferta / Combo */}
+                          {Boolean(p.is_offer) && (
+                            <div className={`absolute top-1.5 left-1.5 z-10 text-white text-[8px] sm:text-[9px] font-black uppercase px-1.5 py-0.5 rounded shadow-xs ${
+                              p.metadata?.is_combo
+                                ? 'bg-gradient-to-r from-purple-600 to-indigo-600'
+                                : 'bg-gradient-to-r from-red-500 to-amber-500'
+                            }`}>
+                              {p.metadata?.is_combo ? 'COMBO' : 'OFERTA'}
+                            </div>
+                          )}
+
+                          {isOutOfStock && (
+                            <div className="absolute inset-0 bg-black/15 backdrop-blur-[1px] flex items-center justify-center z-20">
+                              <span className="text-white text-[9px] font-black uppercase tracking-wider bg-red-600/90 px-2 py-1 rounded shadow">Agotado</span>
+                            </div>
+                          )}
+
+                          {/* Imagen cuadrada limpia (sin botones encima) */}
+                          <div
+                            className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center border-b border-zinc-100"
+                            onClick={(e) => {
+                              if (p.image_url) {
+                                e.stopPropagation();
+                                setExpandedImage(resolveImageUrl(p.image_url));
+                              }
+                            }}
+                          >
+                            {p.image_url ? (
+                              <img
+                                id={`product-img-${p.id}`}
+                                src={resolveImageUrl(p.image_url)}
+                                alt={p.name}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            ) : (
+                              <Package size={24} className="text-zinc-300 stroke-[1.5]" />
+                            )}
+                          </div>
+
+                          {/* Info compacta: Nombre, Clasificación, Precio y Botón Agregar */}
+                          <div className="p-1.5 sm:p-2.5 flex flex-col flex-1 justify-between gap-1">
+                            <div>
+                              <h3 className="font-bold text-zinc-900 text-[11px] sm:text-xs line-clamp-2 leading-tight min-h-[28px]">
+                                {p.name}
+                              </h3>
+                              <p className="text-[9px] sm:text-[10px] font-semibold text-slate-500 truncate mt-0.5">
+                                {classificationLabel}
+                              </p>
                             </div>
 
-                            {/* Info compacta: Nombre, Clasificación, Precio y Botón Agregar */}
-                            <div className="p-1.5 sm:p-2.5 flex flex-col flex-1 justify-between gap-1">
-                              <div>
-                                <h3 className="font-bold text-zinc-900 text-[11px] sm:text-xs line-clamp-2 leading-tight min-h-[28px]">
-                                  {p.name}
-                                </h3>
-                                <p className="text-[9px] sm:text-[10px] font-semibold text-slate-500 truncate mt-0.5">
-                                  {classificationLabel}
-                                </p>
-                              </div>
-
-                              <div className="pt-1 space-y-1.5">
-                                {/* Precio */}
-                                {isUserAllowedToSeePrices ? (
-                                  <div className="flex items-baseline gap-1 flex-wrap">
-                                    <span className="font-black text-xs sm:text-sm text-zinc-900 leading-none">
-                                      ${effectivePrice.toFixed(2)}
+                            <div className="pt-1 space-y-1.5">
+                              {/* Precio */}
+                              {isUserAllowedToSeePrices ? (
+                                <div className="flex items-baseline gap-1 flex-wrap">
+                                  <span className="font-black text-xs sm:text-sm text-zinc-900 leading-none">
+                                    ${effectivePrice.toFixed(2)}
+                                  </span>
+                                  {Boolean(p.is_offer) && (
+                                    <span className="text-[9px] text-zinc-400 line-through">
+                                      ${Number(p.price).toFixed(2)}
                                     </span>
-                                    {Boolean(p.is_offer) && (
-                                      <span className="text-[9px] text-zinc-400 line-through">
-                                        ${Number(p.price).toFixed(2)}
-                                      </span>
-                                    )}
+                                  )}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setShowAuthModal(true); }}
+                                  className="text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded"
+                                >
+                                  Ver Precio
+                                </button>
+                              )}
+
+                              {/* Botón Agregar al Carrito */}
+                              {isUserAllowedToSeePrices && !isOutOfStock && (
+                                cart[p.id] > 0 ? (
+                                  <div
+                                    className="flex items-center justify-between border rounded-lg p-0.5 bg-white select-none"
+                                    style={{ backgroundColor: hexToRgba(primaryColor, 0.08), borderColor: hexToRgba(primaryColor, 0.35) }}
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }}
+                                      className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                                      style={{ color: primaryColor }}
+                                      title="Disminuir"
+                                    >
+                                      <Minus size={10} className="stroke-[2.5]" />
+                                    </button>
+                                    <span className="text-[10px] font-black px-0.5" style={{ color: primaryColor }}>
+                                      {cart[p.id]}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); if (!storeClosed) addToCart(p.id, p.step_size); }}
+                                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                                      className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                      title="Aumentar"
+                                    >
+                                      <Plus size={10} className="stroke-[2.5]" />
+                                    </button>
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={(e) => { e.stopPropagation(); setShowAuthModal(true); }}
-                                    className="text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded"
+                                    onClick={(e) => { e.stopPropagation(); if (storeClosed) return; addToCart(p.id, p.step_size || 1); }}
+                                    style={{ backgroundColor: primaryColor, color: primaryTextColor }}
+                                    className={`w-full py-1.5 px-1.5 rounded-lg font-extrabold text-[10px] sm:text-[11px] flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition-transform cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    title="Agregar al carrito"
                                   >
-                                    Ver Precio
+                                    <Plus size={11} className="stroke-[2.8]" />
+                                    <span>Agregar</span>
                                   </button>
-                                )}
-
-                                {/* Botón Agregar al Carrito */}
-                                {isUserAllowedToSeePrices && !isOutOfStock && (
-                                  cart[p.id] > 0 ? (
-                                    <div
-                                      className="flex items-center justify-between border rounded-lg p-0.5 bg-white select-none"
-                                      style={{ backgroundColor: hexToRgba(primaryColor, 0.08), borderColor: hexToRgba(primaryColor, 0.35) }}
-                                      onClick={(e) => e.stopPropagation()}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={(e) => { e.stopPropagation(); removeFromCart(p.id, p.step_size); }}
-                                        className="w-5 h-5 rounded bg-white border border-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
-                                        style={{ color: primaryColor }}
-                                        title="Disminuir"
-                                      >
-                                        <Minus size={10} className="stroke-[2.5]" />
-                                      </button>
-                                      <span className="text-[10px] font-black px-0.5" style={{ color: primaryColor }}>
-                                        {cart[p.id]}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => { e.stopPropagation(); if (!storeClosed) addToCart(p.id, p.step_size); }}
-                                        style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                                        className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                        title="Aumentar"
-                                      >
-                                        <Plus size={10} className="stroke-[2.5]" />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => { e.stopPropagation(); if (storeClosed) return; addToCart(p.id, p.step_size || 1); }}
-                                      style={{ backgroundColor: primaryColor, color: primaryTextColor }}
-                                      className={`w-full py-1.5 px-1.5 rounded-lg font-extrabold text-[10px] sm:text-[11px] flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition-transform cursor-pointer ${storeClosed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                      title="Agregar al carrito"
-                                    >
-                                      <Plus size={11} className="stroke-[2.8]" />
-                                      <span>Agregar</span>
-                                    </button>
-                                  )
-                                )}
-                              </div>
+                                )
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
+                        </div>
+                      );
+                    };
+
+                    if (activeMainCategory !== 'Todas') {
+                      const groupedBySub = catalogProducts.reduce((acc, p) => {
+                        const subKey = (p.subcategory || 'General').trim() || 'General';
+                        if (!acc[subKey]) acc[subKey] = [];
+                        acc[subKey].push(p);
+                        return acc;
+                      }, {});
+
+                      return (
+                        <div className="space-y-4">
+                          {Object.entries(groupedBySub).map(([subTitle, subItems]) => (
+                            <div key={subTitle} className="space-y-2">
+                              <div className="flex items-center justify-between border-b border-slate-200/80 pb-1">
+                                <h3 className="text-xs sm:text-sm font-black text-slate-800 capitalize">
+                                  {subTitle}
+                                </h3>
+                                <span className="text-[10px] font-bold text-slate-400">
+                                  {subItems.length} {subItems.length === 1 ? 'producto' : 'productos'}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+                                {subItems.map(renderProductCard)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+                        {catalogProducts.map(renderProductCard)}
+                      </div>
+                    );
+                  })() : (
                     <div className="py-12 px-4 text-center flex flex-col items-center justify-center bg-white rounded-2xl border border-zinc-200/80 shadow-xs max-w-md mx-auto my-6">
                       <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-3.5 shadow-xs">
                         <Package size={28} className="stroke-[1.8]" />

@@ -82,6 +82,10 @@ export default defineConfig({
             }
           },
           {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/(rest|auth|realtime)\/v1\/.*/i,
+            handler: 'NetworkOnly',
+          },
+          {
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
             handler: 'NetworkFirst',
             options: {

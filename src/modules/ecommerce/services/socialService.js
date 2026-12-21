@@ -627,17 +627,35 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
   if (!commentId || !userKey || String(userKey).startsWith('guest_')) return null;
   const storageKey = `${LOCAL_STORAGE_PREFIX}comment_reactions_${commentId}`;
   let currentReactions = {};
+
+  // 1. Obtener reacciones actuales desde Supabase para no sobrescribir las de otros usuarios
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw) currentReactions = JSON.parse(raw);
+    const { data: serverRow } = await supabase
+      .from('ecommerce_post_comments')
+      .select('reactions')
+      .eq('id', commentId)
+      .maybeSingle();
+
+    if (serverRow?.reactions) {
+      if (typeof serverRow.reactions === 'string') {
+        try { currentReactions = JSON.parse(serverRow.reactions); } catch { currentReactions = {}; }
+      } else if (typeof serverRow.reactions === 'object') {
+        currentReactions = { ...serverRow.reactions };
+      }
+    }
   } catch {}
+
+  if (Object.keys(currentReactions).length === 0) {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) currentReactions = JSON.parse(raw);
+    } catch {}
+  }
 
   const previousReaction = currentReactions[userKey];
   if (previousReaction === reactionType) {
-    // Si ya tenía la misma reacción, se retira (toggle off)
     delete currentReactions[userKey];
   } else {
-    // Se asigna la nueva emoción
     currentReactions[userKey] = reactionType;
   }
 
@@ -645,13 +663,31 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
     localStorage.setItem(storageKey, JSON.stringify(currentReactions));
   } catch {}
 
-  // Intento de actualización en Supabase si la columna jsonb existe
+  // 2. Persistir en Supabase para todos los usuarios
   try {
     await supabase
       .from('ecommerce_post_comments')
       .update({ reactions: currentReactions })
       .eq('id', commentId);
   } catch {}
+
+  // 3. Emitir por Realtime Broadcast para actualización inmediata en otros dispositivos
+  if (postId) {
+    try {
+      const ch = supabase.channel(`social_comments_${postId}`);
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          ch.send({
+            type: 'broadcast',
+            event: 'reaction_updated',
+            payload: { commentId, reactions: currentReactions }
+          }).finally(() => {
+            setTimeout(() => supabase.removeChannel(ch), 400);
+          });
+        }
+      });
+    } catch {}
+  }
 
   notifySocialUpdate('comment_reaction_updated', { commentId, reactions: currentReactions });
   return currentReactions;

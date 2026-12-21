@@ -158,8 +158,40 @@ export default function PostCommentsDrawer({
     };
 
     window.addEventListener('axon_social_updated', handleSocialUpdate);
-    return () => window.removeEventListener('axon_social_updated', handleSocialUpdate);
-  }, [effectivePostId]);
+
+    // Suscripción Realtime entre distintos usuarios conectados
+    let channel = null;
+    if (isOpen && effectivePostId) {
+      channel = supabase
+        .channel(`social_comments_${effectivePostId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'ecommerce_post_comments', filter: `post_id=eq.${effectivePostId}` },
+          (payload) => {
+            if (payload.eventType === 'UPDATE' && payload.new) {
+              let nextReactions = payload.new.reactions || {};
+              if (typeof nextReactions === 'string') {
+                try { nextReactions = JSON.parse(nextReactions); } catch { nextReactions = {}; }
+              }
+              setComments(prev => prev.map(c => String(c.id) === String(payload.new.id) ? { ...c, reactions: nextReactions } : c));
+            } else if (payload.eventType === 'INSERT' && payload.new) {
+              loadComments();
+            }
+          }
+        )
+        .on('broadcast', { event: 'reaction_updated' }, ({ payload }) => {
+          if (payload?.commentId) {
+            setComments(prev => prev.map(c => String(c.id) === String(payload.commentId) ? { ...c, reactions: payload.reactions || {} } : c));
+          }
+        })
+        .subscribe();
+    }
+
+    return () => {
+      window.removeEventListener('axon_social_updated', handleSocialUpdate);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [isOpen, effectivePostId]);
 
   const loadComments = async () => {
     setLoading(true);
