@@ -468,25 +468,23 @@ export const toggleLikePost = async (postId, workspaceId, customerId) => {
 export const getPostComments = async (postId, workspaceId) => {
   if (!postId && !workspaceId) return [];
 
-  const parseReactions = (rawReactions, commentId) => {
+  const parseReactions = (rawReactions) => {
     let reactions = {};
     if (typeof rawReactions === 'string') {
       try { reactions = JSON.parse(rawReactions); } catch { reactions = {}; }
     } else if (rawReactions && typeof rawReactions === 'object') {
       reactions = { ...rawReactions };
     }
-    // Combinar con respaldo local para reflejar reacciones inmediatas
-    try {
-      const local = localStorage.getItem(`${LOCAL_STORAGE_PREFIX}comment_reactions_${commentId}`);
-      if (local) {
-        reactions = { ...reactions, ...JSON.parse(local) };
-      }
-    } catch {}
     return reactions;
   };
 
-  const parseCommentItem = (item) => {
-    return unpackCommentData(item, parseReactions);
+  const parseCommentItem = (item, reactionsMap = {}) => {
+    const unpacked = unpackCommentData(item, parseReactions);
+    const serverMap = reactionsMap[String(item.id)];
+    if (serverMap) {
+      unpacked.reactions = serverMap;
+    }
+    return unpacked;
   };
 
   try {
@@ -503,14 +501,33 @@ export const getPostComments = async (postId, workspaceId) => {
 
     const { data, error } = await query;
     if (error) throw error;
-    
-    return (data || []).map(parseCommentItem);
+
+    const commentsList = data || [];
+    const reactionsByComment = {};
+    const commentIds = commentsList.map(c => String(c.id)).filter(Boolean);
+
+    if (commentIds.length > 0) {
+      try {
+        const { data: rxRows } = await supabase
+          .from('ecommerce_comment_reactions')
+          .select('comment_id, user_key, reaction_type')
+          .in('comment_id', commentIds);
+
+        (rxRows || []).forEach((rx) => {
+          const cid = String(rx.comment_id);
+          if (!reactionsByComment[cid]) reactionsByComment[cid] = {};
+          reactionsByComment[cid][rx.user_key] = rx.reaction_type;
+        });
+      } catch {}
+    }
+
+    return commentsList.map(item => parseCommentItem(item, reactionsByComment));
   } catch (err) {
     console.warn('Error al obtener comentarios de Supabase, usando respaldo local:', err);
     const key = `${LOCAL_STORAGE_PREFIX}comments_${postId || workspaceId}`;
     const raw = localStorage.getItem(key);
     const localComments = raw ? JSON.parse(raw) : [];
-    return localComments.map(parseCommentItem);
+    return localComments.map(item => parseCommentItem(item, {}));
   }
 };
 
@@ -625,68 +642,81 @@ export const deletePostComment = async (commentId, postId, workspaceId) => {
 
 export const toggleCommentReaction = async ({ commentId, postId, reactionType = 'like', userKey }) => {
   if (!commentId || !userKey || String(userKey).startsWith('guest_')) return null;
-  const storageKey = `${LOCAL_STORAGE_PREFIX}comment_reactions_${commentId}`;
+  const cid = String(commentId);
+  const pid = String(postId || '');
+  const ukey = String(userKey);
+  const storageKey = `${LOCAL_STORAGE_PREFIX}comment_reactions_${cid}`;
   let currentReactions = {};
 
-  // 1. Obtener reacciones actuales desde Supabase y combinar con caché local
   try {
-    const { data: serverRow, error: selErr } = await supabase
-      .from('ecommerce_post_comments')
-      .select('reactions')
-      .eq('id', commentId)
+    // 1. Verificar si ya existe la reacción de este usuario en ecommerce_comment_reactions
+    const { data: existingRx, error: selErr } = await supabase
+      .from('ecommerce_comment_reactions')
+      .select('id, reaction_type')
+      .eq('comment_id', cid)
+      .eq('user_key', ukey)
       .maybeSingle();
 
-    if (!selErr && serverRow?.reactions) {
-      if (typeof serverRow.reactions === 'string') {
-        try { currentReactions = JSON.parse(serverRow.reactions); } catch { currentReactions = {}; }
-      } else if (typeof serverRow.reactions === 'object') {
-        currentReactions = { ...serverRow.reactions };
+    if (!selErr) {
+      if (existingRx?.reaction_type === reactionType) {
+        await supabase
+          .from('ecommerce_comment_reactions')
+          .delete()
+          .eq('comment_id', cid)
+          .eq('user_key', ukey);
+      } else {
+        await supabase
+          .from('ecommerce_comment_reactions')
+          .upsert(
+            {
+              comment_id: cid,
+              post_id: pid,
+              user_key: ukey,
+              reaction_type: reactionType
+            },
+            { onConflict: 'comment_id,user_key' }
+          );
       }
-    }
-  } catch {}
 
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw) {
-      const localMap = JSON.parse(raw);
-      if (localMap && typeof localMap === 'object') {
-        currentReactions = { ...localMap, ...currentReactions };
-      }
-    }
-  } catch {}
+      // 2. Leer mapa completo actualizado desde Postgres (fuente única de verdad)
+      const { data: allRows } = await supabase
+        .from('ecommerce_comment_reactions')
+        .select('user_key, reaction_type')
+        .eq('comment_id', cid);
 
-  const previousReaction = currentReactions[userKey];
-  if (previousReaction === reactionType) {
-    delete currentReactions[userKey];
-  } else {
-    currentReactions[userKey] = reactionType;
+      (allRows || []).forEach((r) => {
+        currentReactions[r.user_key] = r.reaction_type;
+      });
+    } else {
+      throw selErr;
+    }
+  } catch (err) {
+    console.warn('Error sincronizando reacción con Supabase, usando respaldo local:', err);
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) currentReactions = JSON.parse(raw);
+    } catch {}
+    if (currentReactions[ukey] === reactionType) {
+      delete currentReactions[ukey];
+    } else {
+      currentReactions[ukey] = reactionType;
+    }
   }
 
   try {
     localStorage.setItem(storageKey, JSON.stringify(currentReactions));
   } catch {}
 
-  // 2. Persistir en Supabase para todos los usuarios
-  try {
-    const { error: updErr } = await supabase
-      .from('ecommerce_post_comments')
-      .update({ reactions: currentReactions })
-      .eq('id', commentId);
-    if (updErr) {
-      console.warn('No se pudo actualizar reactions en ecommerce_post_comments:', updErr.message);
-    }
-  } catch {}
-
-  // 3. Emitir por Realtime Broadcast para actualización inmediata en otros dispositivos
-  if (postId) {
+  // 3. Emitir por Realtime Broadcast para actualización instantánea en otros dispositivos
+  if (pid) {
     try {
-      const ch = supabase.channel(`social_comments_${postId}`);
+      const ch = supabase.channel(`social_comments_${pid}`);
       ch.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           ch.send({
             type: 'broadcast',
             event: 'reaction_updated',
-            payload: { commentId, reactions: currentReactions }
+            payload: { commentId: cid, reactions: currentReactions }
           }).finally(() => {
             setTimeout(() => supabase.removeChannel(ch), 400);
           });
@@ -695,7 +725,7 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
     } catch {}
   }
 
-  notifySocialUpdate('comment_reaction_updated', { commentId, reactions: currentReactions });
+  notifySocialUpdate('comment_reaction_updated', { commentId: cid, reactions: currentReactions });
   return currentReactions;
 };
 

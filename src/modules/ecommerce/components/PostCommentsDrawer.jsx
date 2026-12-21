@@ -159,22 +159,48 @@ export default function PostCommentsDrawer({
 
     window.addEventListener('axon_social_updated', handleSocialUpdate);
 
-    // Suscripción Realtime entre distintos usuarios conectados
+    // Suscripción Realtime entre distintos usuarios conectados (estilo Instagram / TikTok)
     let channel = null;
     if (isOpen && effectivePostId) {
+      const postFilter = effectivePostId !== 'all' ? `post_id=eq.${effectivePostId}` : undefined;
       channel = supabase
         .channel(`social_comments_${effectivePostId}`)
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'ecommerce_post_comments', filter: `post_id=eq.${effectivePostId}` },
+          {
+            event: '*',
+            schema: 'public',
+            table: 'ecommerce_comment_reactions',
+            ...(postFilter ? { filter: postFilter } : {})
+          },
           (payload) => {
-            if (payload.eventType === 'UPDATE' && payload.new) {
-              let nextReactions = payload.new.reactions || {};
-              if (typeof nextReactions === 'string') {
-                try { nextReactions = JSON.parse(nextReactions); } catch { nextReactions = {}; }
+            const row = payload.new || payload.old;
+            const cid = row?.comment_id;
+            const ukey = row?.user_key;
+            if (!cid || !ukey) return;
+
+            setComments(prev => prev.map(c => {
+              if (String(c.id) !== String(cid)) return c;
+              const nextReactions = { ...(c.reactions || {}) };
+              if (payload.eventType === 'DELETE') {
+                delete nextReactions[ukey];
+              } else if (payload.new?.reaction_type) {
+                nextReactions[ukey] = payload.new.reaction_type;
               }
-              setComments(prev => prev.map(c => String(c.id) === String(payload.new.id) ? { ...c, reactions: nextReactions } : c));
-            } else if (payload.eventType === 'INSERT' && payload.new) {
+              return { ...c, reactions: nextReactions };
+            }));
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'ecommerce_post_comments',
+            ...(postFilter ? { filter: postFilter } : {})
+          },
+          (payload) => {
+            if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
               loadComments();
             }
           }
@@ -197,23 +223,7 @@ export default function PostCommentsDrawer({
     setLoading(true);
     try {
       const data = await getPostComments(effectivePostId, effectiveWorkspaceId);
-      // Asignar reacciones locales por si no vienen en la BD
-      const enhanced = (data || []).map(c => {
-        let reactions = c.reactions;
-        if (typeof reactions === 'string') {
-          try { reactions = JSON.parse(reactions); } catch { reactions = {}; }
-        } else if (!reactions || typeof reactions !== 'object') {
-          reactions = {};
-        }
-        try {
-          const localReactions = localStorage.getItem(`axon_social_comment_reactions_${c.id}`);
-          if (localReactions) {
-            reactions = { ...reactions, ...JSON.parse(localReactions) };
-          }
-        } catch {}
-        return { ...c, reactions };
-      });
-      setComments(enhanced);
+      setComments(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error cargando comentarios:', err);
     } finally {
