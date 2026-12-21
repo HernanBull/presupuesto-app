@@ -402,35 +402,13 @@ export default function MarketplaceDirectory() {
                 </p>
               </div>
 
-              {/* Ilustración Vectorial de Canasta de Compras sobre fondo oscuro */}
-              <div className="shrink-0 flex items-center justify-center -mr-1">
-                <svg viewBox="0 0 180 150" className="w-36 h-30 sm:w-44 sm:h-36 drop-shadow-[0_14px_24px_rgba(249,115,22,0.22)]" fill="none">
-                  {/* Hojas y lechuga */}
-                  <ellipse cx="64" cy="54" rx="22" ry="26" fill="#22c55e" transform="rotate(-14 64 54)" />
-                  <ellipse cx="76" cy="50" rx="18" ry="24" fill="#4ade80" transform="rotate(8 76 50)" />
-                  {/* Botella leche / jugo */}
-                  <rect x="92" y="28" width="22" height="54" rx="7" fill="#f8fafc" />
-                  <rect x="96" y="22" width="14" height="8" rx="3" fill="#f97316" />
-                  <rect x="92" y="46" width="22" height="16" fill="#fb923c" opacity="0.25" />
-                  {/* Baguette */}
-                  <ellipse cx="128" cy="52" rx="14" ry="28" fill="#d97706" transform="rotate(24 128 52)" />
-                  <path d="M123 42l8 4M120 52l8 4" stroke="#fef3c7" strokeWidth="2.5" strokeLinecap="round" />
-                  {/* Bananas */}
-                  <path d="M46 72c12-16 30-14 40 2-12 6-26 6-40-2z" fill="#facc15" />
-                  <path d="M52 78c12-14 28-12 36 2-10 5-24 5-36-2z" fill="#eab308" />
-                  {/* Tomates */}
-                  <circle cx="108" cy="72" r="13" fill="#ef4444" />
-                  <circle cx="126" cy="76" r="11" fill="#dc2626" />
-                  <circle cx="104" cy="68" r="3" fill="#fca5a5" opacity="0.7" />
-                  {/* Canasta naranja */}
-                  <path d="M32 76h116l-12 52a10 10 0 0 1-10 8H54a10 10 0 0 1-10-8L32 76z" fill="#ea580c" />
-                  <rect x="26" y="70" width="128" height="12" rx="6" fill="#f97316" />
-                  {/* Rejilla canasta */}
-                  <path d="M52 86v42M70 86v42M90 86v42M110 86v42M128 86v42" stroke="#9a3412" strokeWidth="4" strokeLinecap="round" />
-                  <path d="M40 98h100M43 114h94" stroke="#9a3412" strokeWidth="3.5" strokeLinecap="round" />
-                  {/* Asa */}
-                  <path d="M62 70c0-20 56-20 56 0" stroke="#27272a" strokeWidth="6" strokeLinecap="round" />
-                </svg>
+              {/* Foto transparente de Canasta con Ruedas AxonMarket */}
+              <div className="shrink-0 flex items-center justify-center -mr-2">
+                <img
+                  src="/axonmarket-basket-hero.png"
+                  alt="AxonMarket Entrega Rápida"
+                  className="w-40 sm:w-52 h-auto object-contain drop-shadow-[0_14px_24px_rgba(249,115,22,0.28)] pointer-events-none select-none"
+                />
               </div>
             </div>
           )}
