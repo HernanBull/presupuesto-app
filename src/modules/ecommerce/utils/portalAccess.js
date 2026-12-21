@@ -3,7 +3,10 @@ export const PORTAL_ACCESS_STORAGE_KEY = 'axon_portal_unlocked';
 
 export function isPortalUnlocked() {
   try {
-    return localStorage.getItem(PORTAL_ACCESS_STORAGE_KEY) === 'true';
+    if (localStorage.getItem(PORTAL_ACCESS_STORAGE_KEY) === 'true') return true;
+    if (localStorage.getItem('axon_qr_preferred_store')) return true;
+    if (localStorage.getItem('ecommerce_current_customer')) return true;
+    return false;
   } catch {
     return false;
   }
