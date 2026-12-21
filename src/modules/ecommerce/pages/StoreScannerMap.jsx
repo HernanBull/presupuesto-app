@@ -529,6 +529,19 @@ export default function StoreScannerMap() {
             <p className="text-slate-400 text-xs max-w-xs">Guardando tu zona para acceso instantáneo...</p>
           </div>
         )}
+
+        {/* Fixed Central Pin Overlay (solo visible cuando el mapa ya cargó, está libre y el panel cerrado) */}
+        {userLocation && sheetSnap === 'collapsed' && !selectedStore && !isScanning && (
+        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center z-[50]">
+          <div className="relative flex flex-col items-center -translate-y-1/2 pointer-events-none drop-shadow-md">
+            <div className="w-8 h-8 rounded-full bg-purple-500 border-2 border-white shadow-lg flex items-center justify-center">
+              <div className="w-3 h-3 rounded-full bg-white shadow-2xs" />
+            </div>
+            <div className="w-[2.5px] h-3 bg-white shadow-xs" />
+            <div className="w-2 h-2 rounded-full bg-zinc-900 -mt-0.5 shadow-xs" />
+          </div>
+        </div>
+        )}
       </div>
 
       {/* TOP FLOATING HEADER (BUSCADOR REACTIVO SÓLIDO) */}
