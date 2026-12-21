@@ -259,7 +259,7 @@ export default function MarketplaceDirectory() {
     return (
       <div className="min-h-screen bg-[#f5f6fa] flex flex-col items-center justify-center p-6 text-center">
         <div className="max-w-sm w-full bg-white rounded-3xl p-8 shadow-xl border border-slate-100 space-y-5">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-red-50 flex items-center justify-center">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-orange-50 flex items-center justify-center">
             <img src="/AxonMarket-logo.png" alt="AxonMarket" className="w-11 h-11 object-contain" />
           </div>
           <div>
@@ -274,7 +274,7 @@ export default function MarketplaceDirectory() {
               setAuthInitialMode('register');
               setIsAuthModalOpen(true);
             }}
-            className="w-full py-3.5 px-5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow-lg shadow-red-600/25 transition-all cursor-pointer flex items-center justify-center gap-2"
+            className="w-full py-3.5 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-sm shadow-lg shadow-orange-500/25 transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             <span>Registrarme Ahora</span>
             <ArrowRight size={16} />
@@ -463,10 +463,10 @@ export default function MarketplaceDirectory() {
     <div className="min-h-screen bg-white text-slate-950 font-sans pb-28">
       {/* Portada Superior (se oculta naturalmente al hacer scroll hacia abajo) */}
       {!showStoresList && (
-        <header className="bg-gradient-to-b from-rose-100/80 via-rose-50/35 to-white pt-4 pb-1 px-4 sm:px-6 overflow-hidden">
+        <header className="bg-gradient-to-b from-orange-100/75 via-orange-50/35 to-white pt-4 pb-1 px-4 sm:px-6 overflow-hidden">
           <div className="max-w-2xl mx-auto space-y-3.5 relative">
               {/* Decoración suave en esquina superior derecha */}
-              <div className="pointer-events-none select-none absolute -top-4 -right-6 w-48 h-48 rounded-full bg-gradient-to-bl from-red-500/18 via-rose-200/20 to-transparent blur-xl z-0" />
+              <div className="pointer-events-none select-none absolute -top-4 -right-6 w-48 h-48 rounded-full bg-gradient-to-bl from-orange-500/18 via-orange-200/20 to-transparent blur-xl z-0" />
 
               {/* Fila Usuario (Píldora Blanca + BCV debajo a la izquierda) y Campanita a la derecha */}
               <div className="flex items-start justify-between gap-3 relative z-10">
@@ -476,7 +476,7 @@ export default function MarketplaceDirectory() {
                     onClick={() => (customer ? navigate('/profile', { state: { tab: 'menu', from: '/explorar' } }) : setIsAuthModalOpen(true))}
                     className="inline-flex items-center gap-2.5 bg-white rounded-full pl-1.5 pr-4 py-1.5 shadow-sm border border-slate-100 text-left cursor-pointer group active:scale-98 transition-all"
                   >
-                    <div className="w-10 h-10 rounded-full bg-red-600 text-white font-black text-sm flex items-center justify-center shadow-xs shrink-0 overflow-hidden">
+                    <div className="w-10 h-10 rounded-full bg-orange-500 text-white font-black text-sm flex items-center justify-center shadow-xs shrink-0 overflow-hidden">
                       {customer?.profile_pic && !avatarLoadError ? (
                         <img
                           src={resolveImageUrl(customer.profile_pic)}
@@ -492,7 +492,7 @@ export default function MarketplaceDirectory() {
                       <p className="text-[11px] font-semibold text-slate-500 leading-tight">
                         {customer ? 'Hola, bienvenido' : 'Toca para ingresar'}
                       </p>
-                      <p className="text-sm font-black text-slate-950 leading-tight truncate max-w-[160px] group-hover:text-red-600 transition-colors">
+                      <p className="text-sm font-black text-slate-950 leading-tight truncate max-w-[160px] group-hover:text-orange-600 transition-colors">
                         {firstName}
                       </p>
                     </div>
@@ -510,11 +510,11 @@ export default function MarketplaceDirectory() {
                     loadCustomerNotifications();
                   }}
                   title="Mis Notificaciones"
-                  className="w-11 h-11 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-sm border border-slate-100 hover:bg-rose-50 active:scale-95 transition-all cursor-pointer relative shrink-0"
+                  className="w-11 h-11 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-sm border border-slate-100 hover:bg-orange-50 active:scale-95 transition-all cursor-pointer relative shrink-0"
                 >
                   <Bell size={20} strokeWidth={2.2} />
                   {hasUnreadNotifs && (
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 absolute top-2 right-2.5 ring-2 ring-white" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-orange-500 absolute top-2 right-2.5 ring-2 ring-white" />
                   )}
                 </button>
               </div>
@@ -526,13 +526,12 @@ export default function MarketplaceDirectory() {
                     Todo lo que buscas, en minutos
                   </h1>
 
-                  <div className="relative shrink-0 flex flex-col items-center -mt-4 -mr-1">
+                  <div className="relative shrink-0 flex flex-col items-center -mt-4 -mr-2">
                     <img
-                      src="/delivery-bag-em.png"
-                      alt="AxonMarket Delivery"
-                      className="relative z-10 pointer-events-none select-none w-32 sm:w-40 object-contain rotate-[-6deg] drop-shadow-md"
+                      src="/axonmarket-hand-bag.jpg"
+                      alt="AxonMarket"
+                      className="relative z-10 pointer-events-none select-none w-32 sm:w-40 object-contain mix-blend-multiply rounded-2xl"
                     />
-                    <div className="w-24 sm:w-28 h-2.5 bg-slate-900/15 blur-sm rounded-full -mt-1" />
                   </div>
                 </div>
 
@@ -542,6 +541,7 @@ export default function MarketplaceDirectory() {
                     src={tireTracksImg}
                     alt=""
                     aria-hidden="true"
+                    style={{ filter: 'hue-rotate(28deg) saturate(1.45) brightness(1.06)' }}
                     className="w-full max-w-[320px] h-auto object-contain object-left block"
                   />
                 </div>
@@ -553,8 +553,8 @@ export default function MarketplaceDirectory() {
       {/* Barra Superior Fija al Bajar: Motor de Búsqueda de Ubicaciones para Carreras */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100/90 px-4 sm:px-6 py-2.5">
         <div className="max-w-2xl mx-auto relative">
-          <div className="flex items-center bg-white border border-slate-200/90 rounded-full p-1.5 pl-4 shadow-sm focus-within:ring-2 focus-within:ring-red-500/25 transition-all gap-2">
-            <Search size={18} className="text-red-500 shrink-0" />
+          <div className="flex items-center bg-white border border-slate-200/90 rounded-full p-1.5 pl-4 shadow-sm focus-within:ring-2 focus-within:ring-orange-500/25 transition-all gap-2">
+            <Search size={18} className="text-orange-500 shrink-0" />
             <input
               type="text"
               value={showStoresList ? searchQuery : rideDestQuery}
@@ -598,7 +598,7 @@ export default function MarketplaceDirectory() {
             <button
               type="button"
               onClick={() => goToCarrerasShortcut(placeSuggestions[0] || null)}
-              className="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white font-black text-xs px-3.5 py-2.5 rounded-full shadow-xs shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white font-black text-xs px-3.5 py-2.5 rounded-full shadow-xs shrink-0 cursor-pointer active:scale-95 transition-all"
               title="Ir directo a pedir una carrera"
             >
               <MapPin size={14} strokeWidth={2.5} />
@@ -611,7 +611,7 @@ export default function MarketplaceDirectory() {
             <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 overflow-hidden z-50 max-h-72 overflow-y-auto">
               {isSearchingPlaces ? (
                 <div className="px-4 py-3.5 flex items-center gap-2.5 text-xs font-bold text-slate-600">
-                  <Loader2 size={15} className="animate-spin text-red-600" />
+                  <Loader2 size={15} className="animate-spin text-orange-600" />
                   <span>Buscando lugares en el mapa...</span>
                 </div>
               ) : placeSuggestions.length === 0 ? (
@@ -625,10 +625,10 @@ export default function MarketplaceDirectory() {
                       key={`${place.lat}-${place.lng}-${idx}`}
                       type="button"
                       onClick={() => goToCarrerasShortcut(place)}
-                      className="w-full px-4 py-3 text-left hover:bg-rose-50/70 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                      className="w-full px-4 py-3 text-left hover:bg-orange-50/70 flex items-center justify-between gap-3 transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-rose-50 text-red-600 flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
                           <MapPin size={15} />
                         </div>
                         <div className="min-w-0">
@@ -671,7 +671,7 @@ export default function MarketplaceDirectory() {
                 <button
                   type="button"
                   onClick={() => navigate('/carreras')}
-                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-rose-100 to-white border border-rose-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-orange-100 to-white border border-orange-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
                 >
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-sky-700">
@@ -758,7 +758,7 @@ export default function MarketplaceDirectory() {
                   <div className="mt-2 flex justify-center items-center h-24">
                     <div className="w-20 h-20 rounded-2xl bg-fuchsia-600/10 border border-fuchsia-200 flex items-center justify-center relative">
                       <Sparkles size={36} className="text-fuchsia-600" />
-                      <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-xs">
+                      <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-orange-500 text-white flex items-center justify-center shadow-xs">
                         <MessageSquare size={12} strokeWidth={2.5} />
                       </span>
                     </div>
@@ -848,7 +848,7 @@ export default function MarketplaceDirectory() {
                     className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer shrink-0 border ${
                       active
                         ? 'bg-slate-950 text-white border-slate-950 shadow-xs'
-                        : 'bg-white text-slate-800 border-slate-200/80 hover:border-rose-300'
+                        : 'bg-white text-slate-800 border-slate-200/80 hover:border-orange-300'
                     }`}
                   >
                     <Icon size={14} />
@@ -861,7 +861,7 @@ export default function MarketplaceDirectory() {
 
           {loadingStores ? (
             <div className="bg-white rounded-3xl p-10 border border-slate-200/80 flex flex-col items-center justify-center gap-3">
-              <Loader2 size={28} className="animate-spin text-red-600" />
+              <Loader2 size={28} className="animate-spin text-orange-600" />
               <p className="text-xs font-bold text-slate-500">Cargando comercios...</p>
             </div>
           ) : filteredStores.length === 0 ? (
@@ -877,7 +877,7 @@ export default function MarketplaceDirectory() {
                     setActiveCategoryFilter('ALL');
                     setSearchQuery('');
                   }}
-                  className="px-4 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-orange-50 text-orange-600 text-xs font-bold cursor-pointer"
                 >
                   Ver todos los comercios
                 </button>
@@ -890,7 +890,7 @@ export default function MarketplaceDirectory() {
                   key={store.id}
                   type="button"
                   onClick={() => navigate(`/${store.slug}`)}
-                  className="w-full text-left bg-white hover:bg-red-50/30 rounded-3xl p-4 border border-slate-200/80 hover:border-red-300 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] group"
+                  className="w-full text-left bg-white hover:bg-orange-50/30 rounded-3xl p-4 border border-slate-200/80 hover:border-orange-300 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] group"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200/80 overflow-hidden flex items-center justify-center shrink-0">
@@ -903,13 +903,13 @@ export default function MarketplaceDirectory() {
                           onError={() => setStoreLogoErrors((prev) => ({ ...prev, [store.id]: true }))}
                         />
                       ) : (
-                        <Store size={24} className="text-red-600" />
+                        <Store size={24} className="text-orange-600" />
                       )}
                     </div>
 
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm sm:text-base font-black text-slate-950 truncate group-hover:text-red-600 transition-colors">
+                        <h3 className="text-sm sm:text-base font-black text-slate-950 truncate group-hover:text-orange-600 transition-colors">
                           {store.name}
                         </h3>
                         <span
@@ -933,7 +933,7 @@ export default function MarketplaceDirectory() {
                     </div>
                   </div>
 
-                  <div className="w-9 h-9 rounded-full bg-slate-100 group-hover:bg-red-600 text-slate-500 group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-slate-100 group-hover:bg-orange-500 text-slate-500 group-hover:text-white flex items-center justify-center transition-colors shrink-0">
                     <ChevronRight size={18} />
                   </div>
                 </button>
@@ -956,7 +956,7 @@ export default function MarketplaceDirectory() {
             }}
             className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] transition-all cursor-pointer ${
               !(showStoresList || searchQuery.trim().length > 0)
-                ? 'bg-red-50 text-red-600 font-black shadow-2xs'
+                ? 'bg-orange-50 text-orange-600 font-black shadow-2xs'
                 : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-semibold'
             }`}
           >
@@ -969,7 +969,7 @@ export default function MarketplaceDirectory() {
             onClick={() => openStoresDirectory('ALL')}
             className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] transition-all cursor-pointer ${
               (showStoresList || searchQuery.trim().length > 0)
-                ? 'bg-red-50 text-red-600 font-black shadow-2xs'
+                ? 'bg-orange-50 text-orange-600 font-black shadow-2xs'
                 : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50 font-semibold'
             }`}
           >
@@ -1011,13 +1011,13 @@ export default function MarketplaceDirectory() {
           onClick={() => setIsNotificationsOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-3xl border border-rose-100 shadow-2xl overflow-hidden max-h-[75vh] flex flex-col"
+            className="w-full max-w-md bg-white rounded-3xl border border-orange-100 shadow-2xl overflow-hidden max-h-[75vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header claro con acento rojizo */}
-            <div className="bg-gradient-to-r from-rose-50 via-white to-rose-50/60 px-5 py-4 border-b border-rose-100 flex items-center justify-between gap-3">
+            <div className="bg-gradient-to-r from-orange-50 via-white to-orange-50/60 px-5 py-4 border-b border-orange-100 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-red-600 text-white flex items-center justify-center shadow-sm shadow-red-600/20">
+                <div className="w-10 h-10 rounded-2xl bg-orange-500 text-white flex items-center justify-center shadow-sm shadow-orange-500/20">
                   <Bell size={19} />
                 </div>
                 <div>
@@ -1032,7 +1032,7 @@ export default function MarketplaceDirectory() {
               <button
                 type="button"
                 onClick={() => setIsNotificationsOpen(false)}
-                className="w-9 h-9 rounded-full bg-white border border-slate-200 text-slate-600 hover:text-red-600 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white border border-slate-200 text-slate-600 hover:text-orange-600 flex items-center justify-center cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1042,12 +1042,12 @@ export default function MarketplaceDirectory() {
             <div className="p-4 overflow-y-auto space-y-2.5 flex-1 bg-[#fdfafb]">
               {loadingNotifications ? (
                 <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-500">
-                  <Loader2 size={24} className="animate-spin text-red-600" />
+                  <Loader2 size={24} className="animate-spin text-orange-600" />
                   <p className="text-xs font-bold">Cargando notificaciones...</p>
                 </div>
               ) : customerNotifications.length === 0 ? (
-                <div className="py-10 px-4 text-center space-y-3 bg-white rounded-3xl border border-rose-100/80">
-                  <div className="w-14 h-14 rounded-2xl bg-rose-50 text-red-600 mx-auto flex items-center justify-center">
+                <div className="py-10 px-4 text-center space-y-3 bg-white rounded-3xl border border-orange-100/80">
+                  <div className="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 mx-auto flex items-center justify-center">
                     <Bell size={26} />
                   </div>
                   <div>
@@ -1061,7 +1061,7 @@ export default function MarketplaceDirectory() {
                   <button
                     type="button"
                     onClick={() => setIsNotificationsOpen(false)}
-                    className="px-5 py-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-xs cursor-pointer transition-colors"
+                    className="px-5 py-2.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-xs font-black shadow-xs cursor-pointer transition-colors"
                   >
                     Explorar AxonMarket
                   </button>
@@ -1075,11 +1075,11 @@ export default function MarketplaceDirectory() {
                       setIsNotificationsOpen(false);
                       navigate(item.route, item.routeState ? { state: item.routeState } : undefined);
                     }}
-                    className="w-full text-left bg-white hover:bg-rose-50/50 border border-slate-200/80 hover:border-rose-200 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-2xs transition-all cursor-pointer"
+                    className="w-full text-left bg-white hover:bg-orange-50/50 border border-slate-200/80 hover:border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-2xs transition-all cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                        item.kind === 'ride' ? 'bg-sky-50 text-sky-600' : 'bg-rose-50 text-red-600'
+                        item.kind === 'ride' ? 'bg-sky-50 text-sky-600' : 'bg-orange-50 text-orange-600'
                       }`}>
                         {item.kind === 'ride' ? <MapPin size={18} /> : <ShoppingBag size={18} />}
                       </div>
