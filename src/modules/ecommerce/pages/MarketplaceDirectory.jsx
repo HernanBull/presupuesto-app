@@ -402,12 +402,17 @@ export default function MarketplaceDirectory() {
                 </p>
               </div>
 
-              {/* Foto transparente de Canasta con Ruedas AxonMarket */}
-              <div className="shrink-0 flex items-center justify-center -mr-2">
+              {/* Canasta con Ruedas integrada sin recuadro sobre halo suave */}
+              <div className="relative shrink-0 flex items-center justify-center -mr-2">
+                <div className="absolute inset-2 rounded-full bg-gradient-to-br from-slate-200/70 via-slate-100/60 to-orange-100/50 blur-xl pointer-events-none" />
                 <img
                   src="/axonmarket-basket-hero.png"
                   alt="AxonMarket Entrega Rápida"
-                  className="w-40 sm:w-52 h-auto object-contain drop-shadow-[0_10px_18px_rgba(249,115,22,0.18)] pointer-events-none select-none"
+                  style={{
+                    WebkitMaskImage: 'radial-gradient(circle at center, #000 72%, transparent 100%)',
+                    maskImage: 'radial-gradient(circle at center, #000 72%, transparent 100%)'
+                  }}
+                  className="relative z-10 w-40 sm:w-52 h-auto object-contain mix-blend-multiply pointer-events-none select-none"
                 />
               </div>
             </div>
