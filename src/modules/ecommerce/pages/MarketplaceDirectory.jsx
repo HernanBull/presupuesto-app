@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Store, ChevronRight, Home, ShoppingBag, MessageSquare, User, Users,
@@ -735,6 +735,33 @@ export default function MarketplaceDirectory() {
                   </div>
                   <div className="mt-2 flex justify-center">
                     <MerchantStoreIllustration className="w-28 h-24" />
+                  </div>
+                </button>
+
+                {/* Tarjeta 4: Redes Sociales (Anuncios, Estados y Videos) */}
+                <button
+                  type="button"
+                  onClick={() => navigate('/redes-sociales')}
+                  className="w-40 shrink-0 rounded-3xl bg-gradient-to-b from-fuchsia-50 to-white border border-fuchsia-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-97"
+                >
+                  <div>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-fuchsia-700">
+                      Comunidad y Estados
+                    </span>
+                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
+                      Redes Sociales
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                      Anuncios y videos
+                    </p>
+                  </div>
+                  <div className="mt-2 flex justify-center items-center h-24">
+                    <div className="w-20 h-20 rounded-2xl bg-fuchsia-600/10 border border-fuchsia-200 flex items-center justify-center relative">
+                      <Sparkles size={36} className="text-fuchsia-600" />
+                      <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-xs">
+                        <MessageSquare size={12} strokeWidth={2.5} />
+                      </span>
+                    </div>
                   </div>
                 </button>
 
