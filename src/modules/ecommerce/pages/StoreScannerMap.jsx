@@ -168,11 +168,28 @@ const createStoreMarkerIcon = (isSelected, store) => {
   });
 };
 
+const getCachedMapLocation = () => {
+  try {
+    const raw = localStorage.getItem('axon_map_last_location');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length === 2 && Number.isFinite(parsed[0]) && Number.isFinite(parsed[1])) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+};
+
 export default function StoreScannerMap() {
   const navigate = useNavigate();
-  const [userLocation, setUserLocation] = useState(null);
-  const [activeSearchLocation, setActiveSearchLocation] = useState(null);
-  const [mapCenter, setMapCenter] = useState(null);
+  const initialCachedLocation = useRef(getCachedMapLocation());
+  const [userLocation, setUserLocation] = useState(() => initialCachedLocation.current);
+  const [activeSearchLocation, setActiveSearchLocation] = useState(() =>
+    initialCachedLocation.current ? { lat: initialCachedLocation.current[0], lng: initialCachedLocation.current[1] } : null
+  );
+  const [mapCenter, setMapCenter] = useState(() =>
+    initialCachedLocation.current ? { lat: initialCachedLocation.current[0], lng: initialCachedLocation.current[1] } : null
+  );
   const [targetMapLocation, setTargetMapLocation] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isMapMoved, setIsMapMoved] = useState(false);
@@ -227,33 +244,31 @@ export default function StoreScannerMap() {
   };
 
   useEffect(() => {
+    const applyLocation = (coords) => {
+      setUserLocation(coords);
+      setMapCenter({ lat: coords[0], lng: coords[1] });
+      setActiveSearchLocation({ lat: coords[0], lng: coords[1] });
+      setIsScanning(false);
+      try {
+        localStorage.setItem('axon_map_last_location', JSON.stringify(coords));
+      } catch {}
+      triggerAutoCache(coords[0], coords[1]);
+    };
+
     // 1. Obtener ubicación GPS una sola vez al montar y descargar mapa en caché local automáticamente
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const coords = [position.coords.latitude, position.coords.longitude];
-          setUserLocation(coords);
-          setMapCenter({ lat: coords[0], lng: coords[1] });
-          setActiveSearchLocation({ lat: coords[0], lng: coords[1] });
-          setIsScanning(false);
-          triggerAutoCache(coords[0], coords[1]);
+          applyLocation([position.coords.latitude, position.coords.longitude]);
         },
         (error) => {
           console.warn("GPS no disponible o denegado (modo escáner activo):", error.message);
-          setUserLocation(defaultLocation);
-          setMapCenter({ lat: defaultLocation[0], lng: defaultLocation[1] });
-          setActiveSearchLocation({ lat: defaultLocation[0], lng: defaultLocation[1] });
-          setIsScanning(false);
-          triggerAutoCache(defaultLocation[0], defaultLocation[1]);
+          applyLocation(initialCachedLocation.current || defaultLocation);
         },
         { enableHighAccuracy: true, timeout: 6000 }
       );
     } else {
-      setUserLocation(defaultLocation);
-      setMapCenter({ lat: defaultLocation[0], lng: defaultLocation[1] });
-      setActiveSearchLocation({ lat: defaultLocation[0], lng: defaultLocation[1] });
-      setIsScanning(false);
-      triggerAutoCache(defaultLocation[0], defaultLocation[1]);
+      applyLocation(initialCachedLocation.current || defaultLocation);
     }
   }, []);
 
@@ -504,32 +519,15 @@ export default function StoreScannerMap() {
           </MapContainer>
         )}
 
-        {/* Loader visual mientras se inicializa el GPS y el mapa */}
+        {/* Loader visual únicamente la primera vez mientras se inicializa el GPS */}
         {!userLocation && (
-          <div className="absolute inset-0 z-20 bg-slate-950 flex flex-col items-center justify-center p-6 text-center select-none">
-            <div className="w-16 h-16 rounded-3xl bg-white border-2 border-orange-500 flex items-center justify-center mb-4 shadow-2xl">
-              <MapPin size={32} className="text-orange-500 animate-bounce" />
+          <div className="absolute inset-0 z-20 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center select-none">
+            <div className="w-14 h-14 rounded-2xl bg-white/10 border border-orange-500/40 flex items-center justify-center mb-4 shadow-xl">
+              <MapPin size={26} className="text-orange-500" />
             </div>
-            <h3 className="text-white font-black text-lg mb-1">Cargando Mapa de Comercios</h3>
-            <p className="text-slate-300 text-xs max-w-xs mb-5">Sincronizando ubicación GPS y comercios cercanos...</p>
-            <div className="inline-flex items-center gap-2 bg-white text-orange-500 font-black text-xs px-4 py-2 rounded-full border-2 border-orange-500 shadow-xl">
-              <div className="w-3.5 h-3.5 rounded-full border-2 border-orange-500 border-t-transparent animate-spin"></div>
-              <span>Preparando mapa</span>
-            </div>
+            <h3 className="text-white font-black text-base mb-1">Preparando Mapa de Comercios</h3>
+            <p className="text-slate-400 text-xs max-w-xs">Guardando tu zona para acceso instantáneo...</p>
           </div>
-        )}
-
-        {/* Fixed Central Pin Overlay (solo visible cuando el mapa está libre y el panel cerrado) */}
-        {sheetSnap === 'collapsed' && !selectedStore && !isScanning && (
-        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center z-[50]">
-          <div className="relative flex flex-col items-center -translate-y-1/2 pointer-events-none drop-shadow-md">
-            <div className="w-8 h-8 rounded-full bg-purple-500 border-2 border-white shadow-lg flex items-center justify-center">
-              <div className="w-3 h-3 rounded-full bg-white shadow-2xs" />
-            </div>
-            <div className="w-[2.5px] h-3 bg-white shadow-xs" />
-            <div className="w-2 h-2 rounded-full bg-zinc-900 -mt-0.5 shadow-xs" />
-          </div>
-        </div>
         )}
       </div>
 
