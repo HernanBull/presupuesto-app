@@ -65,6 +65,13 @@ const isAppInstalledForCustomer = (cust) => {
   return firstPay?.app_installed === true;
 };
 
+const HERO_PROMO_PHRASES = [
+  'Tus compras esenciales, directo a tu casa',
+  'Ofertas reales cerca de ti todos los días',
+  'Compra en tus tiendas favoritas desde tu casa',
+  'Entrega rápida y directa a un toque',
+];
+
 export default function MarketplaceDirectory() {
   const navigate = useNavigate();
   const storesSectionRef = useRef(null);
@@ -88,6 +95,38 @@ export default function MarketplaceDirectory() {
   const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
   const [showStoresList, setShowStoresList] = useState(false);
+
+  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [charIdx, setCharIdx] = useState(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const currentPhrase = HERO_PROMO_PHRASES[phraseIdx];
+    let delay = isDeleting ? 28 : 48;
+
+    if (!isDeleting && charIdx === currentPhrase.length) {
+      delay = 2200;
+    } else if (isDeleting && charIdx === 0) {
+      delay = 320;
+    }
+
+    const timer = setTimeout(() => {
+      if (!isDeleting && charIdx < currentPhrase.length) {
+        setCharIdx((prev) => prev + 1);
+      } else if (!isDeleting && charIdx === currentPhrase.length) {
+        setIsDeleting(true);
+      } else if (isDeleting && charIdx > 0) {
+        setCharIdx((prev) => prev - 1);
+      } else {
+        setIsDeleting(false);
+        setPhraseIdx((prev) => (prev + 1) % HERO_PROMO_PHRASES.length);
+      }
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [charIdx, isDeleting, phraseIdx]);
+
+  const typedHeadline = HERO_PROMO_PHRASES[phraseIdx].slice(0, charIdx);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState('register');
@@ -388,31 +427,27 @@ export default function MarketplaceDirectory() {
           </div>
 
           {!showStoresList && (
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex items-center justify-between gap-2 pt-1 pb-3">
               <div className="min-w-0 flex-1 space-y-1.5">
                 <p className="text-xs sm:text-sm font-bold text-orange-600 flex items-center gap-1.5">
                   <span>{customer ? `¡Hola, ${firstName}! 👋` : '¡Bienvenido a AxonMarket! 👋'}</span>
                 </p>
-                <h1 className="text-[24px] sm:text-[30px] font-black text-slate-950 tracking-tight leading-[1.08]">
-                  Tus compras{' '}
-                  <span className="text-orange-500">esenciales</span>, directo a tu casa
+                <h1 className="text-[22px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.1] min-h-[62px] sm:min-h-[72px]">
+                  <span>{typedHeadline}</span>
+                  <span className="inline-block w-[2.5px] h-[0.95em] bg-orange-500 ml-1 align-middle animate-pulse" />
                 </h1>
                 <p className="text-xs text-slate-500 font-medium leading-snug max-w-[240px] sm:max-w-xs">
-                  Supermercados, restaurantes y productos frescos a un toque.
+                  Comercios verificados, ofertas reales y entrega rápida a un toque.
                 </p>
               </div>
 
-              {/* Canasta con Ruedas integrada sin recuadro sobre halo suave */}
-              <div className="relative shrink-0 flex items-center justify-center -mr-2">
+              {/* Canasta con Ruedas completa sin recorte inferior */}
+              <div className="relative shrink-0 flex items-center justify-center -mr-2 pb-1">
                 <div className="absolute inset-2 rounded-full bg-gradient-to-br from-slate-200/70 via-slate-100/60 to-orange-100/50 blur-xl pointer-events-none" />
                 <img
                   src="/axonmarket-basket-hero.png"
                   alt="AxonMarket Entrega Rápida"
-                  style={{
-                    WebkitMaskImage: 'radial-gradient(circle at center, #000 72%, transparent 100%)',
-                    maskImage: 'radial-gradient(circle at center, #000 72%, transparent 100%)'
-                  }}
-                  className="relative z-10 w-40 sm:w-52 h-auto object-contain mix-blend-multiply pointer-events-none select-none"
+                  className="relative z-10 w-38 sm:w-48 h-auto object-contain mix-blend-multiply pointer-events-none select-none"
                 />
               </div>
             </div>
@@ -552,35 +587,33 @@ export default function MarketplaceDirectory() {
                     Ver todas →
                   </button>
                 </div>
-                <div className="overflow-hidden py-1 [container-type:inline-size]">
-                  <div className="flex items-center gap-3 w-max animate-gentle-glide hover:[animation-play-state:paused]">
-                    {stores.map((st) => (
-                      <button
-                        key={`logo-strip-${st.id}`}
-                        type="button"
-                        onClick={() => navigate(`/${st.slug}`)}
-                        className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
-                        title={st.name}
-                      >
-                        <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
-                          {st.logoUrl && !storeLogoErrors[st.id] ? (
-                            <img
-                              src={st.logoUrl}
-                              alt={st.name}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                              onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
-                            />
-                          ) : (
-                            <Store size={22} className="text-orange-500" />
-                          )}
-                        </div>
-                        <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
-                          {st.name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex items-center gap-3 overflow-x-auto pb-1 no-scrollbar">
+                  {stores.map((st) => (
+                    <button
+                      key={`logo-strip-${st.id}`}
+                      type="button"
+                      onClick={() => navigate(`/${st.slug}`)}
+                      className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
+                      title={st.name}
+                    >
+                      <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
+                        {st.logoUrl && !storeLogoErrors[st.id] ? (
+                          <img
+                            src={st.logoUrl}
+                            alt={st.name}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
+                          />
+                        ) : (
+                          <Store size={22} className="text-orange-500" />
+                        )}
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
+                        {st.name}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </section>
             )}
@@ -606,12 +639,20 @@ export default function MarketplaceDirectory() {
                 </div>
 
                 <div className="shrink-0 flex items-center justify-center">
-                  <svg viewBox="0 0 112 90" className="w-24 h-20" fill="none">
-                    <rect x="20" y="34" width="72" height="44" rx="10" fill="#fff7ed" stroke="#fed7aa" strokeWidth="2.5" />
-                    <path d="M14 36c0-9 7-18 14-18h56c7 0 14 9 14 18 0 6-5 10-11 10s-10-4-10-10c0 6-5 10-10 10s-10-4-10-10c0 6-5 10-11 10s-11-4-11-10c0 6-5 10-10 10s-9-4-9-10z" fill="#f97316" />
-                    <rect x="30" y="50" width="22" height="28" rx="4" fill="#ea580c" />
-                    <rect x="60" y="50" width="22" height="16" rx="4" fill="#fdba74" />
-                    <circle cx="47" cy="64" r="2" fill="#ffffff" />
+                  <svg viewBox="0 0 104 88" className="w-22 h-18" fill="none">
+                    <defs>
+                      <linearGradient id="pctGrad" x1="16" y1="12" x2="88" y2="76" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stopColor="#fb923c" />
+                        <stop offset="100%" stopColor="#ea580c" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M52 10l9.2 6.8 11.4-1.2 4.3 10.6 10.6 4.3-1.2 11.4L93 51l-6.8 9.2 1.2 11.4-10.6 4.3-4.3 10.6-11.4-1.2L52 92l-9.2-6.8-11.4 1.2-4.3-10.6-10.6-4.3 1.2-11.4L11 51l6.8-9.2-1.2-11.4 10.6-4.3 4.3-10.6 11.4 1.2L52 10z"
+                      fill="url(#pctGrad)"
+                    />
+                    <circle cx="41" cy="40" r="6.5" stroke="#ffffff" strokeWidth="4.2" />
+                    <circle cx="63" cy="62" r="6.5" stroke="#ffffff" strokeWidth="4.2" />
+                    <path d="M64 38L40 64" stroke="#ffffff" strokeWidth="4.5" strokeLinecap="round" />
                   </svg>
                 </div>
               </button>
@@ -639,7 +680,7 @@ export default function MarketplaceDirectory() {
                   </div>
                 </button>
 
-                {/* Redes Sociales: Me encanta, Me gusta y Compartir */}
+                {/* Redes Sociales: diseño editorial limpio y profesional */}
                 <button
                   type="button"
                   onClick={() => navigate('/redes-sociales')}
@@ -647,23 +688,33 @@ export default function MarketplaceDirectory() {
                 >
                   <div className="flex justify-center py-1">
                     <svg viewBox="0 0 116 82" className="w-24 h-18" fill="none">
-                      {/* Burbuja Me encanta (corazón) */}
-                      <circle cx="34" cy="30" r="18" fill="#ffe4e6" />
-                      <path d="M34 40l-7.5-7a5.2 5.2 0 0 1 7.3-7.3l.2.2.2-.2a5.2 5.2 0 0 1 7.3 7.3L34 40z" fill="#e11d48" />
-                      {/* Burbuja Me gusta (pulgar arriba) */}
-                      <circle cx="78" cy="26" r="16" fill="#dbeafe" />
-                      <path d="M72 26h3v10h-3V26zm5 0l3.2-6.2a1.8 1.8 0 0 1 3.3 1l-.5 3.2h4.2a2 2 0 0 1 1.9 2.4l-1.4 7a2 2 0 0 1-2 1.6H77V26z" fill="#2563eb" />
-                      {/* Burbuja Compartir */}
-                      <circle cx="58" cy="58" r="16" fill="#dcfce7" />
-                      <circle cx="64" cy="52" r="3" fill="#16a34a" />
-                      <circle cx="51" cy="58" r="3" fill="#16a34a" />
-                      <circle cx="64" cy="64" r="3" fill="#16a34a" />
-                      <path d="M53.5 56.8l8-3.6M53.5 59.2l8 3.6" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" />
+                      <defs>
+                        <linearGradient id="socialCardGrad" x1="28" y1="12" x2="84" y2="68" gradientUnits="userSpaceOnUse">
+                          <stop offset="0%" stopColor="#0f172a" />
+                          <stop offset="100%" stopColor="#334155" />
+                        </linearGradient>
+                        <linearGradient id="socialStoryRing" x1="68" y1="14" x2="96" y2="42" gradientUnits="userSpaceOnUse">
+                          <stop offset="0%" stopColor="#f97316" />
+                          <stop offset="100%" stopColor="#ec4899" />
+                        </linearGradient>
+                      </defs>
+                      {/* Tarjeta trasera */}
+                      <rect x="20" y="18" width="44" height="52" rx="10" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="2" transform="rotate(-6 20 18)" />
+                      {/* Tarjeta principal del feed */}
+                      <rect x="34" y="12" width="48" height="58" rx="11" fill="url(#socialCardGrad)" />
+                      <rect x="40" y="19" width="36" height="28" rx="6" fill="#f8fafc" fillOpacity="0.14" />
+                      <circle cx="51" cy="30" r="4.5" fill="#fb923c" />
+                      <path d="M42 44l10-9 7 6 5-4 10 7H42z" fill="#e2e8f0" fillOpacity="0.85" />
+                      <rect x="40" y="53" width="24" height="3.5" rx="1.75" fill="#cbd5e1" />
+                      <rect x="40" y="59.5" width="15" height="3" rx="1.5" fill="#64748b" />
+                      {/* Anillo de historia en vivo */}
+                      <circle cx="84" cy="26" r="13" fill="#ffffff" stroke="url(#socialStoryRing)" strokeWidth="3.5" />
+                      <circle cx="84" cy="26" r="6" fill="#f97316" />
                     </svg>
                   </div>
                   <div>
                     <h2 className="text-base font-black text-slate-950 leading-tight">Redes Sociales</h2>
-                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Me gusta y compartir</p>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Estados y novedades</p>
                   </div>
                 </button>
               </div>
