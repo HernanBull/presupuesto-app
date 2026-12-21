@@ -537,157 +537,7 @@ export default function MarketplaceDirectory() {
 
         {!showStoresList && (
           <>
-            {/* 2 TARJETAS PRINCIPALES ESTILO PEDIDOSYA: RESTAURANTES Y SUPERMERCADOS */}
-            <section className="grid grid-cols-2 gap-3">
-              {/* Restaurantes */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('FOOD')}
-                className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[155px]"
-              >
-                <div className="flex justify-center py-1">
-                  <svg viewBox="0 0 120 90" className="w-24 h-20" fill="none">
-                    <path d="M22 44c0-18 16-30 38-30s38 12 38 30H22z" fill="#f59e0b" />
-                    <ellipse cx="42" cy="28" rx="3" ry="1.8" fill="#fef3c7" />
-                    <ellipse cx="60" cy="22" rx="3" ry="1.8" fill="#fef3c7" />
-                    <ellipse cx="76" cy="30" rx="3" ry="1.8" fill="#fef3c7" />
-                    <path d="M18 48c8-5 16 5 24 0s16 5 24 0 16 5 24 0 12 2 14 4H18v-4z" fill="#22c55e" />
-                    <rect x="20" y="52" width="80" height="12" rx="6" fill="#78350f" />
-                    <path d="M28 52l14 9 14-9 14 9 14-9" fill="#facc15" />
-                    <rect x="22" y="64" width="76" height="13" rx="6" fill="#d97706" />
-                  </svg>
-                </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-950 leading-tight">Restaurantes</h2>
-                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">La comida que te gusta</p>
-                </div>
-              </button>
-
-              {/* Supermercados (Estilo PedidosYa Market) */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('MARKET')}
-                className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[155px] relative overflow-hidden"
-              >
-                <span className="inline-flex items-center gap-1 self-start bg-orange-500 text-white text-[10px] font-black px-2 py-0.5 rounded-lg shadow-2xs">
-                  <span>AM</span>
-                  <span className="font-bold opacity-95">Market</span>
-                </span>
-                <div className="flex justify-center py-0.5">
-                  <svg viewBox="0 0 130 92" className="w-28 h-20" fill="none">
-                    {/* Bolsa de arroz roja */}
-                    <rect x="16" y="20" width="34" height="48" rx="6" fill="#ef4444" />
-                    <rect x="20" y="28" width="26" height="12" rx="3" fill="#ffffff" />
-                    <rect x="22" y="43" width="22" height="18" rx="3" fill="#fee2e2" />
-                    {/* Botella oscura atrás */}
-                    <rect x="84" y="14" width="22" height="54" rx="8" fill="#7f1d1d" />
-                    <rect x="89" y="6" width="12" height="10" rx="3" fill="#dc2626" />
-                    <rect x="84" y="34" width="22" height="14" fill="#ef4444" />
-                    {/* Lechuga fresca */}
-                    <ellipse cx="66" cy="44" rx="20" ry="22" fill="#22c55e" />
-                    <ellipse cx="58" cy="40" rx="14" ry="16" fill="#4ade80" />
-                    {/* Tomates y huevos adelante */}
-                    <circle cx="38" cy="70" r="10" fill="#dc2626" />
-                    <circle cx="52" cy="72" r="9" fill="#ef4444" />
-                    <ellipse cx="70" cy="73" rx="8" ry="10" fill="#fed7aa" />
-                    <ellipse cx="83" cy="73" rx="8" ry="10" fill="#fdba74" />
-                  </svg>
-                </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-950 leading-tight">Supermercados</h2>
-                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">Tu súper de confianza</p>
-                </div>
-              </button>
-            </section>
-
-            {/* SUBCATEGORÍAS CON ILUSTRACIONES COLORIDAS ESTILO PEDIDOSYA */}
-            <section className="grid grid-cols-4 gap-2 sm:gap-3">
-              {/* Súper */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('MARKET')}
-                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
-              >
-                <div className="flex items-center justify-center pt-1">
-                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
-                    <rect x="26" y="10" width="22" height="40" rx="4" fill="#ef4444" />
-                    <rect x="26" y="18" width="22" height="14" fill="#ffffff" />
-                    <rect x="48" y="16" width="16" height="34" rx="4" fill="#84cc16" />
-                    <rect x="12" y="24" width="16" height="26" rx="4" fill="#fde047" />
-                    <path d="M24 46c10-12 26-10 34 2-10 5-24 5-34-2z" fill="#facc15" />
-                  </svg>
-                </div>
-                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
-                  Súper
-                </span>
-              </button>
-
-              {/* Helados */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('HELADOS')}
-                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
-              >
-                <div className="flex items-center justify-center pt-1">
-                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
-                    <circle cx="30" cy="24" r="11" fill="#78350f" />
-                    <circle cx="50" cy="24" r="11" fill="#f472b6" />
-                    <circle cx="40" cy="18" r="12" fill="#fef3c7" />
-                    <path d="M18 32h44c-2 16-10 22-22 22s-20-6-22-22z" fill="#dc2626" />
-                    <ellipse cx="40" cy="32" rx="22" ry="4" fill="#b91c1c" />
-                  </svg>
-                </div>
-                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
-                  Helados
-                </span>
-              </button>
-
-              {/* Bebidas */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('BEBIDAS')}
-                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
-              >
-                <div className="flex items-center justify-center pt-1">
-                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
-                    <rect x="24" y="14" width="14" height="38" rx="4" fill="#92400e" />
-                    <rect x="27" y="8" width="8" height="8" rx="2" fill="#d97706" />
-                    <rect x="42" y="10" width="15" height="42" rx="4" fill="#b45309" />
-                    <rect x="45" y="5" width="9" height="7" rx="2" fill="#f59e0b" />
-                    <rect x="14" y="30" width="13" height="22" rx="3" fill="#ef4444" />
-                    <path d="M58 28h12l-2 13a5 5 0 0 1-5 4h0a5 5 0 0 1-5-4V28z" fill="#dc2626" opacity="0.85" />
-                    <path d="M64 45v7M59 52h10" stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" />
-                  </svg>
-                </div>
-                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
-                  Bebidas
-                </span>
-              </button>
-
-              {/* Farmacias */}
-              <button
-                type="button"
-                onClick={() => openStoresDirectory('FARMACIAS')}
-                className="bg-white rounded-2xl p-2 sm:p-2.5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all flex flex-col items-center justify-between gap-1.5 cursor-pointer active:scale-95 min-h-[104px]"
-              >
-                <div className="flex items-center justify-center pt-1">
-                  <svg viewBox="0 0 80 64" className="w-16 h-13" fill="none">
-                    <rect x="20" y="18" width="22" height="34" rx="5" fill="#dc2626" />
-                    <rect x="25" y="11" width="12" height="8" rx="2" fill="#991b1b" />
-                    <rect x="29" y="28" width="4" height="14" rx="1" fill="#ffffff" />
-                    <rect x="24" y="33" width="14" height="4" rx="1" fill="#ffffff" />
-                    <rect x="46" y="24" width="18" height="28" rx="4" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
-                    <rect x="49" y="18" width="12" height="7" rx="2" fill="#ef4444" />
-                    <rect x="14" y="42" width="14" height="10" rx="5" fill="#fca5a5" />
-                  </svg>
-                </div>
-                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 truncate w-full text-center">
-                  Farmacias
-                </span>
-              </button>
-            </section>
-
-            {/* TIRA DE LOGOS DE COMERCIOS REALES */}
+            {/* 1. TIENDAS OFICIALES CORREDIZAS (DEBAJO DEL BUSCADOR) */}
             {stores.length > 0 && (
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -702,40 +552,136 @@ export default function MarketplaceDirectory() {
                     Ver todas →
                   </button>
                 </div>
-                <div className="flex items-center gap-3 overflow-x-auto pb-1 no-scrollbar">
-                  {stores.map((st) => (
-                    <button
-                      key={`logo-strip-${st.id}`}
-                      type="button"
-                      onClick={() => navigate(`/${st.slug}`)}
-                      className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
-                      title={st.name}
-                    >
-                      <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
-                        {st.logoUrl && !storeLogoErrors[st.id] ? (
-                          <img
-                            src={st.logoUrl}
-                            alt={st.name}
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                            onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
-                          />
-                        ) : (
-                          <Store size={22} className="text-orange-500" />
-                        )}
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
-                        {st.name}
-                      </span>
-                    </button>
-                  ))}
+                <div className="overflow-hidden py-1 -mx-1 px-1">
+                  <div className="flex w-max animate-marquee hover:[animation-play-state:paused]">
+                    {[0, 1, 2].map((copyIdx) => {
+                      const minItems = Math.max(1, Math.ceil(6 / stores.length));
+                      const repeatedStores = Array.from({ length: minItems }, () => stores).flat();
+                      return (
+                        <div key={`marquee-group-${copyIdx}`} className="flex items-center gap-3 pr-3 shrink-0">
+                          {repeatedStores.map((st, idx) => (
+                            <button
+                              key={`logo-strip-${copyIdx}-${st.id}-${idx}`}
+                              type="button"
+                              onClick={() => navigate(`/${st.slug}`)}
+                              className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
+                              title={st.name}
+                            >
+                              <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
+                                {st.logoUrl && !storeLogoErrors[st.id] ? (
+                                  <img
+                                    src={st.logoUrl}
+                                    alt={st.name}
+                                    className="w-full h-full object-cover"
+                                    loading="lazy"
+                                    onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
+                                  />
+                                ) : (
+                                  <Store size={22} className="text-orange-500" />
+                                )}
+                              </div>
+                              <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
+                                {st.name}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             )}
 
-            {/* PROMOCIONES Y AHORRA ABAJO */}
+            {/* 2. FUNCIONES PRINCIPALES: COMPRA DIRECTA (90%), MAPA Y REDES SOCIALES */}
             <section className="space-y-3">
-              {/* Banner Ahorra estilo PedidosYa */}
+              {/* Compra Directa destacada con 90% descuento de aplicación */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('ALL')}
+                className="w-full bg-white rounded-3xl p-4 sm:p-5 border border-orange-200/80 shadow-xs hover:shadow-md transition-all text-left flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] relative overflow-hidden"
+              >
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg shadow-2xs">
+                      90% Descuento App
+                    </span>
+                    <span className="inline-flex items-center bg-slate-950 text-amber-300 text-[10px] font-black px-2 py-0.5 rounded-lg">
+                      -90% VALOR
+                    </span>
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-950 leading-tight">
+                    Compra Directa
+                  </h2>
+                  <p className="text-xs font-medium text-slate-600 leading-snug">
+                    Entra directo a cada vitrina y aprovecha hasta 90% de descuento exclusivo en la app.
+                  </p>
+                </div>
+
+                <div className="shrink-0 flex items-center justify-center">
+                  <svg viewBox="0 0 110 92" className="w-24 h-20" fill="none">
+                    <rect x="18" y="24" width="58" height="54" rx="12" fill="#f97316" />
+                    <path d="M32 24v-4a15 15 0 0 1 30 0v4" stroke="#9a3412" strokeWidth="5" strokeLinecap="round" />
+                    <rect x="26" y="34" width="42" height="34" rx="8" fill="#fff7ed" />
+                    <text x="47" y="56" textAnchor="middle" fill="#ea580c" fontSize="15" fontWeight="900" fontFamily="system-ui, sans-serif">-90%</text>
+                    <circle cx="84" cy="24" r="16" fill="#0f172a" />
+                    <text x="84" y="28" textAnchor="middle" fill="#fde047" fontSize="11" fontWeight="900" fontFamily="system-ui, sans-serif">APP</text>
+                  </svg>
+                </div>
+              </button>
+
+              {/* Mapa y Redes Sociales en 2 columnas */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Mapa */}
+                <button
+                  type="button"
+                  onClick={() => navigate('/mapa')}
+                  className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[145px]"
+                >
+                  <div className="flex justify-center py-1">
+                    <svg viewBox="0 0 110 82" className="w-24 h-18" fill="none">
+                      <path d="M14 20l26-8 30 10 26-8v50l-26 8-30-10-26 8V20z" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="2.5" strokeLinejoin="round" />
+                      <path d="M40 12v50M70 22v50" stroke="#7dd3fc" strokeWidth="2" />
+                      <path d="M22 48c12-10 24 4 38-6s20-12 28-6" stroke="#0284c7" strokeWidth="3" strokeLinecap="round" strokeDasharray="4 4" />
+                      <path d="M55 12c-9 0-16 7-16 16 0 11 16 26 16 26s16-15 16-26c0-9-7-16-16-16z" fill="#f97316" />
+                      <circle cx="55" cy="28" r="6" fill="#ffffff" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-slate-950 leading-tight">Mapa</h2>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Explora tiendas cerca</p>
+                  </div>
+                </button>
+
+                {/* Redes Sociales */}
+                <button
+                  type="button"
+                  onClick={() => navigate('/redes-sociales')}
+                  className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[145px]"
+                >
+                  <div className="flex justify-center py-1">
+                    <svg viewBox="0 0 110 82" className="w-24 h-18" fill="none">
+                      <rect x="20" y="10" width="46" height="62" rx="10" fill="#fdf2f8" stroke="#ec4899" strokeWidth="2.5" />
+                      <rect x="26" y="18" width="34" height="30" rx="6" fill="#f43f5e" />
+                      <polygon points="39,27 39,39 50,33" fill="#ffffff" />
+                      <rect x="26" y="54" width="24" height="4" rx="2" fill="#fbcfe8" />
+                      <rect x="26" y="61" width="16" height="4" rx="2" fill="#fbcfe8" />
+                      <circle cx="78" cy="26" r="14" fill="#a855f7" />
+                      <path d="M78 32l-5-4.8a3.4 3.4 0 0 1 4.8-4.8l.2.2.2-.2a3.4 3.4 0 0 1 4.8 4.8L78 32z" fill="#ffffff" />
+                      <circle cx="80" cy="54" r="11" fill="#f97316" />
+                      <path d="M76 54h8M80 50v8" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-slate-950 leading-tight">Redes Sociales</h2>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Estados y ofertas</p>
+                  </div>
+                </button>
+              </div>
+            </section>
+
+            {/* 3. PROMOCIONES DEBAJO DE LAS FUNCIONES */}
+            <section>
               <button
                 type="button"
                 onClick={() => openStoresDirectory('ALL')}
@@ -756,37 +702,6 @@ export default function MarketplaceDirectory() {
                   <Sparkles size={26} />
                 </div>
               </button>
-
-              {/* Accesos Rápidos: Redes Sociales y Mapa */}
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => navigate('/redes-sociales')}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs hover:shadow-sm text-left flex items-center gap-3 cursor-pointer active:scale-98"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-fuchsia-50 border border-fuchsia-100 text-fuchsia-600 flex items-center justify-center shrink-0">
-                    <MessageSquare size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-slate-950 truncate">Redes Sociales</p>
-                    <p className="text-[10px] font-semibold text-slate-500 truncate">Estados y videos</p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate('/mapa')}
-                  className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs hover:shadow-sm text-left flex items-center gap-3 cursor-pointer active:scale-98"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-                    <Compass size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-slate-950 truncate">Mapa de Tiendas</p>
-                    <p className="text-[10px] font-semibold text-slate-500 truncate">Explora tu zona</p>
-                  </div>
-                </button>
-              </div>
             </section>
           </>
         )}
