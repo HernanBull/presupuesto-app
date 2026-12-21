@@ -2358,7 +2358,7 @@ export default function PublicStore() {
     const shareUrl = getProductShareUrl(p);
     const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
     const storeLabel = config?.business_name || slug || 'AxonMarket';
-    const shareText = `Mira *${p.name}* ($${priceVal.toFixed(2)}) en ${storeLabel}: ${shareUrl}`;
+    const shareText = `Mira *${p.name}* ($${priceVal.toFixed(2)}) en ${storeLabel}:`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
