@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { X, Send, MessageCircle, Loader2, Trash2, CornerDownRight, Store } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { getPostComments, addPostComment, deletePostComment } from '../services/socialService';
+import { getPostComments, addPostComment, deletePostComment, unpackCommentData } from '../services/socialService';
 import { supabase } from '../../../supabaseClient';
 
 const formatRelativeTime = (timestamp) => {
@@ -169,8 +169,24 @@ export default function PostCommentsDrawer({
             ...(postFilter ? { filter: postFilter } : {})
           },
           (payload) => {
-            if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
-              loadComments({ silent: true });
+            if (payload.eventType === 'INSERT' && payload.new) {
+              const unpacked = unpackCommentData(payload.new);
+              setComments(prev => {
+                if (prev.some(c => String(c.id) === String(unpacked.id))) return prev;
+                const next = [...prev, unpacked];
+                try {
+                  localStorage.setItem(`axon_cached_comments_${effectivePostId}`, JSON.stringify(next));
+                } catch {}
+                return next;
+              });
+              setTimeout(() => commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+            } else if (payload.eventType === 'DELETE') {
+              const deletedId = payload.old?.id;
+              if (deletedId) {
+                setComments(prev => prev.filter(c => String(c.id) !== String(deletedId) && String(c.parent_id) !== String(deletedId)));
+              } else {
+                loadComments({ silent: true });
+              }
             }
           }
         )
@@ -184,6 +200,7 @@ export default function PostCommentsDrawer({
               } catch {}
               return next;
             });
+            setTimeout(() => commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
           }
         })
         .on('broadcast', { event: 'comment_deleted' }, ({ payload }) => {
@@ -194,8 +211,13 @@ export default function PostCommentsDrawer({
         .subscribe();
     }
 
+    const pollTimer = (isOpen && effectivePostId)
+      ? setInterval(() => { loadComments({ silent: true }); }, 4000)
+      : null;
+
     return () => {
       window.removeEventListener('axon_social_updated', handleSocialUpdate);
+      if (pollTimer) clearInterval(pollTimer);
       if (channel) supabase.removeChannel(channel);
     };
   }, [isOpen, effectivePostId]);

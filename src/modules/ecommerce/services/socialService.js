@@ -25,7 +25,7 @@ export const toSocialUuid = (id) => {
   }
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  
+
   const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
   const hex2 = (h2 >>> 0).toString(16).padStart(8, '0');
   const hex3 = ((h1 ^ h2) >>> 0).toString(16).padStart(8, '0');
@@ -56,7 +56,7 @@ export const resolvePostImages = (post) => {
       if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed.filter(Boolean);
       }
-    } catch {}
+    } catch { }
   }
   if (rawUrl && typeof rawUrl === 'string') {
     return [rawUrl];
@@ -118,14 +118,14 @@ const findRecordByCustomer = async (tableName, matchField, matchValue, customerI
   try {
     const { data: d1, error: err1 } = await supabase.from(tableName).select('id').eq(matchField, String(matchValue)).eq('customer_id', rawId).maybeSingle();
     if (!err1 && d1) return d1;
-  } catch (e) {}
+  } catch (e) { }
 
   // 2. Si no encontró y no es UUID nativo, probar también con uuidId determinista
   if (!isUuid(rawId)) {
     try {
       const { data: d2, error: err2 } = await supabase.from(tableName).select('id').eq(matchField, String(matchValue)).eq('customer_id', uuidId).maybeSingle();
       if (!err2 && d2) return d2;
-    } catch (e) {}
+    } catch (e) { }
   }
 
   return null;
@@ -142,7 +142,7 @@ const insertWithCustomerFallback = async (tableName, record, customerId) => {
   try {
     const { data: dRaw, error: errRaw } = await supabase.from(tableName).insert([{ ...record, customer_id: rawId }]).select().maybeSingle();
     if (!errRaw && dRaw) return dRaw;
-  } catch (e) {}
+  } catch (e) { }
 
   // 2. Si falló por restricción estricta de UUID en Postgres, intentar con uuidId determinista
   try {
@@ -422,7 +422,7 @@ export const toggleLikePost = async (postId, workspaceId, customerId) => {
         customerLikes = customerLikes.filter(id => id !== strPostId);
       }
       localStorage.setItem(customerLikesKey, JSON.stringify(customerLikes));
-    } catch (e) {}
+    } catch (e) { }
 
     notifySocialUpdate('like', { postId, customerId, isLiked, count: finalCount });
     return { isLiked, count: finalCount };
@@ -454,7 +454,7 @@ export const toggleLikePost = async (postId, workspaceId, customerId) => {
         customerLikes = customerLikes.filter(id => id !== strPostId);
       }
       localStorage.setItem(customerLikesKey, JSON.stringify(customerLikes));
-    } catch (e) {}
+    } catch (e) { }
 
     notifySocialUpdate('like', { postId, customerId, isLiked, count: likes.length });
     return { isLiked, count: likes.length };
@@ -518,7 +518,7 @@ export const getPostComments = async (postId, workspaceId) => {
           if (!reactionsByComment[cid]) reactionsByComment[cid] = {};
           reactionsByComment[cid][rx.user_key] = rx.reaction_type;
         });
-      } catch {}
+      } catch { }
     }
 
     return commentsList.map(item => parseCommentItem(item, reactionsByComment));
@@ -565,7 +565,7 @@ export const addPostComment = async ({ postId, workspaceId, customerId, customer
   const cleanContent = content.trim();
 
   // Empaquetar metadatos de respuesta si es reply para que persista en Supabase
-  const dbContent = parentId 
+  const dbContent = parentId
     ? `[[reply:${parentId}|${replyToName || ''}]]${cleanContent}`
     : cleanContent;
 
@@ -590,29 +590,41 @@ export const addPostComment = async ({ postId, workspaceId, customerId, customer
     };
     notifySocialUpdate('comment_added', { postId, comment: completeComment });
     try {
-      const ch = supabase.channel(`social_comments_${postId}`);
-      ch.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          ch.send({
-            type: 'broadcast',
-            event: 'comment_added',
-            payload: { postId: String(postId), comment: completeComment }
-          }).finally(() => {
-            setTimeout(() => supabase.removeChannel(ch), 400);
-          });
-        }
-      });
-    } catch {}
+      const chName = `social_comments_${postId}`;
+      const existing = typeof supabase.getChannels === 'function'
+        ? supabase.getChannels().find((c) => c.topic === `realtime:${chName}`)
+        : null;
+      if (existing) {
+        existing.send({
+          type: 'broadcast',
+          event: 'comment_added',
+          payload: { postId: String(postId), comment: completeComment }
+        }).catch(() => { });
+      } else {
+        const ch = supabase.channel(chName);
+        ch.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            ch.send({
+              type: 'broadcast',
+              event: 'comment_added',
+              payload: { postId: String(postId), comment: completeComment }
+            }).finally(() => {
+              setTimeout(() => supabase.removeChannel(ch), 400);
+            });
+          }
+        });
+      }
+    } catch { }
     return completeComment;
   } catch (err) {
     console.warn('Error en addPostComment Supabase, guardando respaldo local:', err);
     const key = `${LOCAL_STORAGE_PREFIX}comments_${postId}`;
     const raw = localStorage.getItem(key);
     const comments = raw ? JSON.parse(raw) : [];
-    const localComment = { 
-      ...dbRecord, 
+    const localComment = {
+      ...dbRecord,
       content: cleanContent,
-      customer_id: rawId, 
+      customer_id: rawId,
       id: `local_${Date.now()}`,
       created_at: new Date().toISOString(),
       is_merchant: Boolean(isMerchant),
@@ -709,7 +721,7 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) currentReactions = JSON.parse(raw);
-    } catch {}
+    } catch { }
     if (currentReactions[ukey] === reactionType) {
       delete currentReactions[ukey];
     } else {
@@ -719,7 +731,7 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
 
   try {
     localStorage.setItem(storageKey, JSON.stringify(currentReactions));
-  } catch {}
+  } catch { }
 
   // 3. Emitir por Realtime Broadcast para actualización instantánea en otros dispositivos
   if (pid) {
@@ -736,7 +748,7 @@ export const toggleCommentReaction = async ({ commentId, postId, reactionType = 
           });
         }
       });
-    } catch {}
+    } catch { }
   }
 
   notifySocialUpdate('comment_reaction_updated', { commentId: cid, reactions: currentReactions });
@@ -919,7 +931,7 @@ export const getCustomerLikedPosts = async (customerId) => {
     if (rawLocal) {
       likedPostIds = JSON.parse(rawLocal);
     }
-  } catch (e) {}
+  } catch (e) { }
 
   try {
     let dbLikes = [];
@@ -1014,8 +1026,8 @@ export const recordStoreVisit = (storeObj, wsId, customerId = null) => {
     };
 
     // Quitar si ya existía para colocar la visita al inicio (orden cronológico reciente)
-    visits = visits.filter(v => 
-      (visitEntry.slug ? v.slug !== visitEntry.slug : true) && 
+    visits = visits.filter(v =>
+      (visitEntry.slug ? v.slug !== visitEntry.slug : true) &&
       (visitEntry.workspaceId ? v.workspaceId !== visitEntry.workspaceId : true)
     );
     visits.unshift(visitEntry);
@@ -1038,7 +1050,7 @@ export const getVisitedStores = (customerId = null) => {
     const rawCustomer = typeof localStorage !== 'undefined' ? localStorage.getItem('ecommerce_current_customer') : null;
     const customer = rawCustomer ? JSON.parse(rawCustomer) : null;
     const custId = customerId || customer?.id || 'guest';
-    
+
     const key = `axon_visited_stores_${custId}`;
     const raw = localStorage.getItem(key);
     if (raw) {
@@ -1160,8 +1172,8 @@ export const getStoreFollowersList = async (workspaceId) => {
     }
 
     const result = followers.map(f => {
-      const found = customers.find(c => 
-        String(c.id) === String(f.customer_id) || 
+      const found = customers.find(c =>
+        String(c.id) === String(f.customer_id) ||
         toSocialUuid(c.id) === String(f.customer_id)
       );
 
@@ -1217,8 +1229,8 @@ export const getPostLikesList = async (postId) => {
     }
 
     return likes.map(l => {
-      const found = customers.find(c => 
-        String(c.id) === String(l.customer_id) || 
+      const found = customers.find(c =>
+        String(c.id) === String(l.customer_id) ||
         toSocialUuid(c.id) === String(l.customer_id)
       );
       return {
@@ -1257,8 +1269,8 @@ export const getStoreLikesList = async (workspaceId) => {
     }
 
     return likes.map(l => {
-      const found = customers.find(c => 
-        String(c.id) === String(l.customer_id) || 
+      const found = customers.find(c =>
+        String(c.id) === String(l.customer_id) ||
         toSocialUuid(c.id) === String(l.customer_id)
       );
       return {
@@ -1371,10 +1383,10 @@ export const getPostRealViews = async (postId, workspaceId) => {
         serverViews = Number(ws.config.post_views[postId]) || 0;
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 
-  const localViews = typeof localStorage !== 'undefined' 
-    ? parseInt(localStorage.getItem(`axon_views_${postId}`) || '0', 10) 
+  const localViews = typeof localStorage !== 'undefined'
+    ? parseInt(localStorage.getItem(`axon_views_${postId}`) || '0', 10)
     : 0;
 
   return Math.max(serverViews, localViews);
