@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { FileText, Cookie, Scale, FileBadge2, Shield, ShoppingBag, Search, Star, ArrowRight, TrendingUp, ShoppingCart, Store, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, User, X, Package, Heart, Loader2, Zap, Lock, Utensils, ShoppingBasket, Apple, ShieldAlert, Shirt, Car, Settings, Wrench, Smartphone, Home, Sparkles, Coffee, Eye, EyeOff, MapPin, MessageSquare, CheckCircle, CheckCircle2, ShieldCheck, Menu, Bell, MoreHorizontal, MoreVertical, MessageCircle, Send, Bookmark, Camera, Image as ImageIcon, UploadCloud, Trash2, Flame, Gift, Tag, Play, LayoutDashboard, LogOut } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -2096,38 +2096,66 @@ export default function MarketplaceDirectory() {
           }`}
         >
           <header className="bg-gradient-to-b from-black/85 via-black/45 to-transparent pt-3 pb-6 px-4 md:px-6">
-            <div className="w-full flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsMobileMenuOpen(true)}
-                  className="text-white/85 hover:text-white transition-colors p-1.5 -ml-1 rounded-lg hover:bg-white/10"
-                  title="Menú de opciones"
-                >
-                  <MoreVertical size={22} strokeWidth={2.2} />
-                </button>
-                <div
-                  className="flex items-center gap-2 select-none cursor-pointer"
-                  onClick={() => {
-                    sessionStorage.removeItem('axon_directory_scroll_top');
-                    sessionStorage.removeItem('axon_directory_visible_count');
-                    sessionStorage.removeItem('axon_feed_target_post_id');
-                    sessionStorage.removeItem('axon_feed_target_index');
-                    setActiveCategory('Todas');
-                    setSearchTerm('');
-                    setDiscoveryFilter('all');
-                    mainContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-                    window.scrollTo({ top: 0, behavior: 'instant' });
-                    navigate('/explorar');
-                  }}
-                >
-                  <div className="w-8 h-8 bg-amber-500 rounded-lg flex items-center justify-center text-zinc-900 shadow-[0_0_15px_rgba(245,158,11,0.4)]">
-                    <ShoppingBag size={16} className="stroke-[2.5]" />
-                  </div>
-                  <span className="font-black text-lg tracking-[0.2em] text-white drop-shadow-md">AXON<span className="text-amber-500 font-bold">MARKET</span></span>
-                </div>
-              </div>
+            <div className="w-full flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sessionStorage.removeItem('axon_directory_scroll_top');
+                  sessionStorage.removeItem('axon_directory_visible_count');
+                  sessionStorage.removeItem('axon_feed_target_post_id');
+                  sessionStorage.removeItem('axon_feed_target_index');
+                  setActiveCategory('Todas');
+                  setSearchTerm('');
+                  setDiscoveryFilter('all');
+                  navigate('/explorar');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                title="Volver a Inicio"
+              >
+                <ArrowLeft size={15} />
+                <span>Inicio</span>
+              </button>
 
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCategoriesOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                  title="Categorías"
+                >
+                  <Menu size={14} />
+                  <span>Categorías</span>
+                </button>
+
+                {hasMerchantAccess ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/dashboard')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-orange-400/50 text-orange-400 text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                    title="Panel Administrador"
+                  >
+                    <LayoutDashboard size={14} />
+                    <span>Panel</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!currentCustomer) {
+                        setAuthMode('login');
+                        setIsAuthModalOpen(true);
+                      } else {
+                        navigate('/profile', { state: { tab: 'favoritas' } });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/75 border border-white/20 text-white text-xs font-extrabold backdrop-blur-md transition-all cursor-pointer active:scale-95"
+                    title="Favoritos"
+                  >
+                    <Heart size={14} />
+                    <span>Favoritos</span>
+                  </button>
+                )}
+
                 {Object.keys(globalCart).length > 0 && (
                   <button
                     onClick={() => setIsCartOpen(true)}
@@ -2139,38 +2167,6 @@ export default function MarketplaceDirectory() {
                       {Object.values(globalCart).reduce((sum, s) => sum + Object.values(s.items || {}).reduce((iSum, it) => iSum + (it.quantity || 1), 0), 0)}
                     </span>
                   </button>
-                )}
-
-                {/* Botón de Perfil o Login (Oculto si ya existe sesión de comerciante activa) */}
-                {!hasMerchantAccess && (
-                  currentCustomer ? (
-                    <button
-                      onClick={() => navigate('/profile')}
-                      className="flex items-center gap-2 p-1 rounded-full hover:bg-white/10 transition-all focus:outline-none group"
-                      title={`Perfil de ${currentCustomer.name || currentCustomer.email || 'Usuario'}`}
-                    >
-                      {currentCustomer.profile_pic ? (
-                        <img
-                          src={resolveImageUrl(currentCustomer.profile_pic)}
-                          alt="Perfil"
-                          className="w-8 h-8 rounded-full object-cover border-2 border-amber-500 shadow-md group-hover:scale-105 transition-transform"
-                        />
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-amber-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-amber-300 shadow-md group-hover:scale-105 transition-transform">
-                          {(currentCustomer.name || currentCustomer.email || 'U').charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => { setAuthMode('login'); setIsAuthModalOpen(true); }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/45 hover:bg-black/65 border border-white/25 text-white text-xs font-black backdrop-blur-md shadow-sm active:scale-95 transition-all cursor-pointer"
-                      title="Iniciar Sesión como Cliente"
-                    >
-                      <User size={13} className="text-amber-400 stroke-[2.5]" />
-                      <span>Entrar</span>
-                    </button>
-                  )
                 )}
               </div>
             </div>
@@ -2322,132 +2318,6 @@ export default function MarketplaceDirectory() {
               )}
             </div>
           </ActiveFeedMediaProvider>
-        </div>
-
-        {/* Botón flotante circular anaranjado VIP (Mismo diseño y color que el botón VIP de la barra inferior) */}
-        <div
-          className={`fixed bottom-6 left-5 z-50 transition-all duration-200 ${
-            !isBottomNavOpen && !isFeedCleanMode ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-75 pointer-events-none'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              isNavOpenRef.current = true;
-              setIsBottomNavOpen(true);
-            }}
-            className="relative w-14 h-14 bg-gradient-to-tr from-orange-600 to-orange-500 rounded-full flex items-center justify-center text-white shadow-[0_8px_25px_rgba(234,88,12,0.55)] border-2 border-white ring-4 ring-orange-500/25 cursor-pointer active:scale-95 hover:scale-105 transition-all"
-            title="Abrir menú de navegación"
-            aria-label="Abrir menú de navegación"
-          >
-            <ShoppingBag size={24} className="stroke-[2.5] text-white" />
-            <span className="absolute -top-1 -right-1 px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider bg-white text-orange-600 border border-orange-200 rounded-full shadow-md">
-              VIP
-            </span>
-          </button>
-        </div>
-
-        {/* Bottom Navigation Bar - Sólido optimizado (Cero lag de GPU en screenshots, 60-120 FPS fluidos) */}
-        <div
-          className={`fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[480px] z-50 rounded-2xl dark-glass-nav transition-transform duration-150 ease-out ${
-            isBottomNavOpen && !isFeedCleanMode ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-28 opacity-0 pointer-events-none'
-          }`}
-          style={{
-            backgroundColor: 'rgba(12, 12, 14, 0.96)',
-            border: '1px solid rgba(255, 255, 255, 0.16)',
-            boxShadow: '0 12px 35px rgba(0, 0, 0, 0.7)'
-          }}
-        >
-          <div className="flex justify-between items-center h-16 px-2 relative">
-            <button
-              onClick={() => {
-                sessionStorage.removeItem('axon_directory_scroll_top');
-                sessionStorage.removeItem('axon_directory_visible_count');
-                sessionStorage.removeItem('axon_feed_target_post_id');
-                sessionStorage.removeItem('axon_feed_target_index');
-                const c = mainContainerRef.current;
-                if (c) {
-                  c.scrollTop = 0;
-                  try {
-                    c.scrollTo({ top: 0, behavior: 'smooth' });
-                  } catch (e) { }
-                  const firstCard = c.querySelector('.tiktok-feed-item');
-                  if (firstCard) {
-                    firstCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                }
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-                isNavOpenRef.current = true;
-                setIsBottomNavOpen(true);
-              }}
-              className="flex-1 flex flex-col items-center gap-1 p-2 text-amber-400 cursor-pointer"
-            >
-              <Home size={22} fill="currentColor" />
-              <span className="text-[10px] font-bold text-amber-400">Inicio</span>
-            </button>
-
-            <button onClick={() => {
-              setIsCategoriesOpen(true);
-            }} className="flex-1 flex flex-col items-center gap-1 p-2 text-white hover:text-amber-400 cursor-pointer group">
-              <Menu size={22} className="text-white group-hover:text-amber-400 transition-colors" />
-              <span className="text-[10px] font-bold text-white group-hover:text-amber-400 transition-colors">Categorías</span>
-            </button>
-
-            {/* Botón Central - Club VIP */}
-            <div className="flex-1 flex justify-center relative -top-6">
-              <div
-                onClick={() => setIsVipModalOpen(true)}
-                className="relative w-14 h-14 bg-gradient-to-tr from-orange-600 to-orange-500 rounded-full flex items-center justify-center text-white shadow-[0_8px_25px_rgba(234,88,12,0.45)] ring-4 ring-orange-500/25 cursor-pointer active:scale-95 hover:scale-105 transition-all group"
-                title="Club VIP · Zona VIP Próximamente"
-              >
-                <ShoppingBag size={24} className="stroke-[2.5] text-white group-hover:scale-110 transition-transform" />
-                <span className="absolute -top-1 -right-1 px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider bg-white text-orange-600 border border-orange-200 rounded-full shadow-md">
-                  VIP
-                </span>
-              </div>
-            </div>
-
-            {/* Botón de Favoritos (Para Clientes) o Panel Admin (Para Comerciantes) */}
-            {hasMerchantAccess ? (
-              <button
-                onClick={() => navigate('/dashboard')}
-                className="flex-1 flex flex-col items-center gap-1 p-2 text-white hover:text-orange-400 cursor-pointer group"
-                title="Panel Administrador"
-              >
-                <LayoutDashboard size={22} className="text-orange-500 group-hover:scale-110 transition-transform stroke-[2.2]" />
-                <span className="text-[10px] font-bold text-orange-400 transition-colors">Panel Admin</span>
-              </button>
-            ) : (
-              <button onClick={() => {
-                if (!currentCustomer) {
-                  setAuthMode('login');
-                  setIsAuthModalOpen(true);
-                } else {
-                  navigate('/profile', { state: { tab: 'favoritas' } });
-                }
-              }} className="flex-1 flex flex-col items-center gap-1 p-2 text-white hover:text-amber-400 cursor-pointer group">
-                <Heart size={22} className="text-white group-hover:text-amber-400 transition-colors" />
-                <span className="text-[10px] font-bold text-white group-hover:text-amber-400 transition-colors">Favoritos</span>
-              </button>
-            )}
-
-            <button onClick={() => {
-              navigate('/mapa');
-            }} className="flex-1 flex flex-col items-center gap-1 p-2 text-white hover:text-amber-400 cursor-pointer group">
-              <MapPin size={22} className="text-white group-hover:text-amber-400 transition-colors" />
-              <span className="text-[10px] font-bold text-white group-hover:text-amber-400 transition-colors">Mapa</span>
-            </button>
-
-            {/* Botón para cerrar la barra al instante y liberar pantalla */}
-            <button
-              onClick={() => setIsBottomNavOpen(false)}
-              className="absolute -top-3 -right-2 w-7 h-7 rounded-full border border-white/25 flex items-center justify-center shadow-lg cursor-pointer text-white hover:text-amber-400 transition-colors"
-              style={{ backgroundColor: 'rgba(24, 24, 27, 0.95)' }}
-              title="Ocultar menú"
-            >
-              <X size={14} />
-            </button>
-          </div>
         </div>
 
         {/* Modal Visor de Estados / Historias de Comerciantes estilo WhatsApp */}
