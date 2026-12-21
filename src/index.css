@@ -33,10 +33,16 @@
   --color-success: #10b981; 
   
   --animate-marquee: marquee 40s linear infinite;
+  --animate-gentle-glide: gentle-glide 14s ease-in-out infinite;
 
   @keyframes marquee {
     0% { transform: translateX(0%); }
     100% { transform: translateX(calc(-100% / 3)); }
+  }
+
+  @keyframes gentle-glide {
+    0%, 100% { transform: translateX(0px); }
+    50% { transform: translateX(calc(100cqw - 100%)); }
   }
 }
 

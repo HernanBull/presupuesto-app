@@ -552,80 +552,66 @@ export default function MarketplaceDirectory() {
                     Ver todas →
                   </button>
                 </div>
-                <div className="overflow-hidden py-1 -mx-1 px-1">
-                  <div className="flex w-max animate-marquee hover:[animation-play-state:paused]">
-                    {[0, 1, 2].map((copyIdx) => {
-                      const minItems = Math.max(1, Math.ceil(6 / stores.length));
-                      const repeatedStores = Array.from({ length: minItems }, () => stores).flat();
-                      return (
-                        <div key={`marquee-group-${copyIdx}`} className="flex items-center gap-3 pr-3 shrink-0">
-                          {repeatedStores.map((st, idx) => (
-                            <button
-                              key={`logo-strip-${copyIdx}-${st.id}-${idx}`}
-                              type="button"
-                              onClick={() => navigate(`/${st.slug}`)}
-                              className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
-                              title={st.name}
-                            >
-                              <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
-                                {st.logoUrl && !storeLogoErrors[st.id] ? (
-                                  <img
-                                    src={st.logoUrl}
-                                    alt={st.name}
-                                    className="w-full h-full object-cover"
-                                    loading="lazy"
-                                    onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
-                                  />
-                                ) : (
-                                  <Store size={22} className="text-orange-500" />
-                                )}
-                              </div>
-                              <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
-                                {st.name}
-                              </span>
-                            </button>
-                          ))}
+                <div className="overflow-hidden py-1 [container-type:inline-size]">
+                  <div className="flex items-center gap-3 w-max animate-gentle-glide hover:[animation-play-state:paused]">
+                    {stores.map((st) => (
+                      <button
+                        key={`logo-strip-${st.id}`}
+                        type="button"
+                        onClick={() => navigate(`/${st.slug}`)}
+                        className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
+                        title={st.name}
+                      >
+                        <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
+                          {st.logoUrl && !storeLogoErrors[st.id] ? (
+                            <img
+                              src={st.logoUrl}
+                              alt={st.name}
+                              className="w-full h-full object-cover"
+                              loading="lazy"
+                              onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
+                            />
+                          ) : (
+                            <Store size={22} className="text-orange-500" />
+                          )}
                         </div>
-                      );
-                    })}
+                        <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
+                          {st.name}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               </section>
             )}
 
-            {/* 2. FUNCIONES PRINCIPALES: COMPRA DIRECTA (90%), MAPA Y REDES SOCIALES */}
+            {/* 2. FUNCIONES PRINCIPALES: MERCADO, MAPA Y REDES SOCIALES */}
             <section className="space-y-3">
-              {/* Compra Directa destacada con 90% descuento de aplicación */}
+              {/* Mercado: todos los comercios registrados en la red */}
               <button
                 type="button"
                 onClick={() => openStoresDirectory('ALL')}
                 className="w-full bg-white rounded-3xl p-4 sm:p-5 border border-orange-200/80 shadow-xs hover:shadow-md transition-all text-left flex items-center justify-between gap-4 cursor-pointer active:scale-[0.99] relative overflow-hidden"
               >
                 <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg shadow-2xs">
-                      90% Descuento App
-                    </span>
-                    <span className="inline-flex items-center bg-slate-950 text-amber-300 text-[10px] font-black px-2 py-0.5 rounded-lg">
-                      -90% VALOR
-                    </span>
-                  </div>
+                  <span className="inline-flex items-center gap-1 bg-orange-500 text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg shadow-2xs">
+                    Red de Comercios
+                  </span>
                   <h2 className="text-lg sm:text-xl font-black text-slate-950 leading-tight">
-                    Compra Directa
+                    Mercado
                   </h2>
                   <p className="text-xs font-medium text-slate-600 leading-snug">
-                    Entra directo a cada vitrina y aprovecha hasta 90% de descuento exclusivo en la app.
+                    Explora todos los comercios registrados en nuestra red y entra a sus vitrinas.
                   </p>
                 </div>
 
                 <div className="shrink-0 flex items-center justify-center">
-                  <svg viewBox="0 0 110 92" className="w-24 h-20" fill="none">
-                    <rect x="18" y="24" width="58" height="54" rx="12" fill="#f97316" />
-                    <path d="M32 24v-4a15 15 0 0 1 30 0v4" stroke="#9a3412" strokeWidth="5" strokeLinecap="round" />
-                    <rect x="26" y="34" width="42" height="34" rx="8" fill="#fff7ed" />
-                    <text x="47" y="56" textAnchor="middle" fill="#ea580c" fontSize="15" fontWeight="900" fontFamily="system-ui, sans-serif">-90%</text>
-                    <circle cx="84" cy="24" r="16" fill="#0f172a" />
-                    <text x="84" y="28" textAnchor="middle" fill="#fde047" fontSize="11" fontWeight="900" fontFamily="system-ui, sans-serif">APP</text>
+                  <svg viewBox="0 0 112 90" className="w-24 h-20" fill="none">
+                    <rect x="20" y="34" width="72" height="44" rx="10" fill="#fff7ed" stroke="#fed7aa" strokeWidth="2.5" />
+                    <path d="M14 36c0-9 7-18 14-18h56c7 0 14 9 14 18 0 6-5 10-11 10s-10-4-10-10c0 6-5 10-10 10s-10-4-10-10c0 6-5 10-11 10s-11-4-11-10c0 6-5 10-10 10s-9-4-9-10z" fill="#f97316" />
+                    <rect x="30" y="50" width="22" height="28" rx="4" fill="#ea580c" />
+                    <rect x="60" y="50" width="22" height="16" rx="4" fill="#fdba74" />
+                    <circle cx="47" cy="64" r="2" fill="#ffffff" />
                   </svg>
                 </div>
               </button>
@@ -653,28 +639,31 @@ export default function MarketplaceDirectory() {
                   </div>
                 </button>
 
-                {/* Redes Sociales */}
+                {/* Redes Sociales: Me encanta, Me gusta y Compartir */}
                 <button
                   type="button"
                   onClick={() => navigate('/redes-sociales')}
                   className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[145px]"
                 >
                   <div className="flex justify-center py-1">
-                    <svg viewBox="0 0 110 82" className="w-24 h-18" fill="none">
-                      <rect x="20" y="10" width="46" height="62" rx="10" fill="#fdf2f8" stroke="#ec4899" strokeWidth="2.5" />
-                      <rect x="26" y="18" width="34" height="30" rx="6" fill="#f43f5e" />
-                      <polygon points="39,27 39,39 50,33" fill="#ffffff" />
-                      <rect x="26" y="54" width="24" height="4" rx="2" fill="#fbcfe8" />
-                      <rect x="26" y="61" width="16" height="4" rx="2" fill="#fbcfe8" />
-                      <circle cx="78" cy="26" r="14" fill="#a855f7" />
-                      <path d="M78 32l-5-4.8a3.4 3.4 0 0 1 4.8-4.8l.2.2.2-.2a3.4 3.4 0 0 1 4.8 4.8L78 32z" fill="#ffffff" />
-                      <circle cx="80" cy="54" r="11" fill="#f97316" />
-                      <path d="M76 54h8M80 50v8" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
+                    <svg viewBox="0 0 116 82" className="w-24 h-18" fill="none">
+                      {/* Burbuja Me encanta (corazón) */}
+                      <circle cx="34" cy="30" r="18" fill="#ffe4e6" />
+                      <path d="M34 40l-7.5-7a5.2 5.2 0 0 1 7.3-7.3l.2.2.2-.2a5.2 5.2 0 0 1 7.3 7.3L34 40z" fill="#e11d48" />
+                      {/* Burbuja Me gusta (pulgar arriba) */}
+                      <circle cx="78" cy="26" r="16" fill="#dbeafe" />
+                      <path d="M72 26h3v10h-3V26zm5 0l3.2-6.2a1.8 1.8 0 0 1 3.3 1l-.5 3.2h4.2a2 2 0 0 1 1.9 2.4l-1.4 7a2 2 0 0 1-2 1.6H77V26z" fill="#2563eb" />
+                      {/* Burbuja Compartir */}
+                      <circle cx="58" cy="58" r="16" fill="#dcfce7" />
+                      <circle cx="64" cy="52" r="3" fill="#16a34a" />
+                      <circle cx="51" cy="58" r="3" fill="#16a34a" />
+                      <circle cx="64" cy="64" r="3" fill="#16a34a" />
+                      <path d="M53.5 56.8l8-3.6M53.5 59.2l8 3.6" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" />
                     </svg>
                   </div>
                   <div>
                     <h2 className="text-base font-black text-slate-950 leading-tight">Redes Sociales</h2>
-                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Estados y ofertas</p>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">Me gusta y compartir</p>
                   </div>
                 </button>
               </div>
