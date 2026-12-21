@@ -92,22 +92,41 @@ export default function MarketplaceDirectory() {
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
   const [showStoresList, setShowStoresList] = useState(false);
   const [promoIndex, setPromoIndex] = useState(0);
+  const [typedPromo, setTypedPromo] = useState('');
+  const [isDeletingPromo, setIsDeletingPromo] = useState(false);
 
   const heroPromos = [
-    'Comercios locales a un clic de distancia',
-    'Ofertas reales todos los días cerca de ti',
-    'Compra rápido y recíbelo directo en tu puerta',
-    'Supermercados, bodegones y tiendas en un solo lugar'
+    'Ofertas reales todos los días',
+    'Compra rápido y recibe en casa',
+    'Comercios locales a un clic',
+    'Descuentos y promos cerca de ti'
   ];
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setPromoIndex((prev) => (prev + 1) % heroPromos.length);
-    }, 3200);
-    return () => clearInterval(timer);
-  }, []);
+    const currentPhrase = heroPromos[promoIndex] || '';
+    const speed = isDeletingPromo ? 28 : 48;
 
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(() => !customer);
+    const timer = setTimeout(() => {
+      if (!isDeletingPromo) {
+        if (typedPromo.length < currentPhrase.length) {
+          setTypedPromo(currentPhrase.slice(0, typedPromo.length + 1));
+        } else {
+          setTimeout(() => setIsDeletingPromo(true), 1600);
+        }
+      } else {
+        if (typedPromo.length > 0) {
+          setTypedPromo(currentPhrase.slice(0, typedPromo.length - 1));
+        } else {
+          setIsDeletingPromo(false);
+          setPromoIndex((prev) => (prev + 1) % heroPromos.length);
+        }
+      }
+    }, speed);
+
+    return () => clearTimeout(timer);
+  }, [typedPromo, isDeletingPromo, promoIndex]);
+
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState('register');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -531,33 +550,75 @@ export default function MarketplaceDirectory() {
                 </button>
               </div>
 
-              {/* Título Comercial con acento naranja + Frase rotativa + Foto Grande Inclinada */}
-              <div className="relative z-10 pt-2 pb-1">
-                <div className="flex items-center justify-between gap-1">
-                  <div className="min-w-0 flex-1 pr-1 space-y-2.5">
-                    <h1 className="text-[24px] sm:text-[30px] font-black text-slate-950 tracking-tight leading-[1.1]">
+              {/* Título Comercial + Typewriter Moderno + Imagen Ajustada sin Recortes + Chips de Ofertas */}
+              <div className="relative z-10 pt-2 pb-2 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <h1 className="text-[22px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12]">
                       Compra en tus{' '}
                       <span className="text-orange-500">tiendas favoritas</span>, directo a tu casa
                     </h1>
 
-                    <div className="inline-flex items-center gap-2 bg-orange-50 border border-orange-200/80 px-3 py-1.5 rounded-full max-w-full shadow-2xs">
+                    {/* Texto escribiéndose (Typewriter moderno) */}
+                    <div className="inline-flex items-center gap-2 bg-orange-50 border border-orange-200/80 px-3 py-1.5 rounded-full max-w-full shadow-2xs min-h-[30px]">
                       <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
-                      <p
-                        key={promoIndex}
-                        className="text-[11px] sm:text-xs font-extrabold text-orange-700 truncate transition-opacity duration-300"
-                      >
-                        {heroPromos[promoIndex]}
+                      <p className="text-[11px] sm:text-xs font-extrabold text-orange-700 truncate">
+                        {typedPromo}
+                        <span className="inline-block w-[2px] h-3.5 bg-orange-500 ml-0.5 align-middle animate-pulse" />
                       </p>
                     </div>
                   </div>
 
-                  <div className="relative shrink-0 flex items-center justify-center -mr-5 -my-5 sm:-mr-6 sm:-my-6 overflow-visible">
+                  {/* Foto ajustada al máximo sin chocar arriba ni abajo */}
+                  <div className="relative shrink-0 flex items-center justify-center">
                     <img
                       src="/axonmarket-hand-bag.jpg"
                       alt="AxonMarket"
-                      className="relative z-10 pointer-events-none select-none w-48 sm:w-64 scale-125 object-contain -rotate-6 mix-blend-multiply"
+                      className="relative z-10 pointer-events-none select-none w-36 sm:w-44 max-h-40 sm:max-h-48 object-contain -rotate-3 mix-blend-multiply"
                     />
+                    <span className="absolute top-1 left-0 z-20 bg-orange-500 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-sm -rotate-6">
+                      Ofertas
+                    </span>
+                    <span className="absolute bottom-1 right-0 z-20 bg-slate-950 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-sm rotate-3">
+                      Hoy
+                    </span>
                   </div>
+                </div>
+
+                {/* Franja elegante de accesos comerciales de Ofertas */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => openStoresDirectory('ALL')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-black shadow-2xs shrink-0 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Sparkles size={12} />
+                    <span>Ofertas del Día</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStoresDirectory('MARKET')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <ShoppingBasket size={12} />
+                    <span>Ofertas Súper</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStoresDirectory('FOOD')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Utensils size={12} />
+                    <span>Combos Comida</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStoresDirectory('GIFTS')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-[11px] font-extrabold shrink-0 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Gift size={12} />
+                    <span>Tiendas</span>
+                  </button>
                 </div>
               </div>
             </div>
