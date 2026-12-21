@@ -2349,16 +2349,18 @@ export default function PublicStore() {
 
   const getProductShareUrl = (p) => {
     const storePath = slug || config?.store_slug || workspaceId;
-    return `${window.location.origin}/${storePath}?producto=${encodeURIComponent(p.id)}`;
+    const v = Date.now().toString(36).slice(-5);
+    return `${window.location.origin}/${storePath}?producto=${encodeURIComponent(p.id)}&v=${v}`;
   };
 
   const getProductShareMessage = (p, includeUrl = true) => {
     const shareUrl = getProductShareUrl(p);
     const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
+    const qtyNum = selectedProduct && String(selectedProduct.id) === String(p.id) ? (Number(modalQty) || 1) : 1;
+    const unitLabel = p.unit_type || p.unit || 'und';
+    const totalVal = priceVal * qtyNum;
     const storeLabel = config?.business_name || slug || 'AxonMarket';
-    const storeAddr = config?.map_address || config?.address || config?.location?.address || '';
-    const addrPart = storeAddr ? `\n📍 ${storeAddr}` : '';
-    return `*${p.name}* — $${priceVal.toFixed(2)}\n🏪 ${storeLabel}${addrPart}${includeUrl ? `\n${shareUrl}` : ''}`;
+    return `*${p.name}* (${qtyNum} ${unitLabel}) — $${totalVal.toFixed(2)}\n🏪 ${storeLabel}${includeUrl ? `\n${shareUrl}` : ''}`;
   };
 
   const handleWhatsAppShareProduct = (p, e) => {
@@ -5578,7 +5580,7 @@ export default function PublicStore() {
                               </div>
                             )}
 
-                            {/* Imagen cuadrada con botón Compartir */}
+                            {/* Imagen cuadrada limpia (sin botones encima) */}
                             <div
                               className="w-full aspect-square bg-slate-50 relative overflow-hidden flex items-center justify-center border-b border-zinc-100"
                               onClick={(e) => {
@@ -5588,24 +5590,6 @@ export default function PublicStore() {
                                 }
                               }}
                             >
-                              <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleWhatsAppShareProduct(p, e)}
-                                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-                                  title="Enviar producto por WhatsApp"
-                                >
-                                  <MessageCircle size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleShareProduct(p, e)}
-                                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-                                  title="Compartir producto"
-                                >
-                                  <Share2 size={12} />
-                                </button>
-                              </div>
                               {p.image_url ? (
                                 <img
                                   id={`product-img-${p.id}`}

@@ -82,15 +82,15 @@ export async function onRequest(context) {
       } catch {}
 
       let title = `${storeName} — ${storeCategory}`;
-      let description = storeAddress ? `${storeName} · ${storeAddress}` : `Vitrina oficial de ${storeName} en AxonMarket.`;
+      let description = `${storeName} en AxonMarket.`;
       let canonicalUrl = `https://axonmarket.vip/${slug}`;
 
-      // Si viene un producto compartido (?producto=ID), mostrar nombre, precio, comercio y dirección
+      // Si viene un producto compartido (?producto=ID), mostrar producto, precio y nombre del comercio
       const productId = url.searchParams.get('producto');
       if (productId) {
-        canonicalUrl = `https://axonmarket.vip/${slug}?producto=${encodeURIComponent(productId)}`;
+        canonicalUrl = `https://axonmarket.vip/${slug}?producto=${encodeURIComponent(productId)}${url.searchParams.get('v') ? `&v=${encodeURIComponent(url.searchParams.get('v'))}` : ''}`;
         try {
-          const prodUrl = `${supabaseUrl}/rest/v1/ecommerce_products?id=eq.${encodeURIComponent(productId)}&select=name,price,discount_price,is_offer,image_url`;
+          const prodUrl = `${supabaseUrl}/rest/v1/ecommerce_products?id=eq.${encodeURIComponent(productId)}&select=name,price,discount_price,is_offer`;
           const prodRes = await fetch(prodUrl, {
             headers: {
               'apikey': supabaseAnonKey,
@@ -102,8 +102,8 @@ export async function onRequest(context) {
             if (prodRows && prodRows.length > 0) {
               const p = prodRows[0];
               const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
-              title = `${p.name} ($${priceVal.toFixed(2)}) — ${storeName}`;
-              description = storeAddress ? `${storeName} · ${storeAddress}` : `${storeName} · ${storeCategory}`;
+              title = `${p.name} — $${priceVal.toFixed(2)} | ${storeName}`;
+              description = `${storeName} · ${storeCategory}`;
             }
           }
         } catch {}
@@ -129,7 +129,8 @@ export async function onRequest(context) {
         status: response.status,
         headers: {
           ...Object.fromEntries(response.headers),
-          'content-type': 'text/html; charset=utf-8'
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store, max-age=0'
         }
       });
     } catch (e) {
