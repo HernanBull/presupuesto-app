@@ -428,16 +428,9 @@ export default function MarketplaceDirectory() {
         });
       }
 
-      const { data, error } = await supabase.from('workspaces').select('*').eq('status', 'Activo');
-      if (!error && data) {
-        const newCache = JSON.stringify(data);
-        if (cached !== newCache) {
-          setStores(data);
-          localStorage.setItem('ecommerce_marketplace_stores', newCache);
-        }
-      } else if (error) {
-        console.error("Error fetching stores:", error);
-      }
+      // Caché inteligente TTL (2 minutos) para evitar descargas repetitivas desde Supabase/Cloudflare
+      const lastSyncAt = Number(localStorage.getItem('ecommerce_feed_last_sync_at') || 0);
+      const isCacheFresh = cached && (Date.now() - lastSyncAt < 120000);
 
       try {
         const cachedNews = localStorage.getItem('ecommerce_cached_store_news_v1');
@@ -449,18 +442,39 @@ export default function MarketplaceDirectory() {
         }
       } catch {}
 
+      if (isCacheFresh) {
+        setLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('workspaces')
+        .select('id, name, store_slug, map_address, status, config')
+        .eq('status', 'Activo');
+      if (!error && data) {
+        const newCache = JSON.stringify(data);
+        if (cached !== newCache) {
+          setStores(data);
+          localStorage.setItem('ecommerce_marketplace_stores', newCache);
+        }
+      } else if (error) {
+        console.error("Error fetching stores:", error);
+      }
+
       try {
         const { data: newsData } = await supabase
           .from('ecommerce_store_news')
           .select('*')
           .eq('status', 'Publicado')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(40);
         if (newsData && newsData.length > 0) {
           setStoreNews(newsData);
           try {
             localStorage.setItem('ecommerce_cached_store_news_v1', JSON.stringify(newsData));
           } catch {}
         }
+        localStorage.setItem('ecommerce_feed_last_sync_at', String(Date.now()));
       } catch (newsErr) {
         console.warn("Error fetching store news:", newsErr);
       }
@@ -2232,7 +2246,7 @@ export default function MarketplaceDirectory() {
                   </button>
                 )}
 
-                {Object.keys(globalCart).length > 0 && (
+                {!isMerchantLoggedIn && Object.keys(globalCart).length > 0 && (
                   <button
                     onClick={() => setIsCartOpen(true)}
                     className="relative p-1.5 text-white/85 hover:text-white transition-colors rounded-lg hover:bg-white/10"

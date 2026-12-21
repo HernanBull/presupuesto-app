@@ -3909,6 +3909,7 @@ export default function PublicStore() {
                  )}
                </button>
 
+               {(!isAnyMerchantLoggedIn || Boolean(currentCustomer)) && (
                <button
                  type="button"
                  onClick={() => {
@@ -3937,6 +3938,7 @@ export default function PublicStore() {
                    </span>
                  </div>
                </button>
+               )}
              </div>
           </div>
         </div>
@@ -5668,8 +5670,8 @@ export default function PublicStore() {
                                 </button>
                               )}
 
-                              {/* Botón Agregar al Carrito */}
-                              {isUserAllowedToSeePrices && !isOutOfStock && (
+                              {/* Botón Agregar al Carrito (oculto para Comerciantes en modo solo visualización) */}
+                              {isUserAllowedToSeePrices && !isOutOfStock && (!isAnyMerchantLoggedIn || Boolean(currentCustomer)) && (
                                 cart[p.id] > 0 ? (
                                   <div
                                     className="flex items-center justify-between border rounded-lg p-0.5 bg-white select-none"

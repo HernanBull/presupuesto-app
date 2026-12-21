@@ -589,6 +589,20 @@ export const addPostComment = async ({ postId, workspaceId, customerId, customer
       reply_to_name: replyToName || null
     };
     notifySocialUpdate('comment_added', { postId, comment: completeComment });
+    try {
+      const ch = supabase.channel(`social_comments_${postId}`);
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          ch.send({
+            type: 'broadcast',
+            event: 'comment_added',
+            payload: { postId: String(postId), comment: completeComment }
+          }).finally(() => {
+            setTimeout(() => supabase.removeChannel(ch), 400);
+          });
+        }
+      });
+    } catch {}
     return completeComment;
   } catch (err) {
     console.warn('Error en addPostComment Supabase, guardando respaldo local:', err);

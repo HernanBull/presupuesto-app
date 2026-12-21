@@ -1,16 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, Send, MessageCircle, Loader2, Trash2, CornerDownRight, Heart, Smile, Sparkles, Store } from 'lucide-react';
+import { X, Send, MessageCircle, Loader2, Trash2, CornerDownRight, Store } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { getPostComments, addPostComment, deletePostComment, toggleCommentReaction } from '../services/socialService';
+import { getPostComments, addPostComment, deletePostComment } from '../services/socialService';
 import { supabase } from '../../../supabaseClient';
-
-const REACTION_EMOJIS = [
-  { type: 'like', emoji: '👍', label: 'Me gusta', color: 'text-blue-500' },
-  { type: 'love', emoji: '❤️', label: 'Me encanta', color: 'text-rose-500' },
-  { type: 'haha', emoji: '😂', label: 'Me divierte', color: 'text-amber-500' },
-  { type: 'wow', emoji: '😮', label: 'Me asombra', color: 'text-amber-500' },
-  { type: 'clap', emoji: '👏', label: 'Me inspira', color: 'text-emerald-500' }
-];
 
 const formatRelativeTime = (timestamp) => {
   if (!timestamp) return 'Hace un momento';
@@ -124,7 +116,6 @@ export default function PostCommentsDrawer({
   const [newComment, setNewComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
-  const [activeReactionPickerCommentId, setActiveReactionPickerCommentId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
   const commentsEndRef = useRef(null);
@@ -136,30 +127,34 @@ export default function PostCommentsDrawer({
     }
   }, [isOpen, effectivePostId, effectiveWorkspaceId]);
 
-  // Escuchar actualizaciones de reacciones en tiempo real
+  // Escuchar actualizaciones de comentarios y respuestas en tiempo real automático
   useEffect(() => {
     const handleSocialUpdate = (e) => {
       const detail = e.detail;
-      if (detail?.eventType === 'comment_reaction_updated' && detail.commentId) {
-        setComments(prev => prev.map(c => {
-          if (String(c.id) === String(detail.commentId)) {
-            return { ...c, reactions: detail.reactions };
-          }
-          return c;
-        }));
-      } else if (detail?.eventType === 'comment_added' && String(detail.postId) === String(effectivePostId)) {
+      if (detail?.eventType === 'comment_added' && String(detail.postId) === String(effectivePostId)) {
         if (detail.comment) {
           setComments(prev => {
             if (prev.some(c => String(c.id) === String(detail.comment.id))) return prev;
-            return [...prev, detail.comment];
+            const next = [...prev, detail.comment];
+            try {
+              localStorage.setItem(`axon_cached_comments_${effectivePostId}`, JSON.stringify(next));
+            } catch {}
+            return next;
           });
         }
+      } else if (detail?.eventType === 'comment_deleted' && detail.commentId) {
+        setComments(prev => {
+          const next = prev.filter(c => String(c.id) !== String(detail.commentId) && String(c.parent_id) !== String(detail.commentId));
+          try {
+            localStorage.setItem(`axon_cached_comments_${effectivePostId}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
       }
     };
 
     window.addEventListener('axon_social_updated', handleSocialUpdate);
 
-    // Suscripción Realtime entre distintos usuarios conectados (estilo Instagram / TikTok)
     let channel = null;
     if (isOpen && effectivePostId) {
       const postFilter = effectivePostId !== 'all' ? `post_id=eq.${effectivePostId}` : undefined;
@@ -170,44 +165,30 @@ export default function PostCommentsDrawer({
           {
             event: '*',
             schema: 'public',
-            table: 'ecommerce_comment_reactions',
-            ...(postFilter ? { filter: postFilter } : {})
-          },
-          (payload) => {
-            const row = payload.new || payload.old;
-            const cid = row?.comment_id;
-            const ukey = row?.user_key;
-            if (!cid || !ukey) return;
-
-            setComments(prev => prev.map(c => {
-              if (String(c.id) !== String(cid)) return c;
-              const nextReactions = { ...(c.reactions || {}) };
-              if (payload.eventType === 'DELETE') {
-                delete nextReactions[ukey];
-              } else if (payload.new?.reaction_type) {
-                nextReactions[ukey] = payload.new.reaction_type;
-              }
-              return { ...c, reactions: nextReactions };
-            }));
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
             table: 'ecommerce_post_comments',
             ...(postFilter ? { filter: postFilter } : {})
           },
           (payload) => {
             if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
-              loadComments();
+              loadComments({ silent: true });
             }
           }
         )
-        .on('broadcast', { event: 'reaction_updated' }, ({ payload }) => {
+        .on('broadcast', { event: 'comment_added' }, ({ payload }) => {
+          if (payload?.comment && String(payload.postId) === String(effectivePostId)) {
+            setComments(prev => {
+              if (prev.some(c => String(c.id) === String(payload.comment.id))) return prev;
+              const next = [...prev, payload.comment];
+              try {
+                localStorage.setItem(`axon_cached_comments_${effectivePostId}`, JSON.stringify(next));
+              } catch {}
+              return next;
+            });
+          }
+        })
+        .on('broadcast', { event: 'comment_deleted' }, ({ payload }) => {
           if (payload?.commentId) {
-            setComments(prev => prev.map(c => String(c.id) === String(payload.commentId) ? { ...c, reactions: payload.reactions || {} } : c));
+            setComments(prev => prev.filter(c => String(c.id) !== String(payload.commentId) && String(c.parent_id) !== String(payload.commentId)));
           }
         })
         .subscribe();
@@ -219,11 +200,29 @@ export default function PostCommentsDrawer({
     };
   }, [isOpen, effectivePostId]);
 
-  const loadComments = async () => {
-    setLoading(true);
+  const loadComments = async ({ silent = false } = {}) => {
+    const cacheKey = `axon_cached_comments_${effectivePostId || effectiveWorkspaceId}`;
+    let hasCached = false;
+    if (!silent) {
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            setComments(parsed);
+            hasCached = true;
+          }
+        }
+      } catch {}
+      if (!hasCached) setLoading(true);
+    }
     try {
       const data = await getPostComments(effectivePostId, effectiveWorkspaceId);
-      setComments(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setComments(list);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(list));
+      } catch {}
     } catch (err) {
       console.error('Error cargando comentarios:', err);
     } finally {
@@ -302,44 +301,6 @@ export default function PostCommentsDrawer({
     }
   };
 
-  const handleToggleReaction = async (commentId, reactionType) => {
-    setActiveReactionPickerCommentId(null);
-    if (!isUserAuthenticated || !currentUserKey) {
-      toast.error('Debes iniciar sesión para reaccionar a los comentarios', { icon: '🔒' });
-      if (onRequireAuth) onRequireAuth();
-      return;
-    }
-    const keyToUse = currentUserKey;
-
-    // Actualización optimista inmediata en estado para respuesta instantánea (sin escribir localStorage antes de toggleCommentReaction)
-    setComments(prev => prev.map(c => {
-      if (c.id !== commentId) return c;
-      const current = { ...(c.reactions || {}) };
-      if (current[keyToUse] === reactionType) {
-        delete current[keyToUse];
-      } else {
-        current[keyToUse] = reactionType;
-      }
-      return { ...c, reactions: current };
-    }));
-
-    try {
-      const updatedReactions = await toggleCommentReaction({
-        commentId,
-        postId: effectivePostId,
-        reactionType,
-        userKey: keyToUse
-      });
-      if (updatedReactions && typeof updatedReactions === 'object') {
-        setComments(prev => prev.map(c => (
-          String(c.id) === String(commentId) ? { ...c, reactions: updatedReactions } : c
-        )));
-      }
-    } catch (err) {
-      console.error('Error guardando reacción:', err);
-    }
-  };
-
   // Separar comentarios principales de sus respuestas
   const { rootComments, repliesMap } = useMemo(() => {
     const roots = [];
@@ -368,10 +329,6 @@ export default function PostCommentsDrawer({
   };
 
   const renderSingleComment = (c, isReply = false) => {
-    const userReaction = c.reactions?.[currentUserKey];
-    const reactionsList = Object.values(c.reactions || {});
-    const uniqueReactionTypes = [...new Set(reactionsList)];
-    const isPickerOpen = activeReactionPickerCommentId === c.id;
     const isCommentMerchant = c.is_merchant || String(c.customer_id).startsWith('merch_') || (effectiveWorkspaceId && String(c.customer_id) === String(effectiveWorkspaceId));
 
     return (
@@ -423,79 +380,10 @@ export default function PostCommentsDrawer({
             <p className="text-xs text-slate-700 dark:text-zinc-200 leading-relaxed whitespace-pre-line break-words">
               {c.content}
             </p>
-
-            {/* Badges de reacciones agregadas */}
-            {reactionsList.length > 0 && (
-              <div className="absolute -bottom-2 right-2 bg-white dark:bg-zinc-800 shadow-md border border-slate-200 dark:border-zinc-700 rounded-full px-2 py-0.5 flex items-center gap-1 text-[10px] font-bold z-10 animate-in fade-in duration-150">
-                <span className="flex items-center -space-x-1">
-                  {uniqueReactionTypes.map(t => {
-                    const match = REACTION_EMOJIS.find(r => r.type === t);
-                    return match ? <span key={t} className="text-xs">{match.emoji}</span> : null;
-                  })}
-                </span>
-                <span className="text-slate-600 dark:text-zinc-300 ml-0.5 text-[10px] font-extrabold">
-                  {reactionsList.length}
-                </span>
-              </div>
-            )}
           </div>
 
-          {/* Fila de Acciones: Reaccionar, Responder, Eliminar */}
+          {/* Fila de Acciones: Responder y Eliminar */}
           <div className="flex items-center gap-3 mt-1.5 ml-2 text-[11px] font-bold text-slate-500 dark:text-zinc-400 relative">
-            {/* Botón Reaccionar con Popover Picker Estilo Facebook */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isUserAuthenticated || !currentUserKey) {
-                    toast.error('Debes iniciar sesión para reaccionar a los comentarios', { icon: '🔒' });
-                    if (onRequireAuth) onRequireAuth();
-                    return;
-                  }
-                  setActiveReactionPickerCommentId(isPickerOpen ? null : c.id);
-                }}
-                className={`hover:text-amber-600 dark:hover:text-amber-400 flex items-center gap-1 transition-colors cursor-pointer ${
-                  userReaction ? 'text-amber-600 dark:text-amber-400 font-black' : ''
-                }`}
-              >
-                {userReaction ? (
-                  <>
-                    <span className="text-sm">{REACTION_EMOJIS.find(r => r.type === userReaction)?.emoji || '👍'}</span>
-                    <span>{REACTION_EMOJIS.find(r => r.type === userReaction)?.label || 'Reacción'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Smile size={13} />
-                    <span>Reaccionar</span>
-                  </>
-                )}
-              </button>
-
-              {/* Floating Facebook Reaction Bar */}
-              {isPickerOpen && (
-                <>
-                  <div 
-                    className="fixed inset-0 z-30" 
-                    onClick={() => setActiveReactionPickerCommentId(null)}
-                  />
-                  <div className="absolute bottom-6 left-0 z-40 bg-white dark:bg-zinc-850 border border-slate-200 dark:border-zinc-700 rounded-full px-2 py-1 shadow-2xl flex items-center gap-1.5 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md">
-                    {REACTION_EMOJIS.map(item => (
-                      <button
-                        key={item.type}
-                        type="button"
-                        onClick={() => handleToggleReaction(c.id, item.type)}
-                        className={`text-xl p-1 rounded-full hover:scale-135 active:scale-95 transition-transform cursor-pointer ${
-                          userReaction === item.type ? 'bg-amber-100 dark:bg-amber-950/80 ring-2 ring-amber-400 scale-110' : ''
-                        }`}
-                        title={item.label}
-                      >
-                        {item.emoji}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
 
             {/* Botón Responder */}
             <button
