@@ -53,6 +53,7 @@ export async function onRequest(context) {
         .join(' ');
       let storeLogo = '';
       let storeCategory = 'Catálogo & Vitrina Oficial';
+      let storeAddress = '';
       let workspaceId = null;
 
       const supabaseUrl = 'https://iafhbrjeterrhtpctwqb.supabase.co';
@@ -60,7 +61,7 @@ export async function onRequest(context) {
 
       try {
         const cleanSlug = encodeURIComponent(slug.toLowerCase().trim());
-        const sbRes = await fetch(`${supabaseUrl}/rest/v1/workspaces?store_slug=ilike.${cleanSlug}&select=id,name,config`, {
+        const sbRes = await fetch(`${supabaseUrl}/rest/v1/workspaces?store_slug=ilike.${cleanSlug}&select=id,name,map_address,config`, {
           headers: {
             'apikey': supabaseAnonKey,
             'Authorization': `Bearer ${supabaseAnonKey}`
@@ -75,16 +76,16 @@ export async function onRequest(context) {
             const cfg = typeof ws.config === 'string' ? JSON.parse(ws.config || '{}') : (ws.config || {});
             storeLogo = resolveOgUrl(cfg.logoUrl || cfg.storefront?.logoUrl || cfg.heroUrl || cfg.coverUrl || '');
             if (cfg.business_type) storeCategory = cfg.business_type;
+            storeAddress = ws.map_address || cfg.address || cfg.location?.address || '';
           }
         }
       } catch {}
 
       let title = `${storeName} — ${storeCategory}`;
-      let description = `Explora los precios, stock real y haz tu pedido directo en la vitrina oficial de ${storeName} en AxonMarket.`;
-      let ogBanner = storeLogo || 'https://axonmarket.vip/AxonMarket-logo.png';
+      let description = storeAddress ? `${storeName} · ${storeAddress}` : `Vitrina oficial de ${storeName} en AxonMarket.`;
       let canonicalUrl = `https://axonmarket.vip/${slug}`;
 
-      // Si viene un producto compartido (?producto=ID), usar su foto, nombre y precio en la vista previa
+      // Si viene un producto compartido (?producto=ID), mostrar nombre, precio, comercio y dirección
       const productId = url.searchParams.get('producto');
       if (productId) {
         canonicalUrl = `https://axonmarket.vip/${slug}?producto=${encodeURIComponent(productId)}`;
@@ -102,9 +103,7 @@ export async function onRequest(context) {
               const p = prodRows[0];
               const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
               title = `${p.name} ($${priceVal.toFixed(2)}) — ${storeName}`;
-              description = `${storeName} · ${storeCategory}. Compra directo en la vitrina oficial de ${storeName} en AxonMarket.`;
-              const pImg = resolveOgUrl(p.image_url);
-              if (pImg) ogBanner = pImg;
+              description = storeAddress ? `${storeName} · ${storeAddress}` : `${storeName} · ${storeCategory}`;
             }
           }
         } catch {}

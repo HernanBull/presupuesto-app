@@ -2352,13 +2352,28 @@ export default function PublicStore() {
     return `${window.location.origin}/${storePath}?producto=${encodeURIComponent(p.id)}`;
   };
 
+  const getProductShareMessage = (p, includeUrl = true) => {
+    const shareUrl = getProductShareUrl(p);
+    const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
+    const storeLabel = config?.business_name || slug || 'AxonMarket';
+    const storeAddr = config?.map_address || config?.address || config?.location?.address || '';
+    const addrPart = storeAddr ? `\n📍 ${storeAddr}` : '';
+    return `*${p.name}* — $${priceVal.toFixed(2)}\n🏪 ${storeLabel}${addrPart}${includeUrl ? `\n${shareUrl}` : ''}`;
+  };
+
+  const handleWhatsAppShareProduct = (p, e) => {
+    if (e) e.stopPropagation();
+    if (!p) return;
+    const msg = getProductShareMessage(p, true);
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleShareProduct = async (p, e) => {
     if (e) e.stopPropagation();
     if (!p) return;
     const shareUrl = getProductShareUrl(p);
-    const priceVal = Boolean(p.is_offer) ? Number(p.discount_price || p.price) : Number(p.price);
     const storeLabel = config?.business_name || slug || 'AxonMarket';
-    const shareText = `Mira *${p.name}* ($${priceVal.toFixed(2)}) en ${storeLabel}:`;
+    const shareText = getProductShareMessage(p, false);
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
@@ -5573,14 +5588,24 @@ export default function PublicStore() {
                                 }
                               }}
                             >
-                              <button
-                                type="button"
-                                onClick={(e) => handleShareProduct(p, e)}
-                                className="absolute top-1.5 right-1.5 z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/90 hover:bg-white text-slate-700 border border-slate-200/80 shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-                                title="Compartir producto por WhatsApp o redes"
-                              >
-                                <Share2 size={12} />
-                              </button>
+                              <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleWhatsAppShareProduct(p, e)}
+                                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+                                  title="Enviar producto por WhatsApp"
+                                >
+                                  <MessageCircle size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleShareProduct(p, e)}
+                                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 shadow-xs flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+                                  title="Compartir producto"
+                                >
+                                  <Share2 size={12} />
+                                </button>
+                              </div>
                               {p.image_url ? (
                                 <img
                                   id={`product-img-${p.id}`}
@@ -6307,12 +6332,94 @@ export default function PublicStore() {
               )}
 
               {/* Descripción */}
-              <div className="text-xs text-slate-600 font-normal leading-relaxed mb-4 line-clamp-3">
+              <div className="text-xs text-slate-600 font-normal leading-relaxed mb-3 line-clamp-3">
                 <p>{selectedProduct.description || 'Sin descripción detallada disponible para este producto.'}</p>
+              </div>
+
+              {/* Calificación rápida del producto (Bueno / Malo y Estrellas) */}
+              <div className="mb-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-slate-800">Calificar este producto</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewRating(5);
+                        setReviewComment((prev) => prev || 'Buen producto, recomendado');
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer transition-colors ${
+                        reviewRating >= 4
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      👍 Bueno
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewRating(1);
+                        setReviewComment((prev) => prev || 'No me gustó el producto');
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer transition-colors ${
+                        reviewRating <= 2
+                          ? 'bg-red-50 text-red-700 border-red-300'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      👎 Malo
+                    </button>
+                  </div>
+                </div>
+
+                {reviewSent ? (
+                  <p className="text-[11px] font-bold text-emerald-600">¡Gracias! Tu calificación fue enviada.</p>
+                ) : (
+                  <form onSubmit={handleReviewSubmit} className="flex items-center gap-2">
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setReviewRating(star)}
+                          className="cursor-pointer p-0.5"
+                          title={`${star} estrellas`}
+                        >
+                          <Star
+                            size={14}
+                            className={star <= reviewRating ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Opinión rápida..."
+                      className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:border-orange-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSubmittingReview || !reviewComment.trim()}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      {isSubmittingReview ? '...' : 'Enviar'}
+                    </button>
+                  </form>
+                )}
               </div>
 
               {/* Barra de Compra Integrada (Blanco y Anaranjado) */}
               <div className="mt-auto pt-3 border-t border-slate-100 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={(e) => handleWhatsAppShareProduct(selectedProduct, e)}
+                  className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs"
+                  title="Enviar por WhatsApp"
+                >
+                  <MessageCircle size={16} />
+                </button>
                 <button
                   type="button"
                   onClick={(e) => handleShareProduct(selectedProduct, e)}
@@ -6554,7 +6661,7 @@ export default function PublicStore() {
 
             <div className="space-y-2.5">
               <a
-                href={`https://wa.me/?text=${encodeURIComponent(`Mira *${shareProductTarget.name}* ($${(Boolean(shareProductTarget.is_offer) ? Number(shareProductTarget.discount_price || shareProductTarget.price) : Number(shareProductTarget.price)).toFixed(2)}) en ${config?.business_name || slug || 'AxonMarket'}: ${getProductShareUrl(shareProductTarget)}`)}`}
+                href={`https://wa.me/?text=${encodeURIComponent(getProductShareMessage(shareProductTarget, true))}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setShareProductTarget(null)}
