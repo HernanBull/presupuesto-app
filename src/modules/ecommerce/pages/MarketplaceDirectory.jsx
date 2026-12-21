@@ -2,19 +2,17 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Store, ChevronRight, Home, ShoppingBag, MessageSquare, User, Users,
-  Utensils, ShoppingBasket, Truck, Gift, Sparkles, MapPin, LogOut, X,
-  Loader2, ArrowRight, ArrowLeft, CheckCircle2, RefreshCw, Bell, LayoutGrid, Compass
+  Utensils, ShoppingBasket, Gift, Sparkles, MapPin, LogOut, X,
+  Loader2, ArrowRight, ArrowLeft, CheckCircle2, RefreshCw, Bell, LayoutGrid, Compass,
+  Menu, SlidersHorizontal, IceCream, Wine, Pill
 } from 'lucide-react';
 import { supabase } from '../../../supabaseClient';
 import CustomerAuthModal from '../components/CustomerAuthModal';
 import ProfileWizardModal from '../components/ProfileWizardModal';
 import PwaInstallBanner from '../components/PwaInstallBanner';
 import {
-  DeliveryRiderIllustration,
-  MerchantStoreIllustration,
-  MobileAppIllustration
+  MerchantStoreIllustration
 } from '../components/LandingIllustrations';
-import { searchPlacesAutocomplete, DEFAULT_VE_CENTER } from '../utils/placeSearchService';
 
 const resolveImageUrl = (url) => {
   if (!url) return '';
@@ -83,48 +81,13 @@ export default function MarketplaceDirectory() {
 
   const [bcvRate, setBcvRate] = useState(() => localStorage.getItem('axon_bcv_rate') || '936.35');
   const [stores, setStores] = useState([]);
+  const [catalogProducts, setCatalogProducts] = useState([]);
   const [loadingStores, setLoadingStores] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [rideDestQuery, setRideDestQuery] = useState('');
-  const [placeSuggestions, setPlaceSuggestions] = useState([]);
-  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
-  const [placesSearchDone, setPlacesSearchDone] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [isQuickMenuOpen, setIsQuickMenuOpen] = useState(false);
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
   const [showStoresList, setShowStoresList] = useState(false);
-  const [promoIndex, setPromoIndex] = useState(0);
-  const [typedPromo, setTypedPromo] = useState('');
-  const [isDeletingPromo, setIsDeletingPromo] = useState(false);
-
-  const heroPromos = [
-    'Ofertas reales todos los días',
-    'Compra rápido y recibe en casa',
-    'Comercios locales a un clic',
-    'Descuentos y promos cerca de ti'
-  ];
-
-  useEffect(() => {
-    const currentPhrase = heroPromos[promoIndex] || '';
-    const speed = isDeletingPromo ? 28 : 48;
-
-    const timer = setTimeout(() => {
-      if (!isDeletingPromo) {
-        if (typedPromo.length < currentPhrase.length) {
-          setTypedPromo(currentPhrase.slice(0, typedPromo.length + 1));
-        } else {
-          setTimeout(() => setIsDeletingPromo(true), 1600);
-        }
-      } else {
-        if (typedPromo.length > 0) {
-          setTypedPromo(currentPhrase.slice(0, typedPromo.length - 1));
-        } else {
-          setIsDeletingPromo(false);
-          setPromoIndex((prev) => (prev + 1) % heroPromos.length);
-        }
-      }
-    }, speed);
-
-    return () => clearTimeout(timer);
-  }, [typedPromo, isDeletingPromo, promoIndex]);
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authInitialMode, setAuthInitialMode] = useState('register');
@@ -209,6 +172,15 @@ export default function MarketplaceDirectory() {
 
   useEffect(() => {
     fetchStores();
+    // Cargar productos publicados para buscador global de productos
+    supabase
+      .from('ecommerce_products')
+      .select('id, workspace_id, name, price, discount_price, is_offer, image_url, category')
+      .limit(150)
+      .then(({ data }) => {
+        if (Array.isArray(data)) setCatalogProducts(data);
+      })
+      .catch(() => {});
   }, []);
 
   const [avatarLoadError, setAvatarLoadError] = useState(false);
@@ -263,10 +235,19 @@ export default function MarketplaceDirectory() {
 
       const catLower = s.category.toLowerCase();
       if (activeCategoryFilter === 'FOOD') {
-        return /comida|restauran|burger|pizza|cafe|panad|helad|gastron|bodeg/.test(catLower);
+        return /comida|restauran|burger|pizza|cafe|panad|gastron/.test(catLower);
       }
       if (activeCategoryFilter === 'MARKET') {
-        return /super|abasto|market|bodeg|viver|charcut|frut|minimarket|farmac/.test(catLower);
+        return /super|abasto|market|bodeg|viver|charcut|frut|minimarket/.test(catLower);
+      }
+      if (activeCategoryFilter === 'HELADOS') {
+        return /helad|postre|dulce|pastel|tort/.test(catLower);
+      }
+      if (activeCategoryFilter === 'BEBIDAS') {
+        return /bebida|licor|bodeg|market|cafe/.test(catLower);
+      }
+      if (activeCategoryFilter === 'FARMACIAS') {
+        return /farmac|salud|medic|botica/.test(catLower);
       }
       if (activeCategoryFilter === 'GIFTS') {
         return /regal|flor|tienda|ropa|moda|tech|electr|varied|acces/.test(catLower);
@@ -274,6 +255,20 @@ export default function MarketplaceDirectory() {
       return true;
     });
   }, [stores, searchQuery, activeCategoryFilter]);
+
+  const productSearchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const storeMap = new Map(stores.map((s) => [String(s.id), s]));
+    return catalogProducts
+      .filter((p) => (p.name || '').toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q))
+      .slice(0, 6)
+      .map((p) => ({
+        ...p,
+        store: storeMap.get(String(p.workspace_id)) || null
+      }))
+      .filter((p) => p.store);
+  }, [searchQuery, catalogProducts, stores]);
 
   const handleLogoutCustomer = () => {
     localStorage.removeItem('ecommerce_current_customer');
@@ -355,465 +350,382 @@ export default function MarketplaceDirectory() {
     loadCustomerNotifications();
   }, [customer?.id, customer?.email]);
 
-  useEffect(() => {
-    if (showStoresList) return;
-    const q = rideDestQuery.trim();
-    if (q.length < 2) {
-      setPlaceSuggestions([]);
-      setIsSearchingPlaces(false);
-      setPlacesSearchDone(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setIsSearchingPlaces(true);
-    setPlacesSearchDone(false);
-
-    const timer = setTimeout(async () => {
-      try {
-        const results = await searchPlacesAutocomplete(q, DEFAULT_VE_CENTER, controller.signal);
-        if (!controller.signal.aborted) {
-          setPlaceSuggestions(results);
-          setPlacesSearchDone(true);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setPlaceSuggestions([]);
-          setPlacesSearchDone(true);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsSearchingPlaces(false);
-        }
-      }
-    }, 350);
-
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [rideDestQuery, showStoresList]);
-
-  // Ocultar el panel de clientes con fondo blanco mientras no haya completado registro + instalación PWA
-  if (showProfileWizard && customer) {
-    return (
-      <div className="min-h-screen bg-white">
-        <ProfileWizardModal
-          isOpen={showProfileWizard}
-          initialStep={wizardInitialStep}
-          canClose={false}
-          forceInstall={true}
-          customer={customer}
-          onClose={() => setShowProfileWizard(false)}
-          onComplete={(updatedCustomer) => {
-            if (updatedCustomer) setCustomer(updatedCustomer);
-            setShowProfileWizard(false);
-          }}
-        />
-      </div>
-    );
-  }
-
-  const goToCarrerasShortcut = (place = null) => {
-    if (place && place.lat && place.lng) {
-      navigate('/carreras', {
-        state: {
-          initialDestinationQuery: place.label,
-          initialDestinationPoint: { lat: place.lat, lng: place.lng, label: place.label },
-        },
-      });
-      return;
-    }
-    navigate('/carreras', {
-      state: rideDestQuery.trim() ? { initialDestinationQuery: rideDestQuery.trim() } : undefined,
-    });
-  };
-
   return (
-    <div className="min-h-screen bg-white text-slate-950 font-sans pb-28">
-      {/* Portada Superior (se oculta naturalmente al hacer scroll hacia abajo) */}
-      {!showStoresList && (
-        <header className="bg-white pt-4 pb-2 px-4 sm:px-6 overflow-hidden">
-          <div className="max-w-2xl mx-auto space-y-2 relative">
-
-              {/* Fila Usuario (Píldora Blanca + BCV debajo a la izquierda) y Campanita a la derecha */}
-              <div className="flex items-start justify-between gap-3 relative z-10">
-                <div className="flex flex-col items-start gap-1.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => (customer ? navigate('/profile', { state: { tab: 'menu', from: '/explorar' } }) : setIsAuthModalOpen(true))}
-                    className="inline-flex items-center gap-2.5 bg-white rounded-full pl-1.5 pr-4 py-1.5 shadow-sm border border-slate-100 text-left cursor-pointer group active:scale-98 transition-all"
-                  >
-                    <div className="w-10 h-10 rounded-full bg-orange-500 text-white font-black text-sm flex items-center justify-center shadow-xs shrink-0 overflow-hidden">
-                      {customer?.profile_pic && !avatarLoadError ? (
-                        <img
-                          src={resolveImageUrl(customer.profile_pic)}
-                          alt={firstName}
-                          className="w-full h-full object-cover"
-                          onError={() => setAvatarLoadError(true)}
-                        />
-                      ) : (
-                        <span>{customerInitial}</span>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-semibold text-slate-500 leading-tight">
-                        {customer ? 'Hola, bienvenido' : 'Toca para ingresar'}
-                      </p>
-                      <p className="text-sm font-black text-slate-950 leading-tight truncate max-w-[160px] group-hover:text-orange-600 transition-colors">
-                        {firstName}
-                      </p>
-                    </div>
-                  </button>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/95 border border-slate-100 text-[10px] font-black text-slate-950 shadow-2xs">
-                    BCV: Bs. {bcvRate}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsNotificationsOpen(true);
-                    setHasUnreadNotifs(false);
-                    loadCustomerNotifications();
-                  }}
-                  title="Mis Notificaciones"
-                  className="w-11 h-11 rounded-full bg-white text-slate-900 flex items-center justify-center shadow-sm border border-slate-100 hover:bg-orange-50 active:scale-95 transition-all cursor-pointer relative shrink-0"
-                >
-                  <Bell size={20} strokeWidth={2.2} />
-                  {hasUnreadNotifs && (
-                    <span className="w-2.5 h-2.5 rounded-full bg-orange-500 absolute top-2 right-2.5 ring-2 ring-white" />
-                  )}
-                </button>
-              </div>
-
-              {/* Título Comercial + Typewriter Negro Limpio + Foto Grande Centrada */}
-              <div className="relative z-10 py-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <h1 className="text-[22px] sm:text-[28px] font-black text-slate-950 tracking-tight leading-[1.12]">
-                      Compra en tus{' '}
-                      <span className="text-orange-500">tiendas favoritas</span>, directo a tu casa
-                    </h1>
-
-                    {/* Texto escribiéndose en negro limpio (sin recuadro naranja) */}
-                    <p className="text-xs sm:text-sm font-semibold text-slate-900 min-h-[22px] leading-snug">
-                      {typedPromo}
-                      <span className="inline-block w-[2px] h-3.5 bg-slate-900 ml-0.5 align-middle animate-pulse" />
-                    </p>
-                  </div>
-
-                  {/* Foto grande y centrada sin tapar la barra de Carreras */}
-                  <div className="relative shrink-0 flex items-center justify-center">
-                    <img
-                      src="/axonmarket-hand-bag.jpg"
-                      alt="AxonMarket"
-                      className="relative z-10 pointer-events-none select-none w-44 sm:w-52 max-h-44 sm:max-h-52 object-contain -rotate-3 mix-blend-multiply"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-        </header>
-      )}
-
-      {/* Barra Superior Fija al Bajar: Motor de Búsqueda de Ubicaciones para Carreras */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100/90 px-4 sm:px-6 py-2.5">
-        <div className="max-w-2xl mx-auto relative">
-          <div className="flex items-center bg-white border border-slate-200/90 rounded-full p-1.5 pl-4 shadow-sm focus-within:ring-2 focus-within:ring-orange-500/25 transition-all gap-2">
-            <Search size={18} className="text-orange-500 shrink-0" />
-            <input
-              type="text"
-              value={showStoresList ? searchQuery : rideDestQuery}
-              onChange={(e) => {
-                if (showStoresList) {
-                  setSearchQuery(e.target.value);
-                } else {
-                  setRideDestQuery(e.target.value);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !showStoresList) {
-                  e.preventDefault();
-                  if (placeSuggestions.length > 0) {
-                    goToCarrerasShortcut(placeSuggestions[0]);
-                  } else {
-                    goToCarrerasShortcut();
-                  }
-                }
-              }}
-              placeholder={showStoresList ? 'Buscar comercio o producto...' : '¿A dónde vas? Escribe tu destino...'}
-              className="w-full bg-transparent text-sm font-semibold text-slate-950 placeholder:text-slate-400 focus:outline-none min-w-0"
-            />
-            {(showStoresList ? searchQuery : rideDestQuery) && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (showStoresList) {
-                    setSearchQuery('');
-                  } else {
-                    setRideDestQuery('');
-                    setPlaceSuggestions([]);
-                    setPlacesSearchDone(false);
-                  }
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer shrink-0"
-              >
-                <X size={16} />
-              </button>
-            )}
+    <div className="min-h-screen bg-[#f6f7f9] text-slate-950 font-sans pb-28">
+      {/* HERO OSCURO ELEGANTE (Menú 3 barras, Notificaciones, Saludo, Canasta y Buscador de Comercios/Productos) */}
+      <header className="bg-[#090d11] text-white pt-4 pb-5 px-4 sm:px-6 rounded-b-[2rem] shadow-lg relative z-30">
+        <div className="max-w-2xl mx-auto space-y-4">
+          {/* Top Bar: 3 barritas a la izquierda + Notificaciones a la derecha */}
+          <div className="flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => goToCarrerasShortcut(placeSuggestions[0] || null)}
-              className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white font-black text-xs px-3.5 py-2.5 rounded-full shadow-xs shrink-0 cursor-pointer active:scale-95 transition-all"
-              title="Ir directo a pedir una carrera"
+              onClick={() => setIsQuickMenuOpen(true)}
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+              title="Menú y categorías"
             >
-              <MapPin size={14} strokeWidth={2.5} />
-              <span>Carreras</span>
+              <Menu size={20} />
+            </button>
+
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-bold text-zinc-300">
+              <span>BCV: Bs. {bcvRate}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsNotificationsOpen(true);
+                setHasUnreadNotifs(false);
+                loadCustomerNotifications();
+              }}
+              title="Notificaciones"
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all relative"
+            >
+              <Bell size={19} />
+              {hasUnreadNotifs && (
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-500 absolute top-1.5 right-1.5 ring-2 ring-[#090d11]" />
+              )}
             </button>
           </div>
 
-          {/* Resultados del Motor de Búsqueda de Ubicaciones (solo para Carreras) */}
-          {!showStoresList && rideDestQuery.trim().length >= 2 && (isSearchingPlaces || placesSearchDone) && (
-            <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-200/90 shadow-xl shadow-slate-900/10 overflow-hidden z-50 max-h-72 overflow-y-auto">
-              {isSearchingPlaces ? (
-                <div className="px-4 py-3.5 flex items-center gap-2.5 text-xs font-bold text-slate-600">
-                  <Loader2 size={15} className="animate-spin text-orange-600" />
-                  <span>Buscando lugares en el mapa...</span>
-                </div>
-              ) : placeSuggestions.length === 0 ? (
-                <div className="px-4 py-3.5 text-xs font-bold text-slate-500">
-                  Lugar no encontrado. Toca &quot;Carreras&quot; para marcarlo en el mapa.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {placeSuggestions.map((place, idx) => (
-                    <button
-                      key={`${place.lat}-${place.lng}-${idx}`}
-                      type="button"
-                      onClick={() => goToCarrerasShortcut(place)}
-                      className="w-full px-4 py-3 text-left hover:bg-orange-50/70 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                          <MapPin size={15} />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                            {place.label}
-                          </p>
-                          {place.subtitle && (
-                            <p className="text-[11px] text-slate-500 truncate">
-                              {place.subtitle}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <ChevronRight size={15} className="text-slate-400 shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              )}
+          {!showStoresList && (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p className="text-xs sm:text-sm font-bold text-orange-400 flex items-center gap-1.5">
+                  <span>{customer ? `¡Hola, ${firstName}! 👋` : '¡Bienvenido a AxonMarket! 👋'}</span>
+                </p>
+                <h1 className="text-[24px] sm:text-[30px] font-black text-white tracking-tight leading-[1.08]">
+                  Tus compras{' '}
+                  <span className="text-orange-500">esenciales</span>, directo a tu casa
+                </h1>
+                <p className="text-xs text-zinc-400 font-medium leading-snug max-w-[240px] sm:max-w-xs">
+                  Supermercados, restaurantes y productos frescos a un toque.
+                </p>
+              </div>
+
+              {/* Ilustración Vectorial de Canasta de Compras sobre fondo oscuro */}
+              <div className="shrink-0 flex items-center justify-center -mr-1">
+                <svg viewBox="0 0 180 150" className="w-36 h-30 sm:w-44 sm:h-36 drop-shadow-[0_14px_24px_rgba(249,115,22,0.22)]" fill="none">
+                  {/* Hojas y lechuga */}
+                  <ellipse cx="64" cy="54" rx="22" ry="26" fill="#22c55e" transform="rotate(-14 64 54)" />
+                  <ellipse cx="76" cy="50" rx="18" ry="24" fill="#4ade80" transform="rotate(8 76 50)" />
+                  {/* Botella leche / jugo */}
+                  <rect x="92" y="28" width="22" height="54" rx="7" fill="#f8fafc" />
+                  <rect x="96" y="22" width="14" height="8" rx="3" fill="#f97316" />
+                  <rect x="92" y="46" width="22" height="16" fill="#fb923c" opacity="0.25" />
+                  {/* Baguette */}
+                  <ellipse cx="128" cy="52" rx="14" ry="28" fill="#d97706" transform="rotate(24 128 52)" />
+                  <path d="M123 42l8 4M120 52l8 4" stroke="#fef3c7" strokeWidth="2.5" strokeLinecap="round" />
+                  {/* Bananas */}
+                  <path d="M46 72c12-16 30-14 40 2-12 6-26 6-40-2z" fill="#facc15" />
+                  <path d="M52 78c12-14 28-12 36 2-10 5-24 5-36-2z" fill="#eab308" />
+                  {/* Tomates */}
+                  <circle cx="108" cy="72" r="13" fill="#ef4444" />
+                  <circle cx="126" cy="76" r="11" fill="#dc2626" />
+                  <circle cx="104" cy="68" r="3" fill="#fca5a5" opacity="0.7" />
+                  {/* Canasta naranja */}
+                  <path d="M32 76h116l-12 52a10 10 0 0 1-10 8H54a10 10 0 0 1-10-8L32 76z" fill="#ea580c" />
+                  <rect x="26" y="70" width="128" height="12" rx="6" fill="#f97316" />
+                  {/* Rejilla canasta */}
+                  <path d="M52 86v42M70 86v42M90 86v42M110 86v42M128 86v42" stroke="#9a3412" strokeWidth="4" strokeLinecap="round" />
+                  <path d="M40 98h100M43 114h94" stroke="#9a3412" strokeWidth="3.5" strokeLinecap="round" />
+                  {/* Asa */}
+                  <path d="M62 70c0-20 56-20 56 0" stroke="#27272a" strokeWidth="6" strokeLinecap="round" />
+                </svg>
+              </div>
             </div>
           )}
-        </div>
-      </div>
 
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 pt-3 space-y-6">
+          {/* Buscador de Comercios o Productos + Botón de Categorías/Filtros */}
+          <div className="relative">
+            <div className="flex items-center bg-zinc-900/95 border border-zinc-800 rounded-full p-1.5 pl-4 shadow-inner focus-within:ring-2 focus-within:ring-orange-500/40 transition-all gap-2">
+              <Search size={18} className="text-zinc-400 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setTimeout(() => setIsSearchFocused(false), 180)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    e.preventDefault();
+                    setIsSearchFocused(false);
+                    openStoresDirectory('ALL');
+                  }
+                }}
+                placeholder="Buscar comercios o productos..."
+                className="w-full bg-transparent text-sm font-medium text-white placeholder:text-zinc-500 focus:outline-none min-w-0"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-zinc-400 hover:text-white p-1 cursor-pointer shrink-0"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('ALL')}
+                className="w-9 h-9 rounded-full bg-orange-500 hover:bg-orange-600 text-white flex items-center justify-center shadow-sm shrink-0 cursor-pointer active:scale-95 transition-all"
+                title="Filtrar por categorías y comercios"
+              >
+                <SlidersHorizontal size={16} />
+              </button>
+            </div>
+
+            {/* Desplegable en vivo de Comercios y Productos */}
+            {!showStoresList && isSearchFocused && searchQuery.trim().length >= 2 && (
+              <div className="absolute left-0 right-0 mt-2 bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-2xl overflow-hidden z-50 max-h-80 overflow-y-auto">
+                {filteredStores.length === 0 && productSearchMatches.length === 0 ? (
+                  <div className="p-4 text-center text-xs font-bold text-slate-500">
+                    No encontramos comercios ni productos para &quot;{searchQuery}&quot;
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {filteredStores.slice(0, 4).map((st) => (
+                      <button
+                        key={`search-st-${st.id}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          navigate(`/${st.slug}`);
+                        }}
+                        className="w-full px-4 py-2.5 text-left hover:bg-orange-50 flex items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-100 overflow-hidden flex items-center justify-center shrink-0">
+                            {st.logoUrl ? (
+                              <img src={st.logoUrl} alt={st.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Store size={16} className="text-orange-500" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-slate-900 truncate">{st.name}</p>
+                            <p className="text-[11px] text-slate-500 truncate">Comercio · {st.category}</p>
+                          </div>
+                        </div>
+                        <ChevronRight size={15} className="text-slate-400 shrink-0" />
+                      </button>
+                    ))}
+                    {productSearchMatches.map((prod) => {
+                      const pPrice = Boolean(prod.is_offer) ? Number(prod.discount_price || prod.price) : Number(prod.price);
+                      return (
+                        <button
+                          key={`search-pr-${prod.id}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            navigate(`/${prod.store.slug}?producto=${encodeURIComponent(prod.id)}`);
+                          }}
+                          className="w-full px-4 py-2.5 text-left hover:bg-orange-50 flex items-center justify-between gap-3 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                              {prod.image_url ? (
+                                <img src={resolveImageUrl(prod.image_url)} alt={prod.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <ShoppingBag size={15} className="text-orange-500" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-slate-900 truncate">{prod.name}</p>
+                              <p className="text-[11px] text-slate-500 truncate">{prod.store.name}</p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-black text-orange-600 shrink-0">${pPrice.toFixed(2)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-2xl mx-auto px-4 sm:px-6 pt-4 space-y-5">
         <PwaInstallBanner />
 
         {!showStoresList && (
           <>
-            {/* Cuadros de Funciones Tipo Aplicativo con Vectores */}
-            <section aria-label="Funciones principales" className="space-y-3">
+            {/* 2 TARJETAS PRINCIPALES ESTILO PEDIDOSYA: RESTAURANTES Y AXONMARKET */}
+            <section className="grid grid-cols-2 gap-3">
+              {/* Restaurantes */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('FOOD')}
+                className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[155px]"
+              >
+                <div className="flex justify-center py-1">
+                  <svg viewBox="0 0 120 90" className="w-24 h-20" fill="none">
+                    <path d="M22 44c0-18 16-30 38-30s38 12 38 30H22z" fill="#f59e0b" />
+                    <ellipse cx="42" cy="28" rx="3" ry="1.8" fill="#fef3c7" />
+                    <ellipse cx="60" cy="22" rx="3" ry="1.8" fill="#fef3c7" />
+                    <ellipse cx="76" cy="30" rx="3" ry="1.8" fill="#fef3c7" />
+                    <path d="M18 48c8-5 16 5 24 0s16 5 24 0 16 5 24 0 12 2 14 4H18v-4z" fill="#22c55e" />
+                    <rect x="20" y="52" width="80" height="12" rx="6" fill="#78350f" />
+                    <path d="M28 52l14 9 14-9 14 9 14-9" fill="#facc15" />
+                    <rect x="22" y="64" width="76" height="13" rx="6" fill="#d97706" />
+                  </svg>
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-slate-950 leading-tight">Restaurantes</h2>
+                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">La comida que te gusta</p>
+                </div>
+              </button>
+
+              {/* AxonMarket (Super / Bodegón) */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('MARKET')}
+                className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs hover:shadow-md transition-all text-left flex flex-col justify-between cursor-pointer active:scale-98 min-h-[155px] relative overflow-hidden"
+              >
+                <span className="inline-flex items-center gap-1 self-start bg-orange-500 text-white text-[10px] font-black px-2 py-0.5 rounded-lg shadow-2xs">
+                  <span>AM</span>
+                  <span className="font-bold opacity-95">Market</span>
+                </span>
+                <div className="flex justify-center py-0.5">
+                  <MerchantStoreIllustration className="w-24 h-18" />
+                </div>
+                <div>
+                  <h2 className="text-base font-black text-slate-950 leading-tight">AxonMarket</h2>
+                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">Tu súper de confianza</p>
+                </div>
+              </button>
+            </section>
+
+            {/* SUBCATEGORÍAS: SÚPER, HELADOS, BEBIDAS, FARMACIAS */}
+            <section className="grid grid-cols-4 gap-2 sm:gap-3">
+              {[
+                { id: 'MARKET', label: 'Súper', icon: ShoppingBasket, color: 'text-orange-600 bg-orange-50 border-orange-100' },
+                { id: 'HELADOS', label: 'Helados', icon: IceCream, color: 'text-rose-600 bg-rose-50 border-rose-100' },
+                { id: 'BEBIDAS', label: 'Bebidas', icon: Wine, color: 'text-amber-700 bg-amber-50 border-amber-100' },
+                { id: 'FARMACIAS', label: 'Farmacias', icon: Pill, color: 'text-emerald-600 bg-emerald-50 border-emerald-100' },
+              ].map((sub) => {
+                const Icon = sub.icon;
+                return (
+                  <button
+                    key={sub.label}
+                    type="button"
+                    onClick={() => openStoresDirectory(sub.id)}
+                    className="bg-white rounded-2xl p-2.5 sm:p-3 border border-slate-200/80 shadow-2xs hover:shadow-sm transition-all flex flex-col items-center gap-2 cursor-pointer active:scale-95"
+                  >
+                    <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${sub.color}`}>
+                      <Icon size={21} strokeWidth={2.2} />
+                    </div>
+                    <span className="text-[11px] font-extrabold text-slate-900 truncate w-full text-center">
+                      {sub.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </section>
+
+            {/* TIRA DE LOGOS DE COMERCIOS REALES */}
+            {stores.length > 0 && (
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                    Tiendas Oficiales
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => openStoresDirectory('ALL')}
+                    className="text-xs font-extrabold text-orange-600 hover:text-orange-700 cursor-pointer"
+                  >
+                    Ver todas →
+                  </button>
+                </div>
+                <div className="flex items-center gap-3 overflow-x-auto pb-1 no-scrollbar">
+                  {stores.map((st) => (
+                    <button
+                      key={`logo-strip-${st.id}`}
+                      type="button"
+                      onClick={() => navigate(`/${st.slug}`)}
+                      className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group active:scale-95 transition-transform"
+                      title={st.name}
+                    >
+                      <div className="w-15 h-15 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex items-center justify-center group-hover:border-orange-400 transition-colors">
+                        {st.logoUrl && !storeLogoErrors[st.id] ? (
+                          <img
+                            src={st.logoUrl}
+                            alt={st.name}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            onError={() => setStoreLogoErrors((prev) => ({ ...prev, [st.id]: true }))}
+                          />
+                        ) : (
+                          <Store size={22} className="text-orange-500" />
+                        )}
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-700 truncate w-full text-center">
+                        {st.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* PROMOCIONES Y AHORRA ABAJO */}
+            <section className="space-y-3">
+              {/* Banner Ahorra estilo PedidosYa */}
+              <button
+                type="button"
+                onClick={() => openStoresDirectory('ALL')}
+                className="w-full rounded-3xl bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-200 p-5 text-left shadow-sm hover:shadow-md transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3 border border-amber-300/80"
+              >
+                <div className="space-y-1 min-w-0">
+                  <span className="inline-block bg-slate-950 text-amber-300 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md">
+                    Ahorra Hoy
+                  </span>
+                  <h3 className="text-lg sm:text-xl font-black text-slate-950 leading-tight">
+                    Promociones y descuentos
+                  </h3>
+                  <p className="text-xs font-bold text-slate-800">
+                    Anímate a probar nuevos sabores y ofertas cerca de ti.
+                  </p>
+                </div>
+                <div className="w-14 h-14 rounded-2xl bg-slate-950 text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+                  <Sparkles size={26} />
+                </div>
+              </button>
+
+              {/* Accesos Rápidos: Redes Sociales y Mapa */}
               <div className="grid grid-cols-2 gap-3">
-                {/* 1. Pedir Carrera */}
                 <button
                   type="button"
-                  onClick={() => navigate('/carreras')}
-                  className="rounded-3xl bg-gradient-to-b from-orange-50 to-white border border-orange-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
+                  onClick={() => navigate('/redes-sociales')}
+                  className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs hover:shadow-sm text-left flex items-center gap-3 cursor-pointer active:scale-98"
                 >
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
-                      Envíos y Traslados
-                    </span>
-                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
-                      Pedir Carrera
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                      Cotiza ruta real
-                    </p>
+                  <div className="w-10 h-10 rounded-xl bg-fuchsia-50 border border-fuchsia-100 text-fuchsia-600 flex items-center justify-center shrink-0">
+                    <MessageSquare size={18} />
                   </div>
-                  <div className="mt-2 flex justify-center">
-                    <DeliveryRiderIllustration className="w-28 h-20" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-950 truncate">Redes Sociales</p>
+                    <p className="text-[10px] font-semibold text-slate-500 truncate">Estados y videos</p>
                   </div>
                 </button>
 
-                {/* 2. Escanear Mapa */}
                 <button
                   type="button"
                   onClick={() => navigate('/mapa')}
-                  className="rounded-3xl bg-gradient-to-b from-blue-50 to-white border border-blue-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
+                  className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs hover:shadow-sm text-left flex items-center gap-3 cursor-pointer active:scale-98"
                 >
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
-                      Explora tu Zona
-                    </span>
-                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
-                      Escanear Mapa
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                      Tiendas cercanas
-                    </p>
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                    <Compass size={18} />
                   </div>
-                  <div className="mt-2 flex justify-center items-center h-20">
-                    <div className="w-16 h-16 rounded-2xl bg-blue-600/10 border border-blue-200 flex items-center justify-center relative">
-                      <Compass size={32} className="text-blue-600" />
-                      <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-amber-300 text-slate-950 flex items-center justify-center shadow-xs">
-                        <MapPin size={12} strokeWidth={2.5} />
-                      </span>
-                    </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-slate-950 truncate">Mapa de Tiendas</p>
+                    <p className="text-[10px] font-semibold text-slate-500 truncate">Explora tu zona</p>
                   </div>
                 </button>
-
-                {/* 3. Compra Directa (Comercios) */}
-                <button
-                  type="button"
-                  onClick={() => openStoresDirectory('ALL')}
-                  className="rounded-3xl bg-gradient-to-b from-amber-50 to-white border border-amber-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
-                >
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
-                      Vitrinas y Tiendas
-                    </span>
-                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
-                      Compra Directa
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                      Entra a los comercios
-                    </p>
-                  </div>
-                  <div className="mt-2 flex justify-center">
-                    <MerchantStoreIllustration className="w-28 h-20" />
-                  </div>
-                </button>
-
-                {/* 4. Redes Sociales */}
-                <button
-                  type="button"
-                  onClick={() => navigate('/redes-sociales')}
-                  className="rounded-3xl bg-gradient-to-b from-fuchsia-50 to-white border border-fuchsia-200/80 p-3.5 text-left flex flex-col justify-between shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-98 min-h-[156px]"
-                >
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-fuchsia-700">
-                      Comunidad y Estados
-                    </span>
-                    <p className="text-sm font-black text-slate-950 leading-tight mt-0.5">
-                      Redes Sociales
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                      Anuncios y videos
-                    </p>
-                  </div>
-                  <div className="mt-2 flex justify-center items-center h-20">
-                    <div className="w-16 h-16 rounded-2xl bg-fuchsia-600/10 border border-fuchsia-200 flex items-center justify-center relative">
-                      <Sparkles size={30} className="text-fuchsia-600" />
-                      <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-orange-500 text-white flex items-center justify-center shadow-xs">
-                        <MessageSquare size={11} strokeWidth={2.5} />
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              </div>
-            </section>
-
-            {/* Vallas Publicitarias */}
-            <section aria-label="Vallas publicitarias" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-black text-slate-950 tracking-tight">
-                  Destacados en AxonMarket
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => openStoresDirectory('ALL')}
-                  className="text-xs font-extrabold text-orange-600 hover:text-orange-700 cursor-pointer"
-                >
-                  Ver comercios →
-                </button>
-              </div>
-
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-2 no-scrollbar">
-                {/* Valla 1: Publicidad Principal Vitrinas */}
-                <button
-                  type="button"
-                  onClick={() => openStoresDirectory('ALL')}
-                  className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-orange-950 p-5 text-left text-white shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <span className="inline-block text-[10px] font-black uppercase tracking-widest bg-orange-500 text-white px-2.5 py-0.5 rounded-full">
-                      Publicidad
-                    </span>
-                    <h3 className="text-base font-black leading-tight">
-                      Compra directo en tus comercios locales
-                    </h3>
-                    <p className="text-xs text-slate-300 font-medium line-clamp-2">
-                      Explora catálogos actualizados y recibe tus pedidos en casa.
-                    </p>
-                  </div>
-                  <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-                    <ShoppingBag size={26} className="text-orange-400" />
-                  </div>
-                </button>
-
-                {/* Valla 2: Publicidad Redes Sociales */}
-                <button
-                  type="button"
-                  onClick={() => navigate('/redes-sociales')}
-                  className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-gradient-to-r from-orange-500 to-amber-500 p-5 text-left text-white shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <span className="inline-block text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2.5 py-0.5 rounded-full">
-                      Novedades
-                    </span>
-                    <h3 className="text-base font-black leading-tight">
-                      Estados, promos y videos en vivo
-                    </h3>
-                    <p className="text-xs text-orange-50 font-medium line-clamp-2">
-                      Descubre lo nuevo que publican las tiendas cerca de ti.
-                    </p>
-                  </div>
-                  <div className="w-14 h-14 rounded-2xl bg-white/20 border border-white/25 flex items-center justify-center shrink-0">
-                    <Sparkles size={26} className="text-white" />
-                  </div>
-                </button>
-
-                {/* Vallas dinámicas de comercios reales */}
-                {stores.slice(0, 3).map((st) => (
-                  <button
-                    key={`billboard-${st.id}`}
-                    type="button"
-                    onClick={() => navigate(`/${st.slug}`)}
-                    className="w-[82%] max-w-sm shrink-0 rounded-3xl bg-white border border-slate-200 p-4 text-left shadow-sm hover:shadow-md transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 overflow-hidden flex items-center justify-center shrink-0">
-                        {st.logoUrl && !storeLogoErrors[st.id] ? (
-                          <img src={st.logoUrl} alt={st.name} className="w-full h-full object-cover" loading="lazy" />
-                        ) : (
-                          <Store size={24} className="text-orange-500" />
-                        )}
-                      </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-orange-600">
-                          Comercio Destacado
-                        </span>
-                        <h3 className="text-sm font-black text-slate-950 truncate">{st.name}</h3>
-                        <p className="text-xs text-slate-500 truncate">{st.category} · {st.address}</p>
-                      </div>
-                    </div>
-                    <ChevronRight size={18} className="text-slate-400 shrink-0" />
-                  </button>
-                ))}
               </div>
             </section>
           </>
@@ -863,8 +775,11 @@ export default function MarketplaceDirectory() {
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               {[
                 { id: 'ALL', label: 'Todos', icon: LayoutGrid },
-                { id: 'FOOD', label: 'Comida', icon: Utensils },
-                { id: 'MARKET', label: 'Mercado', icon: ShoppingBasket },
+                { id: 'FOOD', label: 'Restaurantes', icon: Utensils },
+                { id: 'MARKET', label: 'Súper', icon: ShoppingBasket },
+                { id: 'HELADOS', label: 'Helados', icon: IceCream },
+                { id: 'BEBIDAS', label: 'Bebidas', icon: Wine },
+                { id: 'FARMACIAS', label: 'Farmacias', icon: Pill },
                 { id: 'GIFTS', label: 'Tiendas', icon: Gift },
               ].map((cat) => {
                 const Icon = cat.icon;
@@ -1034,7 +949,98 @@ export default function MarketplaceDirectory() {
         </div>
       </nav>
 
-      {/* Panel Superior de Notificaciones del Cliente (Arriba, colores claros AxonMarket) */}
+      {/* Menú Lateral Rápido (3 Barritas) */}
+      {isQuickMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex justify-start"
+          onClick={() => setIsQuickMenuOpen(false)}
+        >
+          <div
+            className="w-72 max-w-[85vw] bg-white h-full p-5 flex flex-col justify-between shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-orange-500 text-white font-black text-sm flex items-center justify-center overflow-hidden">
+                    {customer?.profile_pic && !avatarLoadError ? (
+                      <img src={resolveImageUrl(customer.profile_pic)} alt={firstName} className="w-full h-full object-cover" />
+                    ) : (
+                      <span>{customerInitial}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-slate-950 truncate">{customer ? firstName : 'Invitado'}</p>
+                    <p className="text-[11px] text-slate-500">BCV: Bs. {bcvRate}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsQuickMenuOpen(false)}
+                  className="p-2 rounded-full bg-slate-100 text-slate-600 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                {[
+                  { label: 'Inicio', icon: Home, onClick: () => { setShowStoresList(false); setIsQuickMenuOpen(false); } },
+                  { label: 'Restaurantes', icon: Utensils, onClick: () => { openStoresDirectory('FOOD'); setIsQuickMenuOpen(false); } },
+                  { label: 'AxonMarket / Súper', icon: ShoppingBasket, onClick: () => { openStoresDirectory('MARKET'); setIsQuickMenuOpen(false); } },
+                  { label: 'Mapa de Tiendas', icon: Compass, onClick: () => { setIsQuickMenuOpen(false); navigate('/mapa'); } },
+                  { label: 'Redes Sociales', icon: MessageSquare, onClick: () => { setIsQuickMenuOpen(false); navigate('/redes-sociales'); } },
+                  { label: 'Mis Compras', icon: ShoppingBag, onClick: () => { setIsQuickMenuOpen(false); navigate('/profile', { state: { tab: 'pedidos', from: '/explorar' } }); } },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={item.onClick}
+                      className="w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-left text-sm font-bold text-slate-800 hover:bg-orange-50 hover:text-orange-600 transition-colors cursor-pointer"
+                    >
+                      <Icon size={18} />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100">
+              {customer ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickMenuOpen(false);
+                    navigate('/profile', { state: { tab: 'menu', from: '/explorar' } });
+                  }}
+                  className="w-full py-3 rounded-2xl bg-slate-950 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <User size={15} />
+                  <span>Ir a Mi Perfil</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickMenuOpen(false);
+                    setAuthInitialMode('login');
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-orange-500 text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <User size={15} />
+                  <span>Iniciar Sesión / Registrarse</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Panel Superior de Notificaciones del Cliente */}
       {isNotificationsOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/25 backdrop-blur-xs flex items-start justify-center pt-4 px-3 sm:pt-8 sm:px-4"
@@ -1055,7 +1061,7 @@ export default function MarketplaceDirectory() {
                     Notificaciones
                   </h2>
                   <p className="text-[11px] font-semibold text-slate-500">
-                    Estado de tus pedidos y carreras
+                    Estado de tus pedidos en AxonMarket
                   </p>
                 </div>
               </div>
@@ -1085,7 +1091,7 @@ export default function MarketplaceDirectory() {
                       Estás al día
                     </h3>
                     <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                      Aquí aparecerán las actualizaciones de tus pedidos en comercios y carreras de AxonMarket.
+                      Aquí aparecerán las actualizaciones de tus pedidos y compras en AxonMarket.
                     </p>
                   </div>
                   <button
