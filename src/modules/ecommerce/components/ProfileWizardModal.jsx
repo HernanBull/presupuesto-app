@@ -88,8 +88,8 @@ const VZLA_BANKS = [
   '0191 - Banco Nacional de Crédito (BNC)'
 ];
 
-export default function ProfileWizardModal({ isOpen, onClose, customer, onComplete, canClose = true, onSwitchAccount }) {
-  const [step, setStep] = useState(0);
+export default function ProfileWizardModal({ isOpen, onClose, customer, onComplete, canClose = true, onSwitchAccount, initialStep = 0, forceInstall = false }) {
+  const [step, setStep] = useState(initialStep);
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -159,6 +159,12 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
       return null;
     }
   })();
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(Number.isFinite(initialStep) ? initialStep : 0);
+    }
+  }, [isOpen, initialStep]);
 
   useEffect(() => {
     if (isOpen && activeCustomer) {
@@ -525,15 +531,17 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
         current = 100;
         clearInterval(interval);
         setInstallProgress(100);
-        setInstallPhaseText('¡Instalación completada! Abriendo Axon Market...');
+        setInstallPhaseText('¡Instalación completada! Abriendo AxonMarket...');
+        try {
+          localStorage.setItem('AxonMarket_pwa_installed', 'true');
+        } catch {}
 
         // Finalizar perfil y transferir a la aplicación en standalone
         setTimeout(() => {
-          if (onComplete && savedCustomerData) onComplete(savedCustomerData);
+          const finalData = savedCustomerData || activeCustomer || {};
+          if (onComplete) onComplete(finalData);
           if (onClose) onClose();
-          // Redirigir a la app sin quedarse en el navegador
-          window.location.replace('/?installed=true');
-        }, 800);
+        }, 700);
       } else {
         setInstallProgress(Math.floor(current));
         if (current > 75) {
@@ -553,6 +561,7 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
         const choice = await promptEvent.userChoice;
         if (choice && choice.outcome === 'accepted') {
           setIsAppInstalled(true);
+          try { localStorage.setItem('AxonMarket_pwa_installed', 'true'); } catch {}
           if (activeCustomer?.id) {
             try {
               const rawPay = activeCustomer.payment_profile;
@@ -565,17 +574,35 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
               }).eq('id', activeCustomer.id);
             } catch(e){}
           }
+          startInstallAnimationAndRedirect();
         }
       } catch(e) {}
-      startInstallAnimationAndRedirect();
     } else {
       const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
       if (isIos) {
         setShowIosGuide(true);
       } else {
-        startInstallAnimationAndRedirect();
+        setShowIosGuide(true);
       }
     }
+  };
+
+  const handleConfirmManualInstall = async () => {
+    setIsAppInstalled(true);
+    try { localStorage.setItem('AxonMarket_pwa_installed', 'true'); } catch {}
+    if (activeCustomer?.id) {
+      try {
+        const rawPay = activeCustomer.payment_profile;
+        const pProfile = (Array.isArray(rawPay) ? rawPay[0] : rawPay) || {};
+        pProfile.app_installed = true;
+        pProfile.installed_at = new Date().toISOString();
+        pProfile.last_active_at = new Date().toISOString();
+        await supabase.from('ecommerce_customers').update({
+          payment_profile: [pProfile]
+        }).eq('id', activeCustomer.id);
+      } catch {}
+    }
+    startInstallAnimationAndRedirect();
   };
 
   const handleImageChange = (e) => {
@@ -973,29 +1000,118 @@ export default function ProfileWizardModal({ isOpen, onClose, customer, onComple
             </motion.div>
           )}
 
-          {step === 4 && (
-            <motion.div key="step4" initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-4 space-y-5">
-              <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center border border-emerald-200 shadow-sm">
-                <Check size={32} className="stroke-[2.5]" />
-              </div>
-              <div className="space-y-2">
-                <h3 className="text-xl font-black text-slate-900 tracking-tight">¡Tu perfil está completado! 🎉</h3>
-                <p className="text-sm text-slate-600 max-w-xs mx-auto leading-relaxed">
-                  Gracias por registrarte en <strong>AxonMarket</strong>. Ahora disfruta de la tienda, ofertas exclusivas y entregas rápidas.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onComplete && savedCustomerData) onComplete(savedCustomerData);
-                  if (onClose) onClose();
-                }}
-                className="w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
-              >
-                <span>Disfrutar de la Tienda</span>
-              </button>
-            </motion.div>
-          )}
+          {step === 4 && (() => {
+            const isStandaloneNow = typeof window !== 'undefined' && (
+              window.matchMedia('(display-mode: standalone)').matches ||
+              window.navigator.standalone === true
+            );
+            const mustInstall = Boolean(forceInstall && !isAppInstalled && !isStandaloneNow);
+
+            if (mustInstall) {
+              const isIosDevice = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+              const hasNativePrompt = Boolean(installPrompt || (typeof window !== 'undefined' && window.deferredPwaPrompt));
+
+              return (
+                <motion.div key="step4-install" initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-2 space-y-4">
+                  <div className="w-20 h-20 rounded-3xl bg-orange-50 border border-orange-200 mx-auto flex items-center justify-center p-2.5 shadow-sm">
+                    <img src="/axonmarket-logo-icon.png" alt="AxonMarket" className="w-full h-full object-contain" />
+                  </div>
+
+                  {isInstallingApp ? (
+                    <div className="space-y-3 py-2">
+                      <h3 className="text-lg font-black text-slate-900">Instalando AxonMarket...</h3>
+                      <p className="text-xs font-semibold text-orange-600">{installPhaseText}</p>
+                      <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                        <div
+                          className="h-full bg-gradient-to-r from-orange-500 to-amber-500 transition-all duration-150"
+                          style={{ width: `${installProgress}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] font-bold text-slate-500">{installProgress}%</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-black uppercase tracking-wider">
+                          Paso Obligatorio · Soy Cliente
+                        </span>
+                        <h3 className="text-xl font-black text-slate-900 tracking-tight">
+                          Instala la App de AxonMarket
+                        </h3>
+                        <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
+                          Para continuar como cliente, descarga e instala la aplicación en tu teléfono o computadora.
+                        </p>
+                      </div>
+
+                      {!isIosDevice && !showIosGuide && (
+                        <button
+                          type="button"
+                          onClick={handleInstallPWA}
+                          className="w-full py-3.5 px-5 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-black text-sm shadow-lg shadow-orange-600/25 flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Download size={18} className="stroke-[2.5]" />
+                          <span>{hasNativePrompt ? 'Descargar e Instalar App' : 'Cómo Instalar AxonMarket'}</span>
+                        </button>
+                      )}
+
+                      {(isIosDevice || showIosGuide) && (
+                        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-left space-y-2.5">
+                          <p className="text-xs font-black text-slate-900">
+                            {isIosDevice ? 'Instalación en iPhone / iPad (Safari):' : 'Instalación manual desde tu navegador:'}
+                          </p>
+                          {isIosDevice ? (
+                            <ol className="text-xs text-slate-600 space-y-1.5 list-decimal pl-4">
+                              <li>Toca el ícono <strong>Compartir</strong> (cuadro con flecha hacia arriba) en Safari.</li>
+                              <li>Baja y selecciona <strong>&quot;Agregar a pantalla de inicio&quot;</strong>.</li>
+                              <li>Presiona <strong>Agregar</strong> arriba a la derecha.</li>
+                            </ol>
+                          ) : (
+                            <ol className="text-xs text-slate-600 space-y-1.5 list-decimal pl-4">
+                              <li>Abre el menú del navegador (<strong>⋮</strong> o ícono de instalar en la barra).</li>
+                              <li>Elige <strong>&quot;Instalar AxonMarket&quot;</strong> o <strong>&quot;Agregar a pantalla de inicio&quot;</strong>.</li>
+                              <li>Confirma la descarga para crear el acceso directo.</li>
+                            </ol>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleConfirmManualInstall}
+                            className="w-full mt-2 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all"
+                          >
+                            <CheckCircle2 size={15} className="text-emerald-400" />
+                            <span>Ya la instalé — Entrar a la Tienda</span>
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </motion.div>
+              );
+            }
+
+            return (
+              <motion.div key="step4" initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-center py-4 space-y-5">
+                <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl mx-auto flex items-center justify-center border border-emerald-200 shadow-sm">
+                  <Check size={32} className="stroke-[2.5]" />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-xl font-black text-slate-900 tracking-tight">¡Tu perfil está completado! 🎉</h3>
+                  <p className="text-sm text-slate-600 max-w-xs mx-auto leading-relaxed">
+                    Gracias por registrarte en <strong>AxonMarket</strong>. Ahora disfruta de la tienda, ofertas exclusivas y entregas rápidas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onComplete && savedCustomerData) onComplete(savedCustomerData);
+                    if (onClose) onClose();
+                  }}
+                  className="w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-black text-sm shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
+                >
+                  <span>Disfrutar de la Tienda</span>
+                </button>
+              </motion.div>
+            );
+          })()}
         </AnimatePresence>
       </div>
 

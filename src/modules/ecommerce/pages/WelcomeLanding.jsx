@@ -37,6 +37,19 @@ export default function WelcomeLanding() {
   const [typedLength, setTypedLength] = useState(0);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const isAppInstalledForCustomer = (cust) => {
+    if (typeof window !== 'undefined') {
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+      if (isStandalone) return true;
+      if (localStorage.getItem('AxonMarket_pwa_installed') === 'true') return true;
+    }
+    const rawPay = cust?.payment_profile;
+    const firstPay = Array.isArray(rawPay) ? rawPay[0] : rawPay;
+    return firstPay?.app_installed === true;
+  };
+
   const handleClientEntry = () => {
     try {
       const saved = localStorage.getItem('ecommerce_current_customer');
@@ -46,6 +59,12 @@ export default function WelcomeLanding() {
           if (!parsed.phone || !parsed.doc_id || !parsed.address) {
             setWizardCustomer(parsed);
             setWizardInitialStep(0);
+            setShowProfileWizard(true);
+            return;
+          }
+          if (!isAppInstalledForCustomer(parsed)) {
+            setWizardCustomer(parsed);
+            setWizardInitialStep(4);
             setShowProfileWizard(true);
             return;
           }
@@ -709,17 +728,22 @@ export default function WelcomeLanding() {
             setWizardCustomer(user);
             setWizardInitialStep(0);
             setShowProfileWizard(true);
+          } else if (!isAppInstalledForCustomer(user)) {
+            setWizardCustomer(user);
+            setWizardInitialStep(4);
+            setShowProfileWizard(true);
           } else {
             navigate('/explorar');
           }
         }}
       />
 
-      {/* Wizard de Perfil del Cliente */}
+      {/* Wizard de Perfil + Descarga Obligatoria de la App */}
       <ProfileWizardModal
         isOpen={showProfileWizard}
         initialStep={wizardInitialStep}
         canClose={false}
+        forceInstall={true}
         customer={wizardCustomer}
         onClose={() => setShowProfileWizard(false)}
         onComplete={() => {
