@@ -93,16 +93,16 @@ export default function MerchantLandingPage() {
           
           {/* Logo Oficial + Comerciantes (Estilo DoorDash [Icon] for Merchants) */}
           <div className="flex items-center gap-3">
-            <button 
+            <button
               onClick={() => navigate('/')}
-              className="flex items-center gap-2.5 group text-left"
+              className="flex items-center gap-2.5 group text-left cursor-pointer"
             >
-              <img 
-                src="/axonmarket-logo-icon.png" 
-                alt="Axon" 
-                className="w-9 h-9 rounded-xl shadow-xs group-hover:scale-105 transition-transform" 
+              <img
+                src="/axonmarket-brand-logo.png"
+                alt="AxonMarket"
+                className="h-9 sm:h-10 w-auto object-contain group-hover:scale-105 transition-transform"
               />
-              <span className="font-black text-xl tracking-tight text-zinc-950 group-hover:text-orange-600 transition-colors">
+              <span className="font-black text-xs uppercase tracking-wider px-2.5 py-1 rounded-full bg-orange-100 text-orange-700">
                 Comerciantes
               </span>
             </button>
@@ -851,8 +851,8 @@ export default function MerchantLandingPage() {
       <footer className="bg-zinc-900 text-zinc-400 py-12 border-t border-zinc-800 text-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-2.5">
-            <img src="/axonmarket-logo-icon.png" alt="Axon" className="w-7 h-7 rounded-lg" />
-            <span className="font-black text-white text-sm tracking-tight">COMERCIANTES</span>
+            <img src="/axonmarket-brand-logo-white.png" alt="AxonMarket" className="h-8 w-auto object-contain" />
+            <span className="font-black text-white/80 text-xs tracking-wider uppercase">Comerciantes</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-6 text-zinc-400 font-medium">
             <button onClick={() => navigate('/legal/terminos')} className="hover:text-white transition-colors">Términos de Servicio</button>

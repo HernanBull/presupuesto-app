@@ -1070,15 +1070,12 @@ export default function MerchantOnboardingWizard({
 
             <div>
               <div className="flex items-center justify-between lg:flex-col lg:items-start lg:gap-2.5 mb-3 lg:mb-8">
-                <div className="inline-flex items-center gap-2 bg-white px-3.5 py-1.5 rounded-full shadow-sm border border-white/40 shrink-0">
-                  <img 
-                    src="/axonmarket-logo-icon.png" 
-                    alt="AxonMarket" 
-                    className="w-5 h-5 rounded-md object-contain shrink-0" 
+                <div className="inline-flex items-center bg-white px-3.5 py-1.5 rounded-full shadow-sm border border-white/40 shrink-0">
+                  <img
+                    src="/axonmarket-brand-logo.png"
+                    alt="AxonMarket"
+                    className="h-6 sm:h-7 w-auto object-contain shrink-0"
                   />
-                  <span className="text-sm font-black tracking-tight text-slate-950 flex items-center leading-none whitespace-nowrap">
-                    Axon<span className="text-orange-500 ml-0.5">Market</span>
-                  </span>
                 </div>
 
                 <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-white/95 shrink-0">

@@ -580,13 +580,12 @@ export default function CustomerAuthModal({
           
           {/* Cabecera con Logo Oficial AxonMarket */}
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-orange-500 flex items-center justify-center text-white shadow-sm shadow-orange-500/30">
-                <ShoppingBag size={18} className="stroke-[2.5]" />
-              </div>
-              <span className="font-black text-xl tracking-tight text-zinc-950 flex items-center">
-                Axon<span className="text-orange-500 ml-0.5">Market</span>
-              </span>
+            <div className="flex items-center">
+              <img
+                src="/axonmarket-brand-logo.png"
+                alt="AxonMarket"
+                className="h-9 sm:h-10 w-auto object-contain"
+              />
             </div>
             
             {onClose && (

@@ -462,15 +462,12 @@ export default function MerchantTrialAuthModal({ isOpen = true, onClose, initial
             
             {/* Header de la tarjeta: Logo Oficial AxonMarket */}
             <div>
-              <div className="flex items-center gap-2.5 mb-6">
-                <img 
-                  src="/axonmarket-logo-icon.png" 
-                  alt="AxonMarket" 
-                  className="w-7 h-7 rounded-lg shadow-xs object-contain" 
+              <div className="flex items-center mb-6">
+                <img
+                  src="/axonmarket-brand-logo.png"
+                  alt="AxonMarket"
+                  className="h-9 sm:h-10 w-auto object-contain"
                 />
-                <span className="font-extrabold text-xl tracking-tight text-zinc-950 flex items-center">
-                  Axon<span className="text-orange-500 ml-0.5">Market</span>
-                </span>
               </div>
 
               {/* Botón Volver (si está en Step 2) */}

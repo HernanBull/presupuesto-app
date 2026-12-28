@@ -202,13 +202,12 @@ export default function QrPwaInstallOverlay({ isOpen, storeName, storeSlug, onCo
       <div className="min-h-full flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl max-w-[430px] w-full space-y-5 text-center">
           {/* Marca */}
-          <div className="flex items-center justify-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-orange-500 text-white flex items-center justify-center shadow-sm">
-              <ShoppingBag size={20} className="stroke-[2.5]" />
-            </div>
-            <span className="font-black text-xl tracking-tight text-slate-900">
-              Axon<span className="text-orange-500">Market</span>
-            </span>
+          <div className="flex items-center justify-center">
+            <img
+              src="/axonmarket-brand-logo.png"
+              alt="AxonMarket"
+              className="h-10 w-auto object-contain"
+            />
           </div>
 
           {installedOk ? (

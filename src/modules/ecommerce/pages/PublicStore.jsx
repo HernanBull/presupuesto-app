@@ -6106,13 +6106,12 @@ export default function PublicStore() {
       </div>
       <footer className="bg-white border-t border-zinc-200 mt-auto relative z-10 py-8 px-6">
         <div className="max-w-[1400px] mx-auto flex flex-col items-center justify-center gap-3 text-center">
-           <div className="flex items-center gap-2.5">
-             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-400 flex items-center justify-center text-zinc-950 shadow-md shadow-amber-500/20 shrink-0">
-               <ShoppingBag size={18} className="stroke-[2.5]" />
-             </div>
-             <span className="font-black tracking-tight text-zinc-950 uppercase text-sm">
-               AXON<span className="text-amber-500 font-black">MARKET</span>
-             </span>
+           <div className="flex items-center justify-center">
+             <img
+               src="/axonmarket-brand-logo.png"
+               alt="AxonMarket"
+               className="h-8 sm:h-9 w-auto object-contain"
+             />
            </div>
            <p className="text-zinc-500 font-medium text-xs tracking-wider">
              {texts.footerText || `© ${new Date().getFullYear()} Todos los derechos reservados.`}

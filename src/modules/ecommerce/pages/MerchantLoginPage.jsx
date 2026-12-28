@@ -442,13 +442,12 @@ export default function MerchantLoginPage() {
           
           <div>
             {/* Logo Oficial AxonMarket */}
-            <div className="flex items-center gap-2.5 mb-6">
-              <div className="w-8 h-8 rounded-xl bg-orange-500 flex items-center justify-center text-white shadow-sm shadow-orange-500/30">
-                <ShoppingBag size={18} className="stroke-[2.5]" />
-              </div>
-              <span className="font-black text-2xl tracking-tight text-zinc-950 flex items-center">
-                Axon<span className="text-orange-500 ml-0.5">Market</span>
-              </span>
+            <div className="flex items-center mb-6">
+              <img
+                src="/axonmarket-brand-logo.png"
+                alt="AxonMarket"
+                className="h-10 w-auto object-contain"
+              />
             </div>
 
             {/* Titular y Subtítulo de Login Normal */}

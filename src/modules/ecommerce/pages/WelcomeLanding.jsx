@@ -195,16 +195,13 @@ export default function WelcomeLanding() {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-2.5 cursor-pointer group"
+            className="flex items-center cursor-pointer group"
           >
             <img
-              src="/axonmarket-logo-icon.png"
+              src="/axonmarket-brand-logo.png"
               alt="AxonMarket"
-              className="w-10 h-10 object-contain rounded-xl group-hover:scale-105 transition-transform"
+              className="h-9 sm:h-11 w-auto object-contain group-hover:scale-[1.03] transition-transform"
             />
-            <span className="text-xl font-black tracking-tight text-slate-900">
-              AXON<span className="text-orange-600">MARKET</span>
-            </span>
           </button>
 
           <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-slate-600">
@@ -582,15 +579,12 @@ export default function WelcomeLanding() {
 
             {/* Columna Marca */}
             <div className="space-y-4">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center">
                 <img
-                  src="/axonmarket-logo-icon.png"
+                  src="/axonmarket-brand-logo.png"
                   alt="AxonMarket"
-                  className="w-9 h-9 object-contain rounded-lg"
+                  className="h-9 w-auto object-contain"
                 />
-                <span className="text-base font-black tracking-wider text-zinc-950">
-                  AXON<span className="text-orange-600">MARKET</span>
-                </span>
               </div>
               <p className="text-xs text-zinc-500 leading-relaxed">
                 La plataforma de comercio y delivery local más rápida, moderna y transparente de Venezuela.

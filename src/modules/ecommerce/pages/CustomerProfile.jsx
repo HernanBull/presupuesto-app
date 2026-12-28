@@ -1145,11 +1145,12 @@ export default function CustomerProfile() {
       {/* Navbar Premium Claro */}
       <nav className="sticky top-0 z-50 bg-white/90 backdrop-blur-2xl border-b border-slate-200/80 shadow-xs">
         <div className="max-w-[1400px] mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer group" onClick={() => navigate('/explorar')}>
-            <div className="w-10 h-10 bg-gradient-to-br from-amber-400 to-amber-600 rounded-xl flex items-center justify-center text-slate-950 shadow-sm group-hover:shadow-md transition-all">
-              <ShoppingBag size={20} className="stroke-[2.5]" />
-            </div>
-            <span className="font-bold text-xl tracking-[0.2em] text-slate-900">AXON<span className="text-amber-500 font-light">MARKET</span></span>
+          <div className="flex items-center cursor-pointer group" onClick={() => navigate('/explorar')}>
+            <img
+              src="/axonmarket-brand-logo.png"
+              alt="AxonMarket"
+              className="h-9 sm:h-10 w-auto object-contain group-hover:scale-[1.03] transition-transform"
+            />
           </div>
           
           <div className="flex items-center">

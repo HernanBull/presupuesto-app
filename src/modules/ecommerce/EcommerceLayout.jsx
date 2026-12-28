@@ -926,28 +926,13 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
             title="AxonMarket · Panel de Control"
             className="px-5 pt-5 pb-3 flex items-center justify-between cursor-pointer select-none group"
           >
-            <div className="flex items-center gap-3">
-              {/* Logo Original Anaranjado con Centro Negro (Cajita Negra) */}
-              <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-md shrink-0 flex items-center justify-center bg-amber-500 border border-amber-400/40 group-hover:scale-105 transition-transform">
+            <div className="flex items-center">
+              <div className="bg-white/95 px-3 py-1 rounded-xl shadow-sm flex items-center justify-center">
                 <img
-                  src="/axonmarket-logo-icon.png"
+                  src="/axonmarket-brand-logo.png"
                   alt="AxonMarket"
-                  className="w-full h-full object-contain"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                    const fb = e.currentTarget.parentElement.querySelector('.axon-fallback-icon');
-                    if (fb) fb.style.display = 'flex';
-                  }}
+                  className="h-7 w-auto object-contain"
                 />
-                <div className="axon-fallback-icon hidden w-full h-full bg-amber-500 items-center justify-center text-zinc-950">
-                  <ShoppingBag size={20} className="stroke-[2.5] text-zinc-950" />
-                </div>
-              </div>
-
-              {/* Tipografía Original: Letras Negras (AXON) y Letras Blancas (MARKET) */}
-              <div className="flex items-center tracking-[0.16em] uppercase select-none leading-none">
-                <span className="text-xl font-black text-zinc-950 drop-shadow-xs">AXON</span>
-                <span className="text-xl font-black text-white ml-1.5 drop-shadow-xs">MARKET</span>
               </div>
             </div>
           </div>
