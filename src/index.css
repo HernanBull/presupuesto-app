@@ -232,6 +232,143 @@
     color: #FFFFFF !important;
   }
 
+  /* ====================================================
+     SUPERADMIN: MODO OSCURO NOCTURNO (SLATE SUAVE)
+     Descansa la vista sin contrastes agresivos ni rojo
+     ==================================================== */
+  .superadmin-container.superadmin-dark {
+    background-color: #0F172A !important;
+    color: #E2E8F0 !important;
+  }
+
+  .superadmin-container.superadmin-dark header {
+    background-color: #1E293B !important;
+    border-bottom-color: #334155 !important;
+  }
+
+  /* Superficies claras -> Slate oscuro suave */
+  .superadmin-container.superadmin-dark .bg-white,
+  .superadmin-container.superadmin-dark .bg-\[\#FFFFFF\],
+  .superadmin-container.superadmin-dark .bg-\[\#F8F9FA\] {
+    background-color: #1E293B !important;
+  }
+
+  .superadmin-container.superadmin-dark .bg-slate-50,
+  .superadmin-container.superadmin-dark .bg-slate-100,
+  .superadmin-container.superadmin-dark .bg-\[\#F4F6F9\],
+  .superadmin-container.superadmin-dark .bg-\[\#F3F4F6\] {
+    background-color: #0F172A !important;
+  }
+
+  .superadmin-container.superadmin-dark .hover\:bg-slate-50:hover,
+  .superadmin-container.superadmin-dark .hover\:bg-slate-100:hover,
+  .superadmin-container.superadmin-dark .hover\:bg-slate-200:hover,
+  .superadmin-container.superadmin-dark .hover\:bg-white:hover {
+    background-color: #334155 !important;
+  }
+
+  /* Bordes suaves en modo oscuro */
+  .superadmin-container.superadmin-dark .border-slate-100,
+  .superadmin-container.superadmin-dark .border-slate-200,
+  .superadmin-container.superadmin-dark .border-slate-200\/90,
+  .superadmin-container.superadmin-dark .border-slate-300,
+  .superadmin-container.superadmin-dark .border-\[\#E5E7EB\],
+  .superadmin-container.superadmin-dark .border-white\/5,
+  .superadmin-container.superadmin-dark .border-white\/10 {
+    border-color: #334155 !important;
+  }
+
+  /* Tipografía de lectura descansada */
+  .superadmin-container.superadmin-dark .text-slate-950,
+  .superadmin-container.superadmin-dark .text-slate-900,
+  .superadmin-container.superadmin-dark .text-slate-800,
+  .superadmin-container.superadmin-dark .text-\[\#111111\] {
+    color: #F1F5F9 !important;
+  }
+
+  .superadmin-container.superadmin-dark .text-slate-700,
+  .superadmin-container.superadmin-dark .text-slate-600,
+  .superadmin-container.superadmin-dark .text-\[\#333333\],
+  .superadmin-container.superadmin-dark .text-\[\#555555\] {
+    color: #CBD5E1 !important;
+  }
+
+  .superadmin-container.superadmin-dark .text-slate-500,
+  .superadmin-container.superadmin-dark .text-slate-400,
+  .superadmin-container.superadmin-dark .text-\[\#6B7280\] {
+    color: #94A3B8 !important;
+  }
+
+  /* Inputs y selects legibles en oscuro */
+  .superadmin-container.superadmin-dark input,
+  .superadmin-container.superadmin-dark select,
+  .superadmin-container.superadmin-dark textarea {
+    background-color: #0F172A !important;
+    color: #F1F5F9 !important;
+    border-color: #334155 !important;
+  }
+
+  .superadmin-container.superadmin-dark input::placeholder,
+  .superadmin-container.superadmin-dark textarea::placeholder {
+    color: #64748B !important;
+  }
+
+  /* Badges pastel adaptados a oscuro */
+  .superadmin-container.superadmin-dark .bg-emerald-50,
+  .superadmin-container.superadmin-dark .bg-emerald-500\/10 {
+    background-color: rgba(16, 185, 129, 0.14) !important;
+    border-color: rgba(16, 185, 129, 0.3) !important;
+  }
+  .superadmin-container.superadmin-dark .text-emerald-700,
+  .superadmin-container.superadmin-dark .text-emerald-600 {
+    color: #6EE7B7 !important;
+  }
+
+  .superadmin-container.superadmin-dark .bg-blue-50,
+  .superadmin-container.superadmin-dark .bg-blue-500\/10 {
+    background-color: rgba(59, 130, 246, 0.14) !important;
+    border-color: rgba(59, 130, 246, 0.3) !important;
+  }
+  .superadmin-container.superadmin-dark .text-blue-700,
+  .superadmin-container.superadmin-dark .text-blue-600 {
+    color: #93C5FD !important;
+  }
+
+  .superadmin-container.superadmin-dark .bg-amber-50,
+  .superadmin-container.superadmin-dark .bg-amber-500\/10 {
+    background-color: rgba(245, 158, 11, 0.14) !important;
+    border-color: rgba(245, 158, 11, 0.3) !important;
+  }
+  .superadmin-container.superadmin-dark .text-amber-700,
+  .superadmin-container.superadmin-dark .text-amber-600,
+  .superadmin-container.superadmin-dark .text-amber-900 {
+    color: #FCD34D !important;
+  }
+
+  .superadmin-container.superadmin-dark .bg-red-50,
+  .superadmin-container.superadmin-dark .bg-red-500\/10 {
+    background-color: rgba(239, 68, 68, 0.14) !important;
+    border-color: rgba(239, 68, 68, 0.3) !important;
+  }
+  .superadmin-container.superadmin-dark .text-red-600,
+  .superadmin-container.superadmin-dark .text-red-700 {
+    color: #FCA5A5 !important;
+  }
+
+  .superadmin-container.superadmin-dark .bg-orange-50 {
+    background-color: rgba(249, 115, 22, 0.14) !important;
+    border-color: rgba(249, 115, 22, 0.3) !important;
+  }
+  .superadmin-container.superadmin-dark .text-orange-600 {
+    color: #FDBA74 !important;
+  }
+
+  /* Pestañas activas en azul nocturno suave */
+  .superadmin-container.superadmin-dark .bg-blue-600 {
+    background-color: #2563EB !important;
+    color: #FFFFFF !important;
+  }
+
   /* Textos secundarios que eran zinc-300 / 400 / 500 pasan a ser oscuros y nítidos */
   .superadmin-container .text-zinc-500,
   .superadmin-container .text-slate-500 {

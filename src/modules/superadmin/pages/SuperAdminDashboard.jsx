@@ -5,7 +5,7 @@ import {
   BarChart3, Search, ShoppingBag, EyeOff, Eye, Download, Radio, Key, QrCode, 
   ArrowRight, Truck, ShieldCheck, ShieldBan, Save, Check, Clock, CreditCard, 
   Calendar, MessageCircle, CheckCircle2, XCircle, AlertTriangle, Copy, ExternalLink, RefreshCw, Crown, PhoneCall,
-  Smartphone, Wifi, Globe, MapPin, ChevronDown, ChevronUp
+  Smartphone, Wifi, Globe, MapPin, ChevronDown, ChevronUp, Sun, Moon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend } from 'recharts';
@@ -22,6 +22,23 @@ const safeParseConfig = (configData) => {
 
 export default function SuperAdminDashboard({ superKey }) {
   const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'merchants', 'customers', 'monitor', 'subscriptions'
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('superadmin_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleDarkMode = () => {
+    setIsDarkMode(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('superadmin_theme', next ? 'dark' : 'light');
+      } catch {}
+      return next;
+    });
+  };
   const [merchants, setMerchants] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [liveOrders, setLiveOrders] = useState([]);
@@ -1282,7 +1299,7 @@ export default function SuperAdminDashboard({ superKey }) {
   );
 
   return (
-    <div className="superadmin-container min-h-screen bg-[#F4F6F9] text-slate-900 font-sans flex flex-col">
+    <div className={`superadmin-container ${isDarkMode ? 'superadmin-dark' : ''} min-h-screen bg-[#F4F6F9] text-slate-900 font-sans flex flex-col transition-colors duration-200`}>
       {/* Header limpio, neutral y responsive */}
       <header className="bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between sticky top-0 z-40">
         <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
@@ -1301,6 +1318,15 @@ export default function SuperAdminDashboard({ superKey }) {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            className="px-3 py-2 bg-slate-100 border border-slate-200 rounded-full text-[11px] sm:text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+            title={isDarkMode ? 'Cambiar a modo claro (día)' : 'Cambiar a modo oscuro (noche)'}
+          >
+            {isDarkMode ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-slate-600" />}
+            <span className="hidden sm:inline">{isDarkMode ? 'Claro' : 'Oscuro'}</span>
+          </button>
           <button 
             onClick={() => { localStorage.removeItem('superadmin_key'); window.location.reload(); }}
             className="px-3 sm:px-4 py-2 bg-slate-100 border border-slate-200 rounded-full text-[11px] sm:text-xs font-bold text-slate-700 hover:bg-slate-900 hover:text-white transition-colors uppercase tracking-wide cursor-pointer"
