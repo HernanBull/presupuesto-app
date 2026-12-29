@@ -2314,65 +2314,65 @@ export default function SuperAdminDashboard({ superKey }) {
             <DeliveryHub />
           ) : activeTab === 'monitor' ? (
             <div className="flex flex-col h-full">
-               <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-xl font-bold flex items-center gap-2"><Radio className="text-emerald-600 animate-pulse" /> Monitor de Pedidos Global</h2>
-                  <button onClick={fetchData} className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-xs font-bold uppercase tracking-widest rounded-full transition-colors border border-white/5">
+               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2"><Radio className="text-emerald-600 animate-pulse" /> Monitor de Pedidos Global</h2>
+                  <button onClick={fetchData} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold uppercase tracking-wider rounded-full transition-colors border border-slate-200 cursor-pointer self-start sm:self-auto">
                     Actualizar
                   </button>
                </div>
-               <div className="flex-1 mt-4">
+               <div className="flex-1 mt-2">
                  {/* Mobile Cards */}
                  <div className="md:hidden flex flex-col gap-3">
                    {liveOrders.map(order => (
-                     <div key={order.id} className="bg-zinc-900/50 border border-white/5 rounded-2xl p-4 flex flex-col gap-2">
-                       <div className="flex justify-between items-start">
-                         <span className="text-xs text-zinc-400">{new Date(order.date).toLocaleString()}</span>
-                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest ${
-                            order.status === 'Completado' || order.status === 'Entregado' ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 
-                            order.status === 'Cancelado' || order.status === 'Perdido' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 
-                            'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                     <div key={order.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-2 shadow-xs">
+                       <div className="flex justify-between items-start gap-2">
+                         <span className="text-xs text-slate-500">{new Date(order.date).toLocaleString()}</span>
+                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                            order.status === 'Completado' || order.status === 'Entregado' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 
+                            order.status === 'Cancelado' || order.status === 'Perdido' ? 'bg-slate-100 text-slate-700 border border-slate-200' : 
+                            'bg-amber-50 text-amber-700 border border-amber-200'
                          }`}>
                            {order.status || 'Pendiente'}
                          </span>
                        </div>
-                       <div className="flex justify-between items-end mt-1">
-                         <div>
-                           <p className="text-sm font-bold text-emerald-400">{order.workspace_name || 'Desconocida'}</p>
-                           <p className="text-xs text-white">{order.customer}</p>
+                       <div className="flex justify-between items-end mt-1 gap-2">
+                         <div className="min-w-0">
+                           <p className="text-sm font-bold text-emerald-700 truncate">{order.workspace_name || 'Desconocida'}</p>
+                           <p className="text-xs font-medium text-slate-900 truncate">{order.customer}</p>
                          </div>
-                         <p className="text-sm font-mono font-bold text-white">${order.total.toFixed(2)}</p>
+                         <p className="text-sm font-mono font-bold text-slate-900 shrink-0">${Number(order.total || 0).toFixed(2)}</p>
                        </div>
                      </div>
                    ))}
                    {liveOrders.length === 0 && (
-                     <div className="py-8 text-center text-zinc-500 text-sm border border-white/5 rounded-xl">No hay pedidos recientes en la plataforma</div>
+                     <div className="py-8 text-center text-slate-500 text-sm bg-white border border-slate-200 rounded-xl">No hay pedidos recientes en la plataforma</div>
                    )}
                  </div>
 
                  {/* Desktop Table */}
-                 <div className="hidden md:block overflow-x-auto bg-zinc-900/50 rounded-2xl border border-white/5 p-4">
+                 <div className="hidden md:block overflow-x-auto bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
                    <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-white/10">
-                          <th className="py-4 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Fecha / Hora</th>
-                          <th className="py-4 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Tienda</th>
-                          <th className="py-4 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Cliente</th>
-                          <th className="py-4 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Monto</th>
-                          <th className="py-4 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500 text-right">Estado</th>
+                        <tr className="border-b border-slate-200">
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Fecha / Hora</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Tienda</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Cliente</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Monto</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-right">Estado</th>
                         </tr>
                       </thead>
                       <tbody>
                         {liveOrders.map(order => (
-                          <tr key={order.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
-                            <td className="py-4 px-4 text-sm text-zinc-400">{new Date(order.date).toLocaleString()}</td>
-                            <td className="py-4 px-4 text-sm font-bold text-emerald-400">{order.workspace_name || 'Desconocida'}</td>
-                            <td className="py-4 px-4 text-sm text-white">{order.customer}</td>
-                            <td className="py-4 px-4 text-sm font-mono text-white">${order.total.toFixed(2)}</td>
+                          <tr key={order.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                            <td className="py-4 px-4 text-sm text-slate-600">{new Date(order.date).toLocaleString()}</td>
+                            <td className="py-4 px-4 text-sm font-bold text-emerald-700">{order.workspace_name || 'Desconocida'}</td>
+                            <td className="py-4 px-4 text-sm font-medium text-slate-900">{order.customer}</td>
+                            <td className="py-4 px-4 text-sm font-mono font-bold text-slate-900">${Number(order.total || 0).toFixed(2)}</td>
                             <td className="py-4 px-4 text-right">
                                <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                                  order.status === 'Completado' || order.status === 'Entregado' ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 
-                                  order.status === 'Cancelado' || order.status === 'Perdido' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 
-                                  'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                                  order.status === 'Completado' || order.status === 'Entregado' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 
+                                  order.status === 'Cancelado' || order.status === 'Perdido' ? 'bg-slate-100 text-slate-700 border border-slate-200' : 
+                                  'bg-amber-50 text-amber-700 border border-amber-200'
                                }`}>
                                  {order.status || 'Pendiente'}
                                </span>
@@ -2381,7 +2381,7 @@ export default function SuperAdminDashboard({ superKey }) {
                         ))}
                         {liveOrders.length === 0 && (
                           <tr>
-                            <td colSpan="5" className="py-12 text-center text-zinc-500">No hay pedidos recientes en la plataforma</td>
+                            <td colSpan="5" className="py-12 text-center text-slate-500">No hay pedidos recientes en la plataforma</td>
                           </tr>
                         )}
                       </tbody>
