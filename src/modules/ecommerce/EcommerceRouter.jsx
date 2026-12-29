@@ -9,6 +9,7 @@ import EcommerceDashboard from './pages/EcommerceDashboard';
 import ProductsManager from './pages/ProductsManager';
 import ProductStudio from './pages/ProductStudio';
 import OrdersManager from './pages/OrdersManager';
+import LogisticsAgenciesPage from './pages/LogisticsAgenciesPage';
 import SupportManager from './pages/SupportManager';
 import PromotionsManager from './pages/PromotionsManager';
 import OffersManager from './pages/OffersManager';
@@ -533,6 +534,9 @@ export default function EcommerceRouter({ theme, toggleTheme }) {
           <Route path="product-studio" element={<Navigate to="/inventory" replace />} />
           <Route path="product-studio/:id" element={<Navigate to="/inventory" replace />} />
           <Route path="orders" element={<OrdersManager />} />
+          <Route path="logistics" element={<LogisticsAgenciesPage />} />
+          <Route path="logistica" element={<LogisticsAgenciesPage />} />
+          <Route path="agencias-delivery" element={<LogisticsAgenciesPage />} />
           <Route path="invoicing" element={<FiscalSalesBookPage />} />
           <Route path="seniat" element={<FiscalSalesBookPage />} />
           <Route path="fiscal-book" element={<FiscalSalesBookPage />} />

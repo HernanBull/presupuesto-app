@@ -255,7 +255,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
   // Auto-expandir el menú correspondiente a la ruta actual
   useEffect(() => {
     const path = location.pathname;
-    if (['/orders', '/invoicing', '/returns', '/pos', '/shifts', '/coupons', '/cash-master', '/caja-maestra'].includes(path)) {
+    if (['/orders', '/logistics', '/logistica', '/agencias-delivery', '/invoicing', '/returns', '/pos', '/shifts', '/coupons', '/cash-master', '/caja-maestra'].includes(path)) {
       setOpenMenus(prev => ({ ...prev, ventas: true }));
     } else if (['/inventory', '/stock', '/combos', '/categories', '/products', '/offers', '/prices', '/goods-receipt'].includes(path)) {
       setOpenMenus(prev => ({ ...prev, inventario: true }));
@@ -481,6 +481,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       isDropdown: true,
       items: [
         { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}` },
+        { name: 'Logística & Delivery', path: '/logistics' },
         { name: 'Liquidación Motorizados', path: '/subscription?tab=mototaxis' },
         { name: 'POS Kiosco', path: '/pos', isPos: true },
         { name: 'Caja Maestra & Turnos', path: '/cash-master' },
@@ -529,6 +530,7 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
     if (subPath === '/combos' && (currentPath === '/combos' || currentPath === '/products')) return true;
     if (subPath === '/inventory' && (currentPath === '/stock' || currentPath === '/prices' || currentPath === '/goods-receipt')) return true;
     if (subPath === '/orders' && currentPath === '/returns') return true;
+    if (subPath === '/logistics' && (currentPath === '/logistica' || currentPath === '/agencias-delivery')) return true;
     if (subPath === '/customers' && (currentPath === '/leads' || currentPath === '/audiences')) return true;
     if (subPath === '/pos' && currentPath === '/invoicing') return true;
     return false;
