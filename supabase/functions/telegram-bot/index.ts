@@ -119,31 +119,68 @@ serve(async (req) => {
 })
 
 // === Logica para manejar el envío desde la app ===
-async function handleSendDelivery({ commerceId, workspaceId, customerData, customOrderId, pickupInfo }: any, supabase: any) {
-  let chatId = null;
+async function handleSendDelivery({ commerceId, workspaceId, agencyId, groupId, customerData, customOrderId, pickupInfo }: any, supabase: any) {
+  let chatId: string | null = null;
+  let resolvedAgencyId: string | null = agencyId || null;
 
-  // 1. Si viene workspaceId, buscar si la tienda tiene telegram_group_id configurado
-  if (workspaceId) {
+  // 0. Prioridad directa si el caller especificó groupId o agencyId
+  if (groupId) {
+    chatId = String(groupId).trim();
+    const matched = await getAgencyByGroupId(chatId, supabase);
+    if (matched?.id && !resolvedAgencyId) resolvedAgencyId = matched.id;
+  } else if (resolvedAgencyId) {
     try {
-      const { data: ws } = await supabase.from('workspaces').select('telegram_group_id, config').eq('id', workspaceId).single();
-      if (ws?.telegram_group_id) {
+      const { data: ag } = await supabase
+        .from('delivery_agencies')
+        .select('id, telegram_group_id, is_active')
+        .eq('id', resolvedAgencyId)
+        .maybeSingle();
+      if (ag?.telegram_group_id && ag.is_active !== false) {
+        chatId = ag.telegram_group_id;
+      }
+    } catch {}
+  }
+
+  // 1. Si viene workspaceId, buscar default_agency_id o telegram_group_id de la tienda
+  if (!chatId && workspaceId) {
+    try {
+      const { data: ws } = await supabase.from('workspaces').select('default_agency_id, telegram_group_id, config').eq('id', workspaceId).maybeSingle();
+      if (ws?.default_agency_id) {
+        const { data: ag } = await supabase
+          .from('delivery_agencies')
+          .select('id, telegram_group_id, is_active')
+          .eq('id', ws.default_agency_id)
+          .maybeSingle();
+        if (ag?.telegram_group_id && ag.is_active !== false) {
+          chatId = ag.telegram_group_id;
+          resolvedAgencyId = ag.id;
+        }
+      }
+      if (!chatId && ws?.telegram_group_id) {
         chatId = ws.telegram_group_id;
-      } else if (ws?.config?.telegram_group_id) {
+      } else if (!chatId && ws?.config?.telegram_group_id) {
         chatId = ws.config.telegram_group_id;
       }
+      if (chatId && !resolvedAgencyId) {
+        const matched = await getAgencyByGroupId(chatId, supabase);
+        if (matched?.id) resolvedAgencyId = matched.id;
+      }
     } catch (err) {
-      console.error("Error buscando telegram_group_id del workspace:", err);
+      console.error("Error buscando agencia/grupo del workspace:", err);
     }
   }
 
-  // 2. Fallback al Grupo Maestro de Repartidores configurado en la plataforma
+  // 2. Fallback a la Agencia Maestra activa en delivery_agencies (o delivery_master_group_id legacy)
   if (!chatId) {
-    const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-    chatId = setting ? setting.value : null;
+    const masterAgency = await getMasterAgency(supabase);
+    if (masterAgency?.telegram_group_id) {
+      chatId = masterAgency.telegram_group_id;
+      if (!resolvedAgencyId && masterAgency.id) resolvedAgencyId = masterAgency.id;
+    }
   }
 
   if (!chatId) {
-    return new Response(JSON.stringify({ success: false, error: "No hay un Grupo de Telegram configurado para esta tienda." }), { status: 400, headers: corsHeaders });
+    return new Response(JSON.stringify({ success: false, error: "No hay una Agencia ni Grupo de Telegram activo configurado para esta tienda." }), { status: 400, headers: corsHeaders });
   }
 
   const orderId = customOrderId || 'ORD-' + Math.random().toString(36).substr(2, 6).toUpperCase();
@@ -306,33 +343,51 @@ ${customerData.weight ? `⚖️ <b>Peso:</b> ${customerData.weight} kg\n` : ''}$
   const telegramRes = await sendMessageToChat(chatId, message, replyMarkup);
   if (!telegramRes.ok) throw new Error("Error al enviar a Telegram");
 
-  // Actualizar tabla ecommerce_orders_v2 con datos de subasta, tienda y PIN
+  // Actualizar tabla ecommerce_orders_v2 con datos de subasta, tienda, PIN y agencia
   try {
-    await supabase.from('ecommerce_orders_v2').update({
+    const baseOrderUpdate: any = {
       delivery_pin: deliveryPin,
       pickup_store_name: storeName,
       pickup_address: storeAddress,
       pickup_phone: resolvedPickup.phone || null,
       delivery_telegram_sent: true,
-      delivery_telegram_status: 'broadcasted'
-    }).eq('id', orderId);
+      delivery_telegram_status: 'broadcasted',
+      dispatch_group_id: String(chatId)
+    };
+    if (resolvedAgencyId) baseOrderUpdate.agency_id = resolvedAgencyId;
+
+    const { error: ordUpdErr } = await supabase.from('ecommerce_orders_v2').update(baseOrderUpdate).eq('id', orderId);
+    if (ordUpdErr) {
+      delete baseOrderUpdate.agency_id;
+      delete baseOrderUpdate.dispatch_group_id;
+      await supabase.from('ecommerce_orders_v2').update(baseOrderUpdate).eq('id', orderId);
+    }
   } catch (err) {
     console.error("Error actualizando ecommerce_orders_v2 en send_delivery:", err);
   }
 
-  // Guardar en delivery_pending_trips con pickupInfo completo
-  await supabase.from('delivery_pending_trips').upsert([{ 
-    order_id: orderId, 
+  // Guardar en delivery_pending_trips con pickupInfo completo y agencia/grupo
+  const pendingPayload: any = {
+    order_id: orderId,
     workspace_id: resolvedWsId,
-    customer_data: JSON.stringify({ ...customerData, pickupInfo: resolvedPickup }), 
-    delivery_pin: deliveryPin 
-  }], { onConflict: 'order_id' });
+    customer_data: JSON.stringify({ ...customerData, pickupInfo: resolvedPickup }),
+    delivery_pin: deliveryPin,
+    dispatch_group_id: String(chatId)
+  };
+  if (resolvedAgencyId) pendingPayload.agency_id = resolvedAgencyId;
 
-  return new Response(JSON.stringify({ success: true, orderId, deliveryPin }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const { error: pendErr } = await supabase.from('delivery_pending_trips').upsert([pendingPayload], { onConflict: 'order_id' });
+  if (pendErr) {
+    delete pendingPayload.agency_id;
+    delete pendingPayload.dispatch_group_id;
+    await supabase.from('delivery_pending_trips').upsert([pendingPayload], { onConflict: 'order_id' });
+  }
+
+  return new Response(JSON.stringify({ success: true, orderId, deliveryPin, dispatchGroupId: chatId, agencyId: resolvedAgencyId }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 
 // === Lógica para probar conectividad con un Grupo de Telegram ===
-async function handleTestGroup({ groupId, storeName, workspaceId }: any, supabase: any) {
+async function handleTestGroup({ groupId, storeName, agencyName, workspaceId }: any, supabase: any) {
   if (!groupId) {
     return new Response(JSON.stringify({ success: false, error: 'groupId es requerido' }), { 
       status: 400, 
@@ -340,7 +395,33 @@ async function handleTestGroup({ groupId, storeName, workspaceId }: any, supabas
     });
   }
 
-  const testMessage = `🤖 <b>¡PRUEBA DE CONEXIÓN CON AXONPOS!</b> 🚀\n\n🏬 <b>Comercio:</b> ${storeName || 'Terminal AxonPOS'}\n📍 <b>Canal de Despacho:</b> Vinculado correctamente\n✅ <b>Estado:</b> El Bot @${TELEGRAM_BOT_USERNAME} tiene permisos activos para subastar pedidos a los repartidores motorizados.\n\n<i>Mensaje de diagnóstico generado a las ${new Date().toLocaleTimeString()}</i>`;
+  const label = agencyName || storeName || 'Terminal AxonPOS';
+  let chatTitle: string | null = null;
+  let isAdmin = false;
+
+  // Verificar permisos del bot dentro del grupo
+  try {
+    const [chatRes, meRes] = await Promise.all([
+      fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChat?chat_id=${groupId}`),
+      fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe`)
+    ]);
+    const chatData = await chatRes.json();
+    const meData = await meRes.json();
+    if (chatData?.ok && chatData?.result?.title) {
+      chatTitle = chatData.result.title;
+    }
+    if (meData?.ok && meData?.result?.id) {
+      const memRes = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getChatMember?chat_id=${groupId}&user_id=${meData.result.id}`);
+      const memData = await memRes.json();
+      if (memData?.ok && memData?.result?.status) {
+        isAdmin = ['administrator', 'creator'].includes(memData.result.status);
+      }
+    }
+  } catch (checkErr) {
+    console.warn('No se pudo verificar estatus admin del bot:', checkErr);
+  }
+
+  const testMessage = `🤖 <b>¡PRUEBA DE CONEXIÓN CON AXONPOS!</b> 🚀\n\n🏢 <b>Agencia / Comercio:</b> ${label}\n📍 <b>Canal de Despacho:</b> Vinculado correctamente\n🛡️ <b>Permiso Admin del Bot:</b> ${isAdmin ? '✅ Sí (Listo para validar choferes)' : '⚠️ Pendiente (Hacer Admin al bot para validar miembros)'}\n✅ <b>Estado:</b> El Bot @${TELEGRAM_BOT_USERNAME} puede publicar pedidos en este grupo.\n\n<i>Mensaje de diagnóstico generado a las ${new Date().toLocaleTimeString()}</i>`;
 
   const result = await sendMessageToChat(groupId, testMessage);
   
@@ -356,8 +437,12 @@ async function handleTestGroup({ groupId, storeName, workspaceId }: any, supabas
 
     return new Response(JSON.stringify({ 
       success: true, 
-      message: 'Mensaje de prueba enviado exitosamente al grupo de Telegram', 
+      message: isAdmin
+        ? 'Mensaje de prueba enviado y bot confirmado como Administrador.'
+        : 'Mensaje de prueba enviado, pero se recomienda asignar rol de Administrador al bot.',
       chatId: groupId,
+      chatTitle,
+      isAdmin,
       telegramResponse: result.result
     }), { 
       headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
@@ -365,7 +450,7 @@ async function handleTestGroup({ groupId, storeName, workspaceId }: any, supabas
   } else {
     return new Response(JSON.stringify({ 
       success: false, 
-      error: result.description || 'No se pudo enviar el mensaje al grupo. Verifique que el bot sea administrador.',
+      error: result.description || 'No se pudo enviar el mensaje al grupo. Verifique que el bot esté agregado y sea administrador.',
       errorCode: result.error_code
     }), { 
       status: 200,
@@ -426,9 +511,9 @@ async function handleCustomerConfirm({ orderId }, supabase) {
       await sendMessageToChat(activeTrip.driver_id, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`, MENU_KEYBOARD);
       await supabase.from('delivery_active_trips').delete().eq('order_id', orderId);
       
-      const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-      if (setting && setting.value) {
-        await sendMessageToChat(setting.value, `✅ El pedido <b>#${orderId}</b> ha sido entregado exitosamente y el cliente ha confirmado.`);
+      const targetGroupId = await resolveDispatchGroupForOrder(orderId, supabase);
+      if (targetGroupId) {
+        await sendMessageToChat(targetGroupId, `✅ El pedido <b>#${orderId}</b> ha sido entregado exitosamente y el cliente ha confirmado.`);
       }
     }
   }
@@ -544,12 +629,16 @@ async function handleTelegramUpdate(update, supabase) {
     return new Response("OK", { status: 200, headers: corsHeaders });
   }
 
-  // --- CONSULTA UNIVERSAL DE TELEGRAM USER ID (EN GRUPO DE CAGUA O EN PRIVADO) ---
+  // --- CONSULTA UNIVERSAL DE TELEGRAM USER ID Y GROUP CHAT ID (CUALQUIER GRUPO O PRIVADO) ---
   if (
     cleanCmd === '/id' ||
     cleanCmd === '/mi_id' ||
     cleanCmd === '/miid' ||
     cleanCmd === '/my_id' ||
+    cleanCmd === '/id_grupo' ||
+    cleanCmd === '/groupid' ||
+    cleanCmd === '/chat_id' ||
+    cleanCmd === '/chatid' ||
     cleanCmd === '/id_admin_axon' ||
     cleanCmd === '/quiensoy' ||
     rawText === '🆔 Mi ID' ||
@@ -558,9 +647,10 @@ async function handleTelegramUpdate(update, supabase) {
     const targetId = (userId || chatId).toString();
     const isGroupChat = chatId.startsWith('-');
     if (isGroupChat) {
+      const groupTitle = update.message.chat?.title || 'Grupo de Delivery';
       await sendMessageToChat(
         chatId,
-        `👤 <b>${driverName}</b>, tu Telegram User ID es:\n👉 <code>${targetId}</code> 👈\n\n📋 <i>Toca el número para copiarlo y pásaselo al Administrador para registrarte en la flota de repartidores de Cagua o asignarte permisos directivos en el panel.</i>`,
+        `👤 <b>${driverName}</b>, tu Telegram User ID es:\n👉 <code>${targetId}</code> 👈\n\n🏢 <b>Grupo:</b> ${groupTitle}\n🆔 <b>Group Chat ID (para SuperAdmin):</b>\n👉 <code>${chatId}</code> 👈\n\n📋 <i>Toca cualquier ID para copiarlo. Pega el Group Chat ID en SuperAdmin → Agencias de Delivery, y el User ID en Directores/Repartidores.</i>`,
         undefined,
         messageId ? { reply_to_message_id: messageId } : {}
       );
@@ -656,7 +746,7 @@ async function handleTelegramUpdate(update, supabase) {
     text = `/start complete_${targetOrderId}`;
   }
 
-  // --- RECONOCIMIENTO DE SUPERUSUARIO / DUEÑO DE AGENCIA (ENMINUTOS) ---
+  // --- RECONOCIMIENTO DE SUPERUSUARIO / DUEÑO DE AGENCIA (AXONMARKET) ---
   const agencySuperuser = await isAgencySuperuser((userId || chatId).toString(), supabase);
 
   if (agencySuperuser) {
@@ -710,7 +800,7 @@ async function handleTelegramUpdate(update, supabase) {
       return await handleGerenciaAlertas(chatId, agencySuperuser, supabase);
     }
     if (text === "📁 Importar Excel/Word" || cleanCmd === "/importar" || cleanCmd === "/import" || cleanCmd === "/despachos" || cleanCmd === "/descargar" || cleanCmd === "/reportes") {
-      const importInfoMsg = `⚡ <b>CENTRO DE REPORTES Y DESPACHOS — ENMINUTOS (EM)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n` +
+      const importInfoMsg = `⚡ <b>CENTRO DE REPORTES Y DESPACHOS — AXONMARKET</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n` +
         `Desde aquí puedes descargar reportes con la <b>data real</b> de tus entregas auditadas o enviar archivos para importar nuevos pedidos:\n\n` +
         `📥 <b>DESCARGAS DISPONIBLES:</b>\n` +
         `• 📊 <b>Reporte Hoy (Excel):</b> Hoja de cálculo con todos los pedidos, choferes y fletes reales de hoy.\n` +
@@ -742,7 +832,7 @@ async function handleTelegramUpdate(update, supabase) {
         .order('date', { ascending: false });
       const ordersList = (rawOrders || []).filter((o: any) => (o.order_type || '').toLowerCase() !== 'pos' || o.delivery_driver_id);
       const excelBuf = await generateExcelReport(ordersList, range.label, supabase);
-      await sendDocumentToChat(chatId, excelBuf, 'reporte_despachos_enminutos_hoy.xlsx', `📊 <b>REPORTE OFICIAL ENMINUTOS (EXCEL)</b> 🛵\n📅 ${range.label} | ${ordersList.length} despachos.`);
+      await sendDocumentToChat(chatId, excelBuf, 'reporte_despachos_axonmarket_hoy.xlsx', `📊 <b>REPORTE OFICIAL AXONMARKET (EXCEL)</b> 🛵\n📅 ${range.label} | ${ordersList.length} despachos.`);
       return new Response("OK", { headers: corsHeaders });
     }
 
@@ -756,13 +846,13 @@ async function handleTelegramUpdate(update, supabase) {
         .order('date', { ascending: false });
       const ordersList = (rawOrders || []).filter((o: any) => (o.order_type || '').toLowerCase() !== 'pos' || o.delivery_driver_id);
       const docxBuf = await generateWordDocxReport(ordersList, range.label, supabase);
-      await sendDocumentToChat(chatId, docxBuf, 'reporte_despachos_enminutos_hoy.docx', `📄 <b>REPORTE OFICIAL ENMINUTOS (WORD)</b> 🛵\n📅 ${range.label} | ${ordersList.length} despachos.`);
+      await sendDocumentToChat(chatId, docxBuf, 'reporte_despachos_axonmarket_hoy.docx', `📄 <b>REPORTE OFICIAL AXONMARKET (WORD)</b> 🛵\n📅 ${range.label} | ${ordersList.length} despachos.`);
       return new Response("OK", { headers: corsHeaders });
     }
 
-    if (cleanCmd === "/plantilla" || cleanCmd === "/plantilla_excel" || cleanCmd === "/plantilla_enminutos" || cleanCmd === "/plantilla_despachos") {
+    if (cleanCmd === "/plantilla" || cleanCmd === "/plantilla_excel" || cleanCmd === "/plantilla_axonmarket" || cleanCmd === "/plantilla_despachos") {
       const templateBuf = generateExcelTemplate();
-      await sendDocumentToChat(chatId, templateBuf, 'plantilla_en_blanco_enminutos.xlsx', '📋 <b>PLANTILLA OFICIAL EN BLANCO — ENMINUTOS (EM)</b> 🛵\n\nPlanilla profesional para registro manual de envíos y fletes.\n\nCompleta los datos en esta hoja de cálculo y reenvíala a este chat.');
+      await sendDocumentToChat(chatId, templateBuf, 'plantilla_en_blanco_axonmarket.xlsx', '📋 <b>PLANTILLA OFICIAL EN BLANCO — AXONMARKET</b> 🛵\n\nPlanilla profesional para registro manual de envíos y fletes.\n\nCompleta los datos en esta hoja de cálculo y reenvíala a este chat.');
       return new Response("OK", { headers: corsHeaders });
     }
     if (text === "🔍 Buscar Pedido" || cleanCmd.startsWith('/buscar')) {
@@ -777,7 +867,7 @@ async function handleTelegramUpdate(update, supabase) {
       return await handleGerenciaAutoCierreMidnight(chatId, agencySuperuser, supabase);
     }
     if (text === "❓ Ayuda Gerencial" || cleanCmd === "/gerencia_ayuda" || cleanCmd === "/ayuda") {
-      const helpMsg = `👔 <b>CONSOLA GERENCIAL ${agencySuperuser.agency_name || 'ENMINUTOS'}</b> 📋\n\nTienes acceso autorizado como <b>${agencySuperuser.role === 'owner' ? 'Dueño General' : 'Supervisor'}</b>.\nUsa los botones directos del teclado inferior o escribe:\n\n📊 <b>Balance Hoy</b>: Resumen de fletes, entregas y pedidos de hoy.\n⏮️ <b>Ayer</b>: Balance del día anterior.\n📈 <b>Esta Semana</b>: Auditoría acumulada de los últimos 7 días.\n🗓️ <b>Mes en Curso</b>: Despachos y fletes del mes actual.\n📍 <b>Rutas y Sectores</b>: Tabulación de destinos y enlaces GPS a Google Maps para cálculo de tarifas.\n🛵 <b>Flota en Vivo</b>: Monitoreo en vivo de repartidores (en ruta, libres, descansando).\n🏬 <b>Comercios Activos</b>: Ranking de comercios por volumen de despachos.\n⏱️ <b>Tiempos de Entrega</b>: Desempeño y velocidad de despacho.\n🚨 <b>Novedades / Alertas</b>: Historial de abortos de viaje e incidencias.\n🔍 <b>/buscar [ID]</b>: Ficha en vivo de una orden (ej. <code>/buscar 702892</code>).\n🗓️ <b>[Fecha]</b>: Escribe cualquier fecha como <code>05/11/2026</code> o <code>05/11</code> para auditar ese día.\n\n<i>🚨 Como Superusuario recibirás alertas push automáticas en este chat si un chofer se accidenta o cancela un viaje.</i>`;
+      const helpMsg = `👔 <b>CONSOLA GERENCIAL ${agencySuperuser.agency_name || 'AXONMARKET'}</b> 📋\n\nTienes acceso autorizado como <b>${agencySuperuser.role === 'owner' ? 'Dueño General' : 'Supervisor'}</b>.\nUsa los botones directos del teclado inferior o escribe:\n\n📊 <b>Balance Hoy</b>: Resumen de fletes, entregas y pedidos de hoy.\n⏮️ <b>Ayer</b>: Balance del día anterior.\n📈 <b>Esta Semana</b>: Auditoría acumulada de los últimos 7 días.\n🗓️ <b>Mes en Curso</b>: Despachos y fletes del mes actual.\n📍 <b>Rutas y Sectores</b>: Tabulación de destinos y enlaces GPS a Google Maps para cálculo de tarifas.\n🛵 <b>Flota en Vivo</b>: Monitoreo en vivo de repartidores (en ruta, libres, descansando).\n🏬 <b>Comercios Activos</b>: Ranking de comercios por volumen de despachos.\n⏱️ <b>Tiempos de Entrega</b>: Desempeño y velocidad de despacho.\n🚨 <b>Novedades / Alertas</b>: Historial de abortos de viaje e incidencias.\n🔍 <b>/buscar [ID]</b>: Ficha en vivo de una orden (ej. <code>/buscar 702892</code>).\n🗓️ <b>[Fecha]</b>: Escribe cualquier fecha como <code>05/11/2026</code> o <code>05/11</code> para auditar ese día.\n\n<i>🚨 Como Superusuario recibirás alertas push automáticas en este chat si un chofer se accidenta o cancela un viaje.</i>`;
       await sendMessageToChat(chatId, helpMsg, SUPERUSER_KEYBOARD);
       return new Response("OK", { headers: corsHeaders });
     }
@@ -787,20 +877,17 @@ async function handleTelegramUpdate(update, supabase) {
     }
   }
 
-  // Validaciones de seguridad para chats privados de repartidores
+  // Validaciones de seguridad multi-grupo para chats privados de repartidores
+  let matchedAgency: any = null;
   if (userId && !chatId.startsWith('-')) {
-    const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-    const masterGroupId = setting ? setting.value : null;
-
-    if (masterGroupId) {
-      const inGroup = await isUserInGroup(userId, masterGroupId);
-      if (!inGroup) {
-        if (text.startsWith('/')) {
-          await sendMessageToChat(chatId, "⛔ <b>Acceso Denegado</b>\n\nDebes pertenecer al grupo oficial de repartidores para usar este bot.");
-        }
-        return new Response("OK", { headers: corsHeaders });
+    const membership = await isUserInAnyActiveGroup(userId, supabase);
+    if (membership.hasConfiguredGroups && !membership.inGroup) {
+      if (text.startsWith('/')) {
+        await sendMessageToChat(chatId, "⛔ <b>Acceso Denegado</b>\n\nDebes pertenecer a uno de los grupos oficiales de agencias aliadas para usar este bot.");
       }
+      return new Response("OK", { headers: corsHeaders });
     }
+    matchedAgency = membership.agency || null;
   }
 
   const driverKey = String(userId || chatId).trim();
@@ -818,12 +905,14 @@ async function handleTelegramUpdate(update, supabase) {
     return new Response("OK", { headers: corsHeaders });
   }
 
-  // Grupos no autorizados
+  // Escucha simultánea: aceptar mensajes de CUALQUIER grupo de agencia activa
   if (chatId.startsWith('-')) {
-    const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-    if (!setting || setting.value !== chatId) {
+    const activeAgencies = await getActiveAgencies(supabase);
+    const groupAgency = activeAgencies.find((a: any) => String(a.telegram_group_id) === String(chatId));
+    if (!groupAgency) {
       return new Response("OK", { headers: corsHeaders });
     }
+    matchedAgency = groupAgency;
   }
 
   // Flujo de comandos
@@ -1178,18 +1267,28 @@ async function handleTelegramUpdate(update, supabase) {
     pickup.pickup_pin = ordPickupPin;
 
     await supabase.from('delivery_pending_trips').delete().eq('order_id', orderId);
-    await supabase.from('delivery_active_trips').insert([{ 
-      order_id: orderId, 
+    const activeTripInsert: any = {
+      order_id: orderId,
       workspace_id: orderWsId,
-      driver_id: chatId, 
+      driver_id: chatId,
       driver_name: driverData.name || driverName,
       driver_phone: driverData.telefono || 'Sin teléfono',
       driver_moto: `${driverData.moto || 'Moto'} (${driverData.placa || 'Sin placa'})`,
-      pin: ordDeliveryPin, 
-      customer_name: customerData.name, 
-      customer_data: JSON.stringify({ ...customerData, pickupInfo: pickup, pickupPin: ordPickupPin, deliveryPin: ordDeliveryPin }), 
-      start_time: new Date().toISOString() 
-    }]);
+      pin: ordDeliveryPin,
+      customer_name: customerData.name,
+      customer_data: JSON.stringify({ ...customerData, pickupInfo: pickup, pickupPin: ordPickupPin, deliveryPin: ordDeliveryPin }),
+      start_time: new Date().toISOString()
+    };
+    const acceptOrderAgency = await resolveDispatchAgencyForOrder(orderId, supabase);
+    if (acceptOrderAgency.agencyId) activeTripInsert.agency_id = acceptOrderAgency.agencyId;
+    if (acceptOrderAgency.groupId) activeTripInsert.dispatch_group_id = acceptOrderAgency.groupId;
+
+    const { error: actInsErr } = await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+    if (actInsErr) {
+      delete activeTripInsert.agency_id;
+      delete activeTripInsert.dispatch_group_id;
+      await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+    }
 
     // Actualizar de inmediato ecommerce_orders_v2 para que AxonPOS y el cliente lo reciban en vivo
     try {
@@ -1292,11 +1391,11 @@ async function handleTelegramUpdate(update, supabase) {
       `🛵 <b>Controles de viaje activos para #${orderId}:</b>\nUsa el teclado inferior para contactar al cliente, actualizar tu GPS o marcar como entregado.`,
       ACTIVE_TRIP_KEYBOARD
     );
-    await logEvent('info', `Repartidor tomó el pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
+    await logEvent('info', `Repartidor tomó el pedido #${orderId}`, { orderId, driverId: chatId, driverName, agencyId: matchedAgency?.id || null }, supabase);
 
-    const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-    if (setting && setting.value) {
-      await sendMessageToChat(setting.value, `🔒 El pedido <b>#${orderId}</b> ha sido tomado por <b>${driverName}</b> (${driverData.moto || 'Moto'}).`);
+    const targetAcceptGroupId = await resolveDispatchGroupForOrder(orderId, supabase);
+    if (targetAcceptGroupId) {
+      await sendMessageToChat(targetAcceptGroupId, `🔒 El pedido <b>#${orderId}</b> ha sido tomado por <b>${driverName}</b> (${driverData.moto || 'Moto'}).`);
     }
   } else if (text.startsWith('/start pickup_')) {
     const orderId = text.replace('/start pickup_', '').trim();
@@ -1364,9 +1463,9 @@ async function handleTelegramUpdate(update, supabase) {
       await supabase.from('delivery_active_trips').delete().eq('order_id', orderId);
       await sendMessageToChat(chatId, `✅ <b>¡Listo!</b> El cliente también ha confirmado de recibido. Pedido <b>#${orderId}</b> finalizado con éxito. ¡Buen trabajo!`, MENU_KEYBOARD);
 
-      const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-      if (setting && setting.value) {
-        await sendMessageToChat(setting.value, `✅ El pedido <b>#${orderId}</b> ha sido entregado exitosamente por <b>${activeDriverName}</b> y el cliente ha confirmado.`);
+      const targetCompleteGroupId = await resolveDispatchGroupForOrder(orderId, supabase);
+      if (targetCompleteGroupId) {
+        await sendMessageToChat(targetCompleteGroupId, `✅ El pedido <b>#${orderId}</b> ha sido entregado exitosamente por <b>${activeDriverName}</b> y el cliente ha confirmado.`);
       }
 
       // Sumar estadísticas reales al conductor usando el costo de delivery de la orden
@@ -1448,21 +1547,23 @@ async function handleTelegramUpdate(update, supabase) {
       console.error("Error marcando aborto en ecommerce_orders_v2:", err);
     }
 
-    await logEvent('warning', `Repartidor abortó el pedido #${orderId}`, { orderId, reason: reasonText, driverName }, supabase);
+    const orderAgencyInfo = await resolveDispatchAgencyForOrder(orderId, supabase);
+    await logEvent('warning', `Repartidor abortó el pedido #${orderId}`, { orderId, reason: reasonText, driverName, agencyId: orderAgencyInfo.agencyId }, supabase);
     await notifyAgencySuperusers(
       supabase,
-      `🚨 <b>ALERTA GERENCIAL ENMINUTOS</b> 🚨\n\n🆔 <b>Pedido:</b> #${orderId}\n🏍️ <b>Repartidor:</b> ${driverName}\n⚠️ <b>Incidente Reportado:</b> ${reasonText}\n\n<i>El pedido fue re-subastado automáticamente con alta prioridad en el grupo de repartidores.</i>`
+      `🚨 <b>ALERTA GERENCIAL${orderAgencyInfo.agencyName ? ` — ${orderAgencyInfo.agencyName.toUpperCase()}` : ''}</b> 🚨\n\n🆔 <b>Pedido:</b> #${orderId}\n🏍️ <b>Repartidor:</b> ${driverName}\n⚠️ <b>Incidente Reportado:</b> ${reasonText}\n\n<i>El pedido fue re-subastado automáticamente con alta prioridad en el grupo de repartidores.</i>`,
+      undefined,
+      orderAgencyInfo.agencyId
     );
 
-    const { data: setting } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_master_group_id').single();
-    if (setting && setting.value) {
+    if (orderAgencyInfo.groupId) {
       const retryMessage = `🚨 <b>¡VIAJE ABANDONADO - ALTA PRIORIDAD!</b> 🚨\n🆔 <b>Pedido:</b> #${orderId}\n\nEl conductor <b>${driverName}</b> ha abortado el viaje.\nMotivo: <b>${reasonText}</b>\n¡Necesitamos a alguien más de inmediato!\n\n<i>(Presiona el botón para tomar este viaje de emergencia)</i>`;
       const replyMarkup = {
         inline_keyboard: [
           [{ text: "🚗 Aceptar Viaje Urgente", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=accept_${orderId}` }]
         ]
       };
-      await sendMessageToChat(setting.value, retryMessage, replyMarkup);
+      await sendMessageToChat(orderAgencyInfo.groupId, retryMessage, replyMarkup);
     }
   }
 
@@ -1535,6 +1636,135 @@ async function isUserInGroup(userId, groupId) {
   } catch (e) {
     return false;
   }
+}
+
+// ==============================================================================
+// HELPERS MULTI-AGENCIA / MULTI-GRUPO (CACHÉ 30s)
+// ==============================================================================
+let cachedAgencies: any[] | null = null;
+let lastAgenciesFetch = 0;
+
+async function getActiveAgencies(supabase: any) {
+  const now = Date.now();
+  if (cachedAgencies && (now - lastAgenciesFetch < 30000)) {
+    return cachedAgencies;
+  }
+
+  let list: any[] = [];
+  try {
+    const { data, error } = await supabase
+      .from('delivery_agencies')
+      .select('*')
+      .eq('is_active', true)
+      .order('is_master', { ascending: false });
+    if (!error && data && data.length > 0) {
+      list = data;
+    }
+  } catch (e) {}
+
+  // Fallback legacy a platform_settings (telegram_groups + delivery_master_group_id)
+  if (list.length === 0) {
+    try {
+      const { data: settings } = await supabase
+        .from('platform_settings')
+        .select('key, value')
+        .in('key', ['delivery_master_group_id', 'telegram_groups']);
+      const masterVal = settings?.find((s: any) => s.key === 'delivery_master_group_id')?.value?.trim() || null;
+      const groupsRaw = settings?.find((s: any) => s.key === 'telegram_groups')?.value;
+      if (groupsRaw) {
+        try {
+          const parsed = JSON.parse(groupsRaw);
+          if (Array.isArray(parsed)) {
+            list = parsed
+              .filter((g: any) => g && g.chat_id)
+              .map((g: any) => ({
+                id: null,
+                name: g.name || 'Agencia Delivery',
+                telegram_group_id: String(g.chat_id).trim(),
+                is_active: true,
+                is_master: masterVal ? String(g.chat_id).trim() === masterVal : false
+              }));
+          }
+        } catch {}
+      }
+      if (masterVal && !list.some((a: any) => String(a.telegram_group_id) === masterVal)) {
+        list.unshift({
+          id: null,
+          name: 'Repartidores Cagua (AxonMarket)',
+          telegram_group_id: masterVal,
+          is_active: true,
+          is_master: true
+        });
+      }
+    } catch {}
+  }
+
+  cachedAgencies = list;
+  lastAgenciesFetch = now;
+  return list;
+}
+
+async function getMasterAgency(supabase: any) {
+  const agencies = await getActiveAgencies(supabase);
+  return agencies.find((a: any) => a.is_master) || agencies[0] || null;
+}
+
+async function getAgencyByGroupId(groupId: string, supabase: any) {
+  if (!groupId) return null;
+  const agencies = await getActiveAgencies(supabase);
+  return agencies.find((a: any) => String(a.telegram_group_id) === String(groupId).trim()) || null;
+}
+
+async function isUserInAnyActiveGroup(userId: any, supabase: any) {
+  const agencies = await getActiveAgencies(supabase);
+  if (agencies.length === 0) {
+    return { hasConfiguredGroups: false, inGroup: true, agency: null };
+  }
+  for (const agency of agencies) {
+    const ok = await isUserInGroup(userId, agency.telegram_group_id);
+    if (ok) {
+      return { hasConfiguredGroups: true, inGroup: true, agency };
+    }
+  }
+  return { hasConfiguredGroups: true, inGroup: false, agency: null };
+}
+
+async function resolveDispatchAgencyForOrder(orderId: string, supabase: any) {
+  let groupId: string | null = null;
+  let agencyId: string | null = null;
+  let agencyName: string | null = null;
+
+  try {
+    const { data: ord } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('agency_id, dispatch_group_id')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (ord?.dispatch_group_id) groupId = String(ord.dispatch_group_id);
+    if (ord?.agency_id) agencyId = ord.agency_id;
+  } catch {}
+
+  if (!groupId) {
+    const master = await getMasterAgency(supabase);
+    if (master) {
+      groupId = master.telegram_group_id;
+      if (!agencyId && master.id) agencyId = master.id;
+      agencyName = master.name || null;
+    }
+  } else if (!agencyName) {
+    const matched = await getAgencyByGroupId(groupId, supabase);
+    if (matched) {
+      agencyName = matched.name || null;
+      if (!agencyId && matched.id) agencyId = matched.id;
+    }
+  }
+
+  return { groupId, agencyId, agencyName };
+}
+
+async function resolveDispatchGroupForOrder(orderId: string, supabase: any) {
+  const info = await resolveDispatchAgencyForOrder(orderId, supabase);
+  return info.groupId;
 }
 
 async function sendDocumentToChat(chatId: string, documentBuffer: Uint8Array, fileName: string, caption?: string) {
@@ -1663,7 +1893,7 @@ function parseDocxContent(xml: string): any[] {
     } else if (lower.startsWith('direccion') || lower.startsWith('dir')) {
       currentOrder['Direccion Entrega'] = line.replace(/^[\w\s:]+/, '').trim();
     } else if (lower.startsWith('flete') || lower.startsWith('tarifa') || lower.startsWith('costo')) {
-      currentOrder['Flete EnMinutos USD'] = line.replace(/^[\w\s:]+/, '').trim();
+      currentOrder['Flete AxonMarket USD'] = line.replace(/^[\w\s:]+/, '').trim();
     } else if (lower.startsWith('estado') || lower.startsWith('status')) {
       currentOrder['Estado Despacho'] = line.replace(/^[\w\s:]+/, '').trim();
     } else if (lower.startsWith('fecha')) {
@@ -1794,7 +2024,7 @@ function normalizeDeliveryRow(row: Record<string, any>, idx: number) {
     customerName: customerName || 'Cliente Delivery',
     customerPhone: customerPhone || 'Sin teléfono',
     customerAddress: customerAddress || 'Cagua, Aragua',
-    driverName: driverName || 'Repartidor EnMinutos',
+    driverName: driverName || 'Repartidor AxonMarket',
     status,
     deliveryFee: deliveryFee > 0 ? deliveryFee : 2.00,
     storeGmv: storeGmv > 0 ? storeGmv : 0,
@@ -1804,7 +2034,7 @@ function normalizeDeliveryRow(row: Record<string, any>, idx: number) {
 }
 
 // ==============================================================================
-// GENERADORES DINÁMICOS DE REPORTES (EXCEL Y WORD) Y PLANTILLAS ENMINUTOS
+// GENERADORES DINÁMICOS DE REPORTES (EXCEL Y WORD) Y PLANTILLAS AXONMARKET
 // ==============================================================================
 
 async function generateExcelReport(orders: any[], rangeLabel: string, supabase: any): Promise<Uint8Array> {
@@ -1843,7 +2073,7 @@ async function generateExcelReport(orders: any[], rangeLabel: string, supabase: 
       "Telefono Cliente": phone,
       "Repartidor / Chofer": driver,
       "Estado Despacho": o.status || 'Entregado',
-      "Flete EnMinutos USD": Number(fee.toFixed(2)),
+      "Flete AxonMarket USD": Number(fee.toFixed(2)),
       "Metodo Pago": o.paymentmethod || 'Pago Móvil',
       "Notas / Novedad": o.delivery_abort_reason || 'Despacho conforme'
     };
@@ -1854,14 +2084,14 @@ async function generateExcelReport(orders: any[], rangeLabel: string, supabase: 
     rows.push({
       "Fecha (AAAA-MM-DD)": "TOTALES:",
       "Nro Pedido / Guia": `${orders.length} pedidos`,
-      "Comercio Aliado": "ENMINUTOS DELIVERY",
+      "Comercio Aliado": "AXONMARKET DELIVERY",
       "Sector / Ruta": "TODOS",
       "Direccion Entrega": "",
       "Cliente": "",
       "Telefono Cliente": "",
       "Repartidor / Chofer": "",
       "Estado Despacho": "AUDITADO",
-      "Flete EnMinutos USD": Number(totalFletes.toFixed(2)),
+      "Flete AxonMarket USD": Number(totalFletes.toFixed(2)),
       "Metodo Pago": "",
       "Notas / Novedad": `Recaudación Total: $${totalFletes.toFixed(2)} USD`
     });
@@ -1877,7 +2107,7 @@ async function generateExcelReport(orders: any[], rangeLabel: string, supabase: 
     "Telefono Cliente": "",
     "Repartidor / Chofer": "",
     "Estado Despacho": "Sin actividad",
-    "Flete EnMinutos USD": 0.00,
+    "Flete AxonMarket USD": 0.00,
     "Metodo Pago": "",
     "Notas / Novedad": "No se registraron entregas"
   }]);
@@ -1887,11 +2117,11 @@ async function generateExcelReport(orders: any[], rangeLabel: string, supabase: 
     { wch: 35 }, { wch: 22 }, { wch: 16 }, { wch: 20 },
     { wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 35 }
   ];
-  XLSX.utils.book_append_sheet(wb, ws, "Despachos_EnMinutos");
+  XLSX.utils.book_append_sheet(wb, ws, "Despachos_AxonMarket");
 
   // Hoja 2: Resumen Ejecutivo
   const resumenData = [
-    { "REPORTE OFICIAL": "ENMINUTOS (EM) ⚡ — AGENCIA DE DELIVERY" },
+    { "REPORTE OFICIAL": "AXONMARKET ⚡ — AGENCIA DE DELIVERY" },
     { "REPORTE OFICIAL": `Período: ${rangeLabel}` },
     { "REPORTE OFICIAL": `Total Despachos Auditados: ${orders.length}` },
     { "REPORTE OFICIAL": `Recaudación Total en Fletes: $${totalFletes.toFixed(2)} USD` },
@@ -1973,7 +2203,7 @@ async function generateWordDocxReport(orders: any[], rangeLabel: string, supabas
       <w:pPr><w:jc w:val="center"/></w:pPr>
       <w:r>
         <w:rPr><w:b/><w:sz w:val="36"/><w:color w:val="EA580C"/></w:rPr>
-        <w:t>ENMINUTOS DELIVERY ⚡ — REPORTE OPERATIVO</w:t>
+        <w:t>AXONMARKET DELIVERY ⚡ — REPORTE OPERATIVO</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -2004,7 +2234,7 @@ async function generateWordDocxReport(orders: any[], rangeLabel: string, supabas
     <w:p><w:r><w:t></w:t></w:r></w:p>
     <w:p>
       <w:r><w:rPr><w:i/><w:sz w:val="18"/><w:color w:val="94A3B8"/></w:rPr>
-        <w:t>Documento oficial emitido por el sistema gerencial de EnMinutos Delivery en AxonMarket.</w:t>
+        <w:t>Documento oficial emitido por el sistema gerencial de AxonMarket Delivery en AxonMarket.</w:t>
       </w:r>
     </w:p>
   </w:body>
@@ -2046,7 +2276,7 @@ function generateExcelTemplate(): Uint8Array {
       "Telefono Cliente": "0424-XXXXXXX",
       "Repartidor / Chofer": "Nombre del Repartidor",
       "Estado Despacho": "Entregado",
-      "Flete EnMinutos USD": 2.00,
+      "Flete AxonMarket USD": 2.00,
       "Metodo Pago": "Pago Móvil",
       "Notas / Novedad": "Opcional"
     }
@@ -2058,11 +2288,11 @@ function generateExcelTemplate(): Uint8Array {
     { wch: 35 }, { wch: 22 }, { wch: 16 }, { wch: 20 },
     { wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 35 }
   ];
-  XLSX.utils.book_append_sheet(wb, ws, "Plantilla_EnMinutos");
+  XLSX.utils.book_append_sheet(wb, ws, "Plantilla_AxonMarket");
 
   // Hoja 2: Guía Oficial
   const guiaData = [
-    { "GUÍA OFICIAL": "ENMINUTOS (EM) ⚡ — PLANTILLA EN BLANCO PARA DESPACHOS" },
+    { "GUÍA OFICIAL": "AXONMARKET ⚡ — PLANTILLA EN BLANCO PARA DESPACHOS" },
     { "GUÍA OFICIAL": "Instrucciones de uso:" },
     { "GUÍA OFICIAL": "1. Completa una fila por cada despacho realizado." },
     { "GUÍA OFICIAL": "2. Las columnas principales son Fecha, Nro Pedido, Comercio, Sector y Flete USD." },
@@ -2085,7 +2315,7 @@ async function handleTelegramDocument(message: any, supabase: any) {
   // 1. Validar autorización de Superusuario
   const superuser = await isAgencySuperuser(fromUserId, supabase);
   if (!superuser) {
-    await sendMessageToChat(chatId, "⛔ <b>Acceso Restringido:</b> Solo directores de la agencia EnMinutos pueden importar archivos a la plataforma.");
+    await sendMessageToChat(chatId, "⛔ <b>Acceso Restringido:</b> Solo directores de la agencia AxonMarket pueden importar archivos a la plataforma.");
     return new Response("OK", { headers: corsHeaders });
   }
 
@@ -2098,7 +2328,7 @@ async function handleTelegramDocument(message: any, supabase: any) {
     return new Response("OK", { headers: corsHeaders });
   }
 
-  await sendMessageToChat(chatId, `⏳ <i>Descargando y auditando "${fileName}" (${(fileSize / 1024).toFixed(1)} KB) para EnMinutos (EM) ⚡...</i>`);
+  await sendMessageToChat(chatId, `⏳ <i>Descargando y auditando "${fileName}" (${(fileSize / 1024).toFixed(1)} KB) para AxonMarket ⚡...</i>`);
 
   try {
     // 2. Obtener enlace de descarga de Telegram
@@ -2163,7 +2393,7 @@ async function handleTelegramDocument(message: any, supabase: any) {
       });
 
       if (validDeliveries.length === 0) {
-        await sendMessageToChat(chatId, `⚠️ Se leyeron <b>${rawRows.length}</b> filas pero no se encontraron columnas válidas de despachos.\n\n💡 Usa <code>/plantilla</code> para descargar la planilla oficial de EnMinutos.`);
+        await sendMessageToChat(chatId, `⚠️ Se leyeron <b>${rawRows.length}</b> filas pero no se encontraron columnas válidas de despachos.\n\n💡 Usa <code>/plantilla</code> para descargar la planilla oficial de AxonMarket.`);
         return new Response("OK", { headers: corsHeaders });
       }
 
@@ -2194,7 +2424,7 @@ async function handleTelegramDocument(message: any, supabase: any) {
         return `${idx + 1}. <code>#${item.orderId}</code> | ${item.storeName} ➔ ${item.customerName}\n    ${icon} ${item.status} | 🛵 ${item.driverName} | Flete: $${item.deliveryFee.toFixed(2)}`;
       }).join('\n\n');
 
-      const previewMsg = `⚡ <b>AGENCIA ENMINUTOS (EM) — AUDITORÍA DE DESPACHOS</b> 🛵
+      const previewMsg = `⚡ <b>AGENCIA AXONMARKET — AUDITORÍA DE DESPACHOS</b> 🛵
 📄 <b>PLANILLA OPERATIVA:</b> <code>${fileName}</code> (${(fileSize / 1024).toFixed(1)} KB)
 ━━━━━━━━━━━━━━━━━━━━━━
 📊 <b>BALANCE DETECTADO:</b>
@@ -2202,7 +2432,7 @@ async function handleTelegramDocument(message: any, supabase: any) {
 • ✅ <b>Entregados:</b> ${deliveredCount} pedidos
 • 🛵 <b>En Ruta:</b> ${inRouteCount} pedidos
 • ⚠️ <b>Cancelados / Novedades:</b> ${cancelledCount} pedidos
-• 💰 <b>Fletes EnMinutos (Estimado):</b> $${totalFletes.toFixed(2)} USD
+• 💰 <b>Fletes AxonMarket (Estimado):</b> $${totalFletes.toFixed(2)} USD
 
 📅 <b>JORNADAS DETECTADAS:</b>
 ${datesSummary}
@@ -2210,7 +2440,7 @@ ${datesSummary}
 👁️ <b>VISTA PREVIA (Últimos Despachos):</b>
 ${previewList}
 ${validDeliveries.length > previewCount ? `\n<i>... y ${validDeliveries.length - previewCount} despachos adicionales.</i>\n` : '\n'}━━━━━━━━━━━━━━━━━━━━━━
-¿Deseas confirmar e integrar estos despachos al histórico de EnMinutos?`;
+¿Deseas confirmar e integrar estos despachos al histórico de AxonMarket?`;
 
       const dateButtons: any[] = [];
       if (distinctDates.length > 1) {
@@ -2241,7 +2471,7 @@ ${validDeliveries.length > previewCount ? `\n<i>... y ${validDeliveries.length -
     }
 
     if (validItems.length === 0) {
-      await sendMessageToChat(chatId, `⚠️ Se leyeron <b>${rawRows.length}</b> filas pero no se encontraron columnas reconocibles.\n\n💡 Usa <code>/plantilla</code> para descargar la planilla oficial de EnMinutos.`);
+      await sendMessageToChat(chatId, `⚠️ Se leyeron <b>${rawRows.length}</b> filas pero no se encontraron columnas reconocibles.\n\n💡 Usa <code>/plantilla</code> para descargar la planilla oficial de AxonMarket.`);
       return new Response("OK", { headers: corsHeaders });
     }
 
@@ -2287,7 +2517,7 @@ ${previewList}
 }
 
 // ==============================================================================
-// FUNCIONES GERENCIALES PARA SUPERUSUARIO / DUEÑO DE AGENCIA (ENMINUTOS)
+// FUNCIONES GERENCIALES PARA SUPERUSUARIO / DUEÑO DE AGENCIA (AXONMARKET)
 // ==============================================================================
 
 async function handleSuperuserGreeting({ telegramUserId, message }: any, supabase: any) {
@@ -2319,19 +2549,20 @@ async function getAgencySuperusers(supabase: any) {
   }
 
   let list: any[] = [];
+  // Priorizar tabla dedicada para tener agency_id e is_global_superadmin actualizados
   try {
-    const { data: set } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_agency_superusers').maybeSingle();
-    if (set && set.value) {
-      const parsed = JSON.parse(set.value);
-      list = parsed.filter((u: any) => u.is_active !== false);
+    const { data, error } = await supabase.from('delivery_agency_superusers').select('*').eq('is_active', true);
+    if (!error && data && data.length > 0) {
+      list = data;
     }
   } catch (e) {}
 
   if (list.length === 0) {
     try {
-      const { data, error } = await supabase.from('delivery_agency_superusers').select('*').eq('is_active', true);
-      if (!error && data && data.length > 0) {
-        list = data;
+      const { data: set } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_agency_superusers').maybeSingle();
+      if (set && set.value) {
+        const parsed = JSON.parse(set.value);
+        list = parsed.filter((u: any) => u.is_active !== false);
       }
     } catch (e) {}
   }
@@ -2347,13 +2578,16 @@ async function isAgencySuperuser(userIdOrChatId: string, supabase: any) {
   return superusers.find((u: any) => u.telegram_user_id === userIdOrChatId.toString()) || null;
 }
 
-async function notifyAgencySuperusers(supabase: any, message: string, replyMarkup = undefined) {
+async function notifyAgencySuperusers(supabase: any, message: string, replyMarkup = undefined, agencyId: string | null = null) {
   try {
     const superusers = await getAgencySuperusers(supabase);
     for (const su of superusers) {
-      if (su.alert_on_accidents !== false && su.telegram_user_id) {
-        await sendMessageToChat(su.telegram_user_id, message, replyMarkup);
+      if (su.alert_on_accidents === false || !su.telegram_user_id) continue;
+      // Si la alerta pertenece a una agencia específica, notificar solo a sus directivos y a superadmins globales
+      if (agencyId && !su.is_global_superadmin && su.agency_id && su.agency_id !== agencyId) {
+        continue;
       }
+      await sendMessageToChat(su.telegram_user_id, message, replyMarkup);
     }
   } catch (e) {
     console.error("Error notificando superusuarios de agencia:", e);
@@ -2539,12 +2773,27 @@ async function sendGerenciaReport(chatId: string, superuser: any, range: any, su
 
   const { startIso, endIso, label } = range;
 
-  // Consultar órdenes en el rango UTC exacto
-  const { data: orders } = await supabase
+  // Consultar órdenes en el rango UTC exacto (filtradas por agencia si no es superadmin global)
+  let ordersQuery = supabase
     .from('ecommerce_orders_v2')
-    .select('id, total, status, delivery_telegram_status, date, pickup_store_name, delivery_driver_name, delivery_driver_id, workspace_id, order_type, address, shipping_info')
+    .select('id, total, status, delivery_telegram_status, date, pickup_store_name, delivery_driver_name, delivery_driver_id, workspace_id, order_type, address, shipping_info, agency_id')
     .gte('date', startIso)
     .lte('date', endIso);
+
+  if (superuser?.agency_id && !superuser?.is_global_superadmin) {
+    ordersQuery = ordersQuery.eq('agency_id', superuser.agency_id);
+  }
+
+  let { data: orders, error: ordersErr } = await ordersQuery;
+  if (ordersErr) {
+    // Fallback si la columna agency_id aún no se ha migrado en DB
+    const { data: fallbackOrders } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('id, total, status, delivery_telegram_status, date, pickup_store_name, delivery_driver_name, delivery_driver_id, workspace_id, order_type, address, shipping_info')
+      .gte('date', startIso)
+      .lte('date', endIso);
+    orders = fallbackOrders || [];
+  }
 
   const orderList = orders || [];
 
@@ -2563,7 +2812,7 @@ async function sendGerenciaReport(chatId: string, superuser: any, range: any, su
   const { data: feeSet } = await supabase.from('platform_settings').select('value').eq('key', 'delivery_base_fee').maybeSingle();
   const baseFee = parseFloat(feeSet?.value || '2.00');
 
-  // Recaudación exclusiva de fletes de EnMinutos (Cero datos privados de facturación del comercio)
+  // Recaudación exclusiva de fletes de AxonMarket (Cero datos privados de facturación del comercio)
   let deliveryIncome = 0;
   deliveryOrders.forEach((o: any) => {
     let fee = baseFee;
@@ -2650,7 +2899,7 @@ async function sendGerenciaReport(chatId: string, superuser: any, range: any, su
     }
   }
 
-  const msg = `👔 <b>CONSOLA GERENCIAL — ${superuser.agency_name || 'ENMINUTOS'}</b> 🚀
+  const msg = `👔 <b>CONSOLA GERENCIAL — ${superuser.agency_name || 'AXONMARKET'}</b> 🚀
 📅 <b>PERÍODO:</b> <u>${label}</u>
 ━━━━━━━━━━━━━━━━━━━━━━
 📦 <b>ESTADO DE PEDIDOS:</b>
@@ -2743,7 +2992,7 @@ ${summarySectors}
 ${orderLines.slice(0, 15).join('\n\n')}${orderLines.length > 15 ? `\n\n<i>... y ${orderLines.length - 15} pedidos adicionales.</i>` : ''}
 
 ━━━━━━━━━━━━━━━━━━━━━━
-💡 <i>Información geográfica para el cálculo del tarifario de fletes por ruta de EnMinutos.</i>`;
+💡 <i>Información geográfica para el cálculo del tarifario de fletes por ruta de AxonMarket.</i>`;
 
   await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
   return new Response("OK", { headers: corsHeaders });
@@ -3029,7 +3278,7 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
 • 📦 <b>Total Procesados:</b> ${items.length} despachos
 • 🟢 <b>Nuevas Órdenes:</b> ${createdCount} registradas
 • 🔄 <b>Actualizadas:</b> ${updatedCount} órdenes
-• 🛵 <b>Fletes EnMinutos:</b> $${totalFletes.toFixed(2)} USD
+• 🛵 <b>Fletes AxonMarket:</b> $${totalFletes.toFixed(2)} USD
 
 <i>Tus métricas de Hoy, Ayer y Esta Semana en el bot ya han sido actualizadas automáticamente en tiempo real.</i>`;
 
@@ -3039,7 +3288,7 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
         await sendMessageToChat(chatId, resultMsg, SUPERUSER_KEYBOARD);
       }
 
-      await logEvent('INFO', `Importación Despachos EnMinutos vía Telegram por ${fromUserId}: ${createdCount} creados, ${updatedCount} actualizados`, { fileName: parsedSetting.fileName }, supabase);
+      await logEvent('INFO', `Importación Despachos AxonMarket vía Telegram por ${fromUserId}: ${createdCount} creados, ${updatedCount} actualizados`, { fileName: parsedSetting.fileName }, supabase);
       return new Response("OK", { headers: corsHeaders });
     }
 
@@ -3112,7 +3361,7 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
     const targetChatId = data.replace('import_cancel:', '');
     await supabase.from('platform_settings').delete().eq('key', `telegram_pending_import_${targetChatId}`);
 
-    const cancelMsg = `❌ <b>Importación cancelada.</b>\nNo se realizaron cambios en la base de datos de EnMinutos.`;
+    const cancelMsg = `❌ <b>Importación cancelada.</b>\nNo se realizaron cambios en la base de datos de AxonMarket.`;
     if (messageId) {
       await editMessageText(chatId, messageId, cancelMsg);
     } else {
@@ -3130,7 +3379,7 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
     const range = getVenezuelaDateRange(rangeKey);
     const rangeLabel = range ? range.label : 'Hoy';
 
-    await sendMessageToChat(chatId, `⏳ <i>Consultando base de datos y preparando reporte oficial ${format.toUpperCase()} de EnMinutos (EM) ⚡...</i>`);
+    await sendMessageToChat(chatId, `⏳ <i>Consultando base de datos y preparando reporte oficial ${format.toUpperCase()} de AxonMarket ⚡...</i>`);
 
     let query = supabase
       .from('ecommerce_orders_v2')
@@ -3149,10 +3398,10 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
 
     if (format === 'docx') {
       const docxBuf = await generateWordDocxReport(ordersList, rangeLabel, supabase);
-      await sendDocumentToChat(chatId, docxBuf, `reporte_despachos_enminutos_${rangeKey}.docx`, `📄 <b>REPORTE OFICIAL ENMINUTOS (WORD)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n📅 <b>Período:</b> ${rangeLabel}\n📦 <b>Despachos Auditados:</b> ${ordersList.length} pedidos\n✨ <i>Documento ejecutivo con tablas y membrete institucional listo para imprimir o enviar.</i>`);
+      await sendDocumentToChat(chatId, docxBuf, `reporte_despachos_axonmarket_${rangeKey}.docx`, `📄 <b>REPORTE OFICIAL AXONMARKET (WORD)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n📅 <b>Período:</b> ${rangeLabel}\n📦 <b>Despachos Auditados:</b> ${ordersList.length} pedidos\n✨ <i>Documento ejecutivo con tablas y membrete institucional listo para imprimir o enviar.</i>`);
     } else {
       const excelBuf = await generateExcelReport(ordersList, rangeLabel, supabase);
-      await sendDocumentToChat(chatId, excelBuf, `reporte_despachos_enminutos_${rangeKey}.xlsx`, `📊 <b>REPORTE OFICIAL ENMINUTOS (EXCEL)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n📅 <b>Período:</b> ${rangeLabel}\n📦 <b>Despachos Auditados:</b> ${ordersList.length} pedidos\n✨ <i>Hoja de cálculo con datos reales, choferes, destinos y sumatoria total de fletes.</i>`);
+      await sendDocumentToChat(chatId, excelBuf, `reporte_despachos_axonmarket_${rangeKey}.xlsx`, `📊 <b>REPORTE OFICIAL AXONMARKET (EXCEL)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\n📅 <b>Período:</b> ${rangeLabel}\n📦 <b>Despachos Auditados:</b> ${ordersList.length} pedidos\n✨ <i>Hoja de cálculo con datos reales, choferes, destinos y sumatoria total de fletes.</i>`);
     }
 
     return new Response("OK", { headers: corsHeaders });
@@ -3160,17 +3409,24 @@ async function handleTelegramCallbackQuery(callbackQuery: any, supabase: any) {
 
   if (data === 'send_plantilla' || data === 'send_plantilla_blank') {
     const templateBuf = generateExcelTemplate();
-    await sendDocumentToChat(chatId, templateBuf, 'plantilla_en_blanco_enminutos.xlsx', '📋 <b>PLANTILLA OFICIAL EN BLANCO — ENMINUTOS (EM)</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\nPlanilla en blanco para registro manual de envíos y fletes.\n\nCompleta los datos en esta hoja de cálculo y reenvíala a este chat.');
+    await sendDocumentToChat(chatId, templateBuf, 'plantilla_en_blanco_axonmarket.xlsx', '📋 <b>PLANTILLA OFICIAL EN BLANCO — AXONMARKET</b> 🛵\n━━━━━━━━━━━━━━━━━━━━━━\nPlanilla en blanco para registro manual de envíos y fletes.\n\nCompleta los datos en esta hoja de cálculo y reenvíala a este chat.');
     return new Response("OK", { headers: corsHeaders });
   }
 
   return new Response("OK", { headers: corsHeaders });
 }
 
-// 2. Monitoreo de Choferes en Vivo (/gerencia choferes)
+// 2. Monitoreo de Choferes en Vivo (/gerencia choferes) — filtrado por agencia
 async function handleGerenciaChoferes(chatId: string, superuser: any, supabase: any) {
-  const { data: drivers } = await supabase.from('delivery_drivers').select('*');
-  const { data: activeTrips } = await supabase.from('delivery_active_trips').select('*');
+  let driversQuery = supabase.from('delivery_drivers').select('*');
+  let tripsQuery = supabase.from('delivery_active_trips').select('*');
+
+  if (superuser?.agency_id && !superuser?.is_global_superadmin) {
+    driversQuery = driversQuery.eq('agency_id', superuser.agency_id);
+    tripsQuery = tripsQuery.eq('agency_id', superuser.agency_id);
+  }
+
+  const [{ data: drivers }, { data: activeTrips }] = await Promise.all([driversQuery, tripsQuery]);
 
   const driverList = drivers || [];
   const tripList = activeTrips || [];
@@ -3401,7 +3657,7 @@ async function handleGerenciaAutoCierreMidnight(chatId: string, superuser: any, 
     totalFletes += cost;
   });
 
-  const msg = `🌙 <b>CIERRE FORMAL DE JORNADA — ENMINUTOS DELIVERY</b> 🛵
+  const msg = `🌙 <b>CIERRE FORMAL DE JORNADA — AXONMARKET DELIVERY</b> 🛵
 ━━━━━━━━━━━━━━━━━━━━━━
 📅 <b>Fecha Cerrada:</b> <code>${range.label}</code>
 • ✅ <b>Despachos Entregados:</b> ${delivered.length} viajes completados
@@ -3411,7 +3667,7 @@ async function handleGerenciaAutoCierreMidnight(chatId: string, superuser: any, 
 ✨ <i>La jornada ha sido archivada con éxito en el histórico. A partir de las 00:00 hrs, el botón "📊 Balance Hoy" iniciará en 0 para la nueva jornada. Puedes consultar este resumen en cualquier momento tocando "⏮️ Ayer".</i>`;
 
   await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
-  await logEvent('INFO', `Cierre de Jornada EnMinutos (${range.label}) ejecutado por ${chatId}: ${delivered.length} entregados, $${totalFletes} fletes`, {}, supabase);
+  await logEvent('INFO', `Cierre de Jornada AxonMarket (${range.label}) ejecutado por ${chatId}: ${delivered.length} entregados, $${totalFletes} fletes`, {}, supabase);
   return new Response("OK", { headers: corsHeaders });
 }
 

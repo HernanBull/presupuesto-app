@@ -5,8 +5,10 @@ import {
   XCircle, Phone, Building2, HelpCircle, AlertCircle, Loader2, RefreshCw
 } from 'lucide-react';
 
-export default function AgencySuperuserManager() {
+export default function AgencySuperuserManager({ agenciesProp = null }) {
   const [superusers, setSuperusers] = useState([]);
+  const [agencies, setAgencies] = useState(agenciesProp || []);
+  const [filterAgencyId, setFilterAgencyId] = useState('all');
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [testSendingId, setTestSendingId] = useState(null);
@@ -15,12 +17,48 @@ export default function AgencySuperuserManager() {
   const [fullName, setFullName] = useState('');
   const [telegramUserId, setTelegramUserId] = useState('');
   const [phone, setPhone] = useState('');
-  const [agencyName, setAgencyName] = useState('EnMinutos (EM)');
-  const [role, setRole] = useState('owner'); // 'owner' | 'manager'
+  const [selectedAgencyId, setSelectedAgencyId] = useState('');
+  const [agencyName, setAgencyName] = useState('AxonMarket');
+  const [isGlobalSuperadmin, setIsGlobalSuperadmin] = useState(false);
+  const [role, setRole] = useState('president'); // 'president' | 'owner' | 'manager' | 'auditor'
+
+  useEffect(() => {
+    if (Array.isArray(agenciesProp) && agenciesProp.length > 0) {
+      setAgencies(agenciesProp);
+      if (!selectedAgencyId && !isGlobalSuperadmin) {
+        const master = agenciesProp.find(a => a.is_master) || agenciesProp[0];
+        if (master) {
+          setSelectedAgencyId(master.id || '');
+          setAgencyName(master.name || 'AxonMarket');
+        }
+      }
+    }
+  }, [agenciesProp]);
 
   useEffect(() => {
     fetchSuperusers();
+    if (!agenciesProp) fetchAgencies();
   }, []);
+
+  async function fetchAgencies() {
+    try {
+      const { data, error } = await supabase
+        .from('delivery_agencies')
+        .select('id, name, code, telegram_group_id, is_master, is_active')
+        .order('is_master', { ascending: false })
+        .order('created_at', { ascending: true });
+      if (!error && data && data.length > 0) {
+        setAgencies(data);
+        if (!selectedAgencyId && !isGlobalSuperadmin) {
+          const master = data.find(a => a.is_master) || data[0];
+          if (master) {
+            setSelectedAgencyId(master.id || '');
+            setAgencyName(master.name || 'AxonMarket');
+          }
+        }
+      }
+    } catch {}
+  }
 
   async function fetchSuperusers() {
     setLoading(true);
@@ -91,22 +129,42 @@ export default function AgencySuperuserManager() {
 
     setIsSubmitting(true);
     try {
+      const matchedAgency = isGlobalSuperadmin
+        ? null
+        : agencies.find(a => String(a.id) === String(selectedAgencyId));
+      const resolvedAgencyId = isGlobalSuperadmin
+        ? null
+        : (matchedAgency?.id && /^[0-9a-f-]{36}$/i.test(String(matchedAgency.id)) ? matchedAgency.id : null);
+      const resolvedAgencyName = isGlobalSuperadmin
+        ? 'Global (Todas las Agencias)'
+        : (matchedAgency?.name || agencyName.trim() || 'AxonMarket');
+
       const newRecord = {
-        id: Date.now().toString(),
+        id: crypto?.randomUUID ? crypto.randomUUID() : Date.now().toString(),
         telegram_user_id: cleanTgId,
         full_name: cleanName,
         phone: phone.trim() || null,
-        agency_name: agencyName.trim() || 'EnMinutos (EM)',
-        role: role || 'owner',
+        agency_id: resolvedAgencyId,
+        agency_name: resolvedAgencyName,
+        is_global_superadmin: isGlobalSuperadmin,
+        role: role || 'president',
         is_active: true,
         alert_on_accidents: true,
         alert_on_delays: true,
         created_at: new Date().toISOString()
       };
 
-      // Intentar guardar en la tabla SQL
+      // Intentar guardar en la tabla SQL (con fallback si aún no existen columnas nuevas)
       try {
-        await supabase.from('delivery_agency_superusers').upsert([newRecord], { onConflict: 'telegram_user_id' });
+        const { error: upErr } = await supabase
+          .from('delivery_agency_superusers')
+          .upsert([newRecord], { onConflict: 'telegram_user_id' });
+        if (upErr) {
+          const legacyRecord = { ...newRecord };
+          delete legacyRecord.agency_id;
+          delete legacyRecord.is_global_superadmin;
+          await supabase.from('delivery_agency_superusers').upsert([legacyRecord], { onConflict: 'telegram_user_id' });
+        }
       } catch (sqlErr) {
         console.warn('Tabla SQL no disponible, guardando en settings:', sqlErr);
       }
@@ -120,7 +178,7 @@ export default function AgencySuperuserManager() {
       setFullName('');
       setTelegramUserId('');
       setPhone('');
-      alert(`✅ Superusuario "${cleanName}" registrado exitosamente con acceso gerencial.`);
+      alert(`✅ "${cleanName}" registrado exitosamente para ${resolvedAgencyName}.`);
     } catch (err) {
       console.error(err);
       alert('Error al registrar superusuario: ' + err.message);
@@ -166,7 +224,7 @@ export default function AgencySuperuserManager() {
     try {
       const greetingText = `👔 <b>¡HOLA ${user.full_name.toUpperCase()}!</b> 🚀\n\nHas sido registrado formalmente como <b>Superusuario / Dueño de ${user.agency_name}</b> en AxonMarket.\n\nYa tienes acceso directo a la <b>Consola Gerencial en Tiempo Real</b> de tu flota:\n• <code>/gerencia</code> o botón <b>📊 Resumen Hoy</b>\n• <code>/gerencia choferes</code> o botón <b>🛵 Flota en Vivo</b>\n• <code>/gerencia tiendas</code> o botón <b>🏬 Comercios Activos</b>\n• <code>/gerencia alertas</code> o botón <b>🚨 Novedades</b>\n\n<i>Escribe /gerencia aquí para abrir tu menú ejecutivo.</i>`;
 
-      // 1. Intentar llamar a la Edge Function
+      // Enviar saludo exclusivamente vía Edge Function (sin exponer Bot Token en el cliente)
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
       
@@ -183,22 +241,8 @@ export default function AgencySuperuserManager() {
         });
         const edgeData = await edgeRes.json().catch(() => ({}));
         if (edgeData?.success) sent = true;
-      } catch (e) {}
-
-      // 2. Fallback Directo vía Telegram Bot API
-      if (!sent) {
-        const botToken = '8931657407:AAHJtYXikKfBtYowHHB0HBKhaRUskhyyfHo';
-        const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: user.telegram_user_id,
-            text: greetingText,
-            parse_mode: 'HTML'
-          })
-        });
-        const tgData = await tgRes.json().catch(() => ({}));
-        if (tgData.ok) sent = true;
+      } catch (e) {
+        console.error('Error llamando a telegram-bot:', e);
       }
 
       if (sent) {
@@ -228,7 +272,7 @@ export default function AgencySuperuserManager() {
                 Directores y Superusuarios de Agencia
               </h2>
               <span className="bg-amber-500/20 text-amber-400 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-500/30 uppercase tracking-widest">
-                EnMinutos / EM
+                Multi-Agencia
               </span>
             </div>
             <p className="text-zinc-400 text-xs sm:text-sm mt-0.5">
@@ -257,7 +301,7 @@ export default function AgencySuperuserManager() {
             </h3>
           </div>
           <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-            EnMinutos / EM
+            AxonMarket
           </span>
         </div>
 
@@ -345,7 +389,7 @@ export default function AgencySuperuserManager() {
             <input 
               type="text"
               required
-              placeholder="Ej. Director EnMinutos"
+              placeholder="Ej. Director AxonMarket"
               value={fullName}
               onChange={e => setFullName(e.target.value)}
               className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60"
@@ -376,12 +420,51 @@ export default function AgencySuperuserManager() {
           </div>
 
           <div>
+            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Agencia Asignada *</label>
+            {agencies.length > 0 ? (
+              <select
+                value={isGlobalSuperadmin ? '__global__' : selectedAgencyId}
+                onChange={e => {
+                  const val = e.target.value;
+                  if (val === '__global__') {
+                    setIsGlobalSuperadmin(true);
+                    setSelectedAgencyId('');
+                    setAgencyName('Global (Todas las Agencias)');
+                  } else {
+                    setIsGlobalSuperadmin(false);
+                    setSelectedAgencyId(val);
+                    const ag = agencies.find(a => String(a.id) === String(val));
+                    setAgencyName(ag?.name || '');
+                  }
+                }}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60 cursor-pointer"
+              >
+                {agencies.map(ag => (
+                  <option key={ag.id || ag.telegram_group_id} value={ag.id || ''}>
+                    {ag.name}{ag.is_master ? ' (Maestra)' : ''}
+                  </option>
+                ))}
+                <option value="__global__">🌐 Global — Todas las Agencias</option>
+              </select>
+            ) : (
+              <input
+                type="text"
+                placeholder="Ej. AxonMarket"
+                value={agencyName}
+                onChange={e => setAgencyName(e.target.value)}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60"
+              />
+            )}
+          </div>
+
+          <div>
             <label className="text-[11px] font-bold text-zinc-400 block mb-1">Rol / Cargo</label>
             <select
               value={role}
               onChange={e => setRole(e.target.value)}
               className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60 cursor-pointer"
             >
+              <option value="president">🏛️ Presidente de Agencia (Control de su Agencia)</option>
               <option value="owner">👑 Dueño / Directiva (Acceso Total + Alertas Accidentes)</option>
               <option value="manager">🛵 Supervisor Operativo (Flota, Choferes y Rutas)</option>
               <option value="auditor">📊 Auditor Financiero (Ventas, Fletes y Tiempos)</option>
@@ -403,18 +486,36 @@ export default function AgencySuperuserManager() {
 
       {/* Lista de Superusuarios */}
       <div>
-        <h3 className="text-xs font-black uppercase tracking-widest text-zinc-400 mb-3">
-          Directores Habilitados ({superusers.length})
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <h3 className="text-xs font-black uppercase tracking-widest text-zinc-400">
+            Directores Habilitados ({superusers.filter(u => filterAgencyId === 'all' || (filterAgencyId === '__global__' ? u.is_global_superadmin : String(u.agency_id) === String(filterAgencyId))).length})
+          </h3>
+          {agencies.length > 0 && (
+            <select
+              value={filterAgencyId}
+              onChange={e => setFilterAgencyId(e.target.value)}
+              className="bg-zinc-950 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
+            >
+              <option value="all">Todas las Agencias</option>
+              {agencies.map(ag => (
+                <option key={ag.id || ag.telegram_group_id} value={ag.id || ''}>{ag.name}</option>
+              ))}
+              <option value="__global__">🌐 Superadmin Global</option>
+            </select>
+          )}
+        </div>
 
-        {superusers.length === 0 ? (
+        {superusers.filter(u => filterAgencyId === 'all' || (filterAgencyId === '__global__' ? u.is_global_superadmin : String(u.agency_id) === String(filterAgencyId))).length === 0 ? (
           <div className="bg-zinc-950/40 border border-white/5 rounded-2xl p-8 text-center text-zinc-500 text-sm">
-            No hay directores ni superusuarios de agencia registrados actualmente.
+            No hay directores ni superusuarios registrados para este filtro.
           </div>
         ) : (
           <div className="space-y-3">
-            {superusers.map(user => {
+            {superusers
+              .filter(u => filterAgencyId === 'all' || (filterAgencyId === '__global__' ? u.is_global_superadmin : String(u.agency_id) === String(filterAgencyId)))
+              .map(user => {
               const isSending = testSendingId === user.telegram_user_id;
+              const roleLabel = user.role === 'president' ? 'Presidente' : user.role === 'owner' ? 'Dueño General' : user.role === 'auditor' ? 'Auditor' : 'Supervisor';
               return (
                 <div 
                   key={user.telegram_user_id}
@@ -437,13 +538,14 @@ export default function AgencySuperuserManager() {
                           {user.is_active ? 'Activo' : 'Suspendido'}
                         </span>
                         <span className="text-[10px] bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded-full border border-white/5 font-mono">
-                          {user.agency_name || 'EnMinutos'}
+                          {user.agency_name || 'AxonMarket'}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 text-xs text-zinc-400 mt-1 font-mono flex-wrap">
                         <span>ID Telegram: <b className="text-zinc-200">{user.telegram_user_id}</b></span>
                         {user.phone && <span>• Tel: {user.phone}</span>}
-                        <span>• Cargo: {user.role === 'owner' ? 'Dueño General' : 'Supervisor'}</span>
+                        <span>• Cargo: {roleLabel}</span>
+                        {user.is_global_superadmin && <span className="text-emerald-400 font-bold">• 🌐 Global</span>}
                       </div>
                     </div>
                   </div>

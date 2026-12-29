@@ -10,10 +10,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend } from 'recharts';
 import { supabase } from '../../../supabaseClient';
-import DeliveryFleetDashboard from './DeliveryFleetDashboard';
-import BotControlPanel from './BotControlPanel';
-import HardwareSecurityPanel from './HardwareSecurityPanel';
-import AgencySuperuserManager from './AgencySuperuserManager';
+import DeliveryHub from './DeliveryHub';
 
 const COLORS = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981', '#8b5cf6', '#ec4899'];
 
@@ -1343,20 +1340,12 @@ export default function SuperAdminDashboard({ superKey }) {
             <Radio size={18} /> Monitor
           </button>
           <button 
-            onClick={() => setActiveTab('delivery_fleet')}
+            onClick={() => setActiveTab('delivery')}
             className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'delivery_fleet' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+              activeTab === 'delivery' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
             }`}
           >
-            <Truck size={18} /> Flota Delivery
-          </button>
-          <button 
-            onClick={() => setActiveTab('delivery_bot')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'delivery_bot' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
-            }`}
-          >
-            <Truck size={18} /> Delivery Bot
+            <Truck size={18} /> Delivery
           </button>
           <button 
             onClick={() => setActiveTab('subscriptions')}
@@ -1389,14 +1378,6 @@ export default function SuperAdminDashboard({ superKey }) {
             }`}
           >
             <Store size={18} /> Tiendas
-          </button>
-          <button 
-            onClick={() => setActiveTab('security')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'security' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
-            }`}
-          >
-            <ShieldCheck size={18} /> Terminales & Anti-Piratería
           </button>
           <button 
             onClick={() => setActiveTab('billing')}
@@ -2340,229 +2321,8 @@ export default function SuperAdminDashboard({ superKey }) {
 
             </div>
 
-          ) : activeTab === 'security' ? (
-            <HardwareSecurityPanel superKey={superKey} />
-          ) : activeTab === 'delivery_fleet' ? (
-            <DeliveryFleetDashboard />
-          ) : activeTab === 'delivery_bot' ? (
-            <div className="space-y-12 max-w-5xl mx-auto w-full">
-              
-              {/* Nuevo Panel de Control Avanzado (Switches y Logs) */}
-              <BotControlPanel />
-
-              {/* Módulo de Directores y Superusuarios de Agencia (EnMinutos) */}
-              <AgencySuperuserManager />
-
-              {/* Configuración Antigua de Telegram y Conductores */}
-              <div className="border-t border-white/10 pt-10">
-                <div>
-                  <h2 className="text-2xl font-black uppercase tracking-widest text-white mb-2">Ajustes Base del Bot</h2>
-                  <p className="text-zinc-400">Configuración global del ecosistema de delivery de Telegram.</p>
-                </div>
-
-              {!deliveryGroupId && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-500 p-4 rounded-2xl flex items-center gap-3">
-                  <ShieldBan className="w-6 h-6 shrink-0" />
-                  <div>
-                    <h3 className="font-bold">El motor de envíos requiere configuración</h3>
-                    <p className="text-sm text-red-400">Para que el bot pueda despachar viajes, configura el Chat ID global.</p>
-                  </div>
-                </div>
-              )}
-
-              <div className="bg-zinc-900 border border-white/5 rounded-3xl p-6">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="p-3 bg-red-500/10 rounded-xl text-red-500">
-                    <Truck className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-white uppercase tracking-widest">Grupos de Telegram</h2>
-                    <p className="text-zinc-500 text-sm">Gestiona los grupos y define el Grupo Maestro para los despachos</p>
-                  </div>
-                </div>
-                
-                <div className="flex flex-col gap-4 mb-6">
-                  <div className="flex flex-col sm:flex-row gap-4">
-                    <input 
-                      type="text" 
-                      value={groupName} 
-                      onChange={(e) => setGroupName(e.target.value)}
-                      placeholder="Nombre (ej. Axon Market)"
-                      className="w-full sm:w-1/3 bg-zinc-950 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50"
-                    />
-                    <input 
-                      type="text" 
-                      value={deliveryGroupId} 
-                      onChange={(e) => setDeliveryGroupId(e.target.value)}
-                      placeholder="Chat ID (ej. -1001234567890)"
-                      className="w-full sm:w-2/3 bg-zinc-950 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50 font-mono"
-                    />
-                  </div>
-                  <button 
-                    onClick={handleSaveDeliveryGroup}
-                    disabled={!deliveryGroupId || isActionLoading}
-                    className="bg-red-600 hover:bg-red-500 text-white font-bold py-3 px-6 rounded-xl transition-all shadow-[0_0_20px_rgba(220,38,38,0.4)] disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isActionLoading ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                    Guardar Grupo
-                  </button>
-                </div>
-
-                {deliveryGroups.length > 0 && (
-                  <div className="mt-6">
-                    {/* Mobile Cards */}
-                    <div className="md:hidden flex flex-col gap-3">
-                      {deliveryGroups.map(group => {
-                        const isMaster = group.chat_id === deliveryGroupId;
-                        return (
-                          <div key={group.id} className="bg-zinc-950/50 border border-white/10 rounded-2xl p-4 flex flex-col gap-2">
-                            <div className="flex justify-between items-start">
-                              <div className="font-bold text-white flex flex-col gap-1">
-                                <span>{group.name}</span>
-                                {isMaster && <span className="w-fit bg-emerald-500/20 text-emerald-500 text-[10px] px-2 py-0.5 rounded-full uppercase tracking-widest border border-emerald-500/30">Maestro</span>}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {!isMaster && (
-                                  <button 
-                                    onClick={() => handleSetMasterGroup(group.chat_id)}
-                                    className="p-2 bg-zinc-800 text-zinc-300 hover:text-emerald-400 hover:bg-emerald-400/10 rounded-lg transition-colors"
-                                    title="Establecer como Grupo Maestro"
-                                  >
-                                    <Check size={16} />
-                                  </button>
-                                )}
-                                <button 
-                                  onClick={() => handleDeleteGroup(group.chat_id)}
-                                  className="p-2 bg-zinc-800 text-zinc-300 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
-                                  title="Eliminar Grupo"
-                                >
-                                  <Trash2 size={16} />
-                                </button>
-                              </div>
-                            </div>
-                            <div className="text-xs font-mono text-zinc-400 border-t border-white/5 pt-2 mt-1">
-                              ID: {group.chat_id}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Desktop Table */}
-                    <div className="hidden md:block overflow-x-auto bg-zinc-950/50 border border-white/10 rounded-2xl p-4">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-white/10">
-                            <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Nombre</th>
-                            <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Chat ID</th>
-                            <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500 text-right">Acciones</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {deliveryGroups.map(group => {
-                            const isMaster = group.chat_id === deliveryGroupId;
-                            return (
-                              <tr key={group.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
-                                <td className="py-3 px-4 text-sm font-bold text-white flex items-center gap-2">
-                                  {group.name}
-                                  {isMaster && <span className="bg-emerald-500/20 text-emerald-500 text-[10px] px-2 py-0.5 rounded-full uppercase tracking-widest border border-emerald-500/30">Maestro</span>}
-                                </td>
-                                <td className="py-3 px-4 text-sm font-mono text-zinc-400">{group.chat_id}</td>
-                                <td className="py-3 px-4 text-right">
-                                  <div className="flex items-center justify-end gap-2">
-                                    {!isMaster && (
-                                      <button 
-                                        onClick={() => handleSetMasterGroup(group.chat_id)}
-                                        className="p-2 bg-zinc-800 text-zinc-300 hover:text-emerald-400 hover:bg-emerald-400/10 rounded-lg transition-colors"
-                                        title="Establecer como Grupo Maestro"
-                                      >
-                                        <Check size={16} />
-                                      </button>
-                                    )}
-                                    <button 
-                                      onClick={() => handleDeleteGroup(group.chat_id)}
-                                      className="p-2 bg-zinc-800 text-zinc-300 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
-                                      title="Eliminar Grupo"
-                                    >
-                                      <Trash2 size={16} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="bg-zinc-900 border border-white/5 rounded-3xl p-6">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-500">
-                    <Users className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-white uppercase tracking-widest">Base de Conductores</h2>
-                    <p className="text-zinc-500 text-sm">Gestiona los repartidores registrados en el bot</p>
-                  </div>
-                </div>
-                
-                {drivers.length === 0 ? (
-                  <div className="bg-zinc-950 border border-white/5 p-8 rounded-2xl text-center text-zinc-500">
-                    Aún no hay conductores registrados.
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {drivers.map(driver => (
-                      <div key={driver.id} className={`p-5 rounded-2xl border ${driver.banned ? 'bg-red-950/20 border-red-900/50' : 'bg-zinc-950 border-white/5'}`}>
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div>
-                            <div className="flex items-center gap-3 font-bold text-lg text-white mb-1">
-                              <span className={driver.banned ? 'line-through text-red-500' : ''}>{driver.name}</span>
-                              <span className="text-[10px] font-normal text-zinc-400 bg-zinc-800 px-2 py-0.5 rounded-full uppercase tracking-widest">
-                                {driver.driver_code}
-                              </span>
-                              {driver.banned ? (
-                                <span className="text-[10px] font-bold text-white bg-red-500 px-2 py-0.5 rounded-full uppercase tracking-widest animate-pulse">
-                                  Suspendido
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="text-sm text-zinc-400 grid grid-cols-2 gap-x-6 gap-y-1 mt-3">
-                              <p><b>CI:</b> {driver.cedula}</p>
-                              <p><b>Tel:</b> {driver.telefono}</p>
-                              <p><b>Moto:</b> {driver.moto} ({driver.placa})</p>
-                              <p><b>Agencia:</b> {driver.agencia}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button 
-                              onClick={() => handleDeleteDriver(driver.id)}
-                              disabled={isActionLoading}
-                              className="text-zinc-500 hover:text-orange-500 bg-zinc-900 hover:bg-orange-500/10 p-3 rounded-xl transition-colors flex items-center justify-center disabled:opacity-50"
-                              title="Eliminar Registro"
-                            >
-                              <Trash2 className="w-5 h-5" />
-                            </button>
-                            <button 
-                              onClick={() => handleToggleDriverBan(driver)}
-                              disabled={isActionLoading}
-                              className={`p-3 rounded-xl transition-colors flex items-center justify-center disabled:opacity-50 ${driver.banned ? 'text-emerald-500 bg-zinc-900 hover:bg-emerald-500/10' : 'text-zinc-500 hover:text-red-500 bg-zinc-900 hover:bg-red-500/10'}`}
-                              title={driver.banned ? 'Levantar Suspensión' : 'Suspender Conductor'}
-                            >
-                              {driver.banned ? <ShieldCheck className="w-5 h-5" /> : <ShieldBan className="w-5 h-5" />}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              </div>
-            </div>
+          ) : activeTab === 'delivery' ? (
+            <DeliveryHub />
           ) : activeTab === 'monitor' ? (
             <div className="flex flex-col h-full">
                <div className="flex items-center justify-between mb-6">
@@ -3304,13 +3064,6 @@ export default function SuperAdminDashboard({ superKey }) {
                             >
                               {item.status === 'Suspendido' || item.status === 'Pendiente' ? <Eye size={16} /> : <EyeOff size={16} />}
                             </button>
-                            <button 
-                              onClick={() => setActiveTab('security')}
-                              className="p-2 bg-amber-50 text-amber-600 rounded-lg border border-amber-200"
-                              title="Terminales y Anti-Piratería"
-                            >
-                              <Key size={16} />
-                            </button>
                           </>
                         )}
                         {activeTab === 'customers' && (
@@ -3436,13 +3189,6 @@ export default function SuperAdminDashboard({ superKey }) {
                                     title={item.status === 'Suspendido' ? "Reactivar Tienda" : item.status === 'Pendiente' ? "Aprobar Tienda (Activar)" : "Suspender Tienda (Ocultar)"}
                                   >
                                     {item.status === 'Suspendido' || item.status === 'Pendiente' ? <Eye size={18} /> : <EyeOff size={18} />}
-                                  </button>
-                                  <button 
-                                    onClick={() => setActiveTab('security')}
-                                    className="p-2 bg-amber-50 text-amber-600 hover:bg-amber-500 hover:text-white rounded-lg transition-colors border border-amber-300 shadow-xs"
-                                    title="Control de Terminales Físicas y API Key (HWID)"
-                                  >
-                                    <Key size={18} />
                                   </button>
                                 </>
                               )}

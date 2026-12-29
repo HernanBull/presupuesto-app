@@ -1,19 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../../supabaseClient';
 import { 
-  Truck, Activity, Users, ShieldAlert, CheckCircle2, 
-  XCircle, Clock, Search, AlertTriangle, ShieldBan, X, Trash2
+  Truck, Activity, Users, CheckCircle2, 
+  Clock, Search, AlertTriangle, X, Trash2
 } from 'lucide-react';
-import AgencySuperuserManager from './AgencySuperuserManager';
 
-export default function DeliveryFleetDashboard() {
+export default function DeliveryFleetDashboard({ agenciesProp = null }) {
   const [drivers, setDrivers] = useState([]);
   const [activeTrips, setActiveTrips] = useState([]);
+  const [agencies, setAgencies] = useState(agenciesProp || []);
+  const [selectedAgencyId, setSelectedAgencyId] = useState('all');
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
+    if (Array.isArray(agenciesProp)) {
+      setAgencies(agenciesProp);
+    }
+  }, [agenciesProp]);
+
+  useEffect(() => {
     fetchData();
+    if (!agenciesProp) fetchAgencies();
 
     // Set up Realtime subscriptions
     const driversSub = supabase
@@ -41,6 +49,17 @@ export default function DeliveryFleetDashboard() {
       clearInterval(interval);
     };
   }, []);
+
+  const fetchAgencies = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('delivery_agencies')
+        .select('id, name, code, telegram_group_id, is_master, is_active')
+        .order('is_master', { ascending: false })
+        .order('created_at', { ascending: true });
+      if (!error && data) setAgencies(data);
+    } catch {}
+  };
 
   const fetchData = async () => {
     try {
@@ -114,18 +133,46 @@ export default function DeliveryFleetDashboard() {
     }
   };
 
-  // Metrics
-  const disponiblesCount = drivers.filter(d => d.status === 'disponible').length;
-  const ocupadosCount = drivers.filter(d => d.status === 'ocupado').length;
-  const inactivosCount = drivers.filter(d => !['disponible', 'ocupado'].includes(d.status)).length;
+  // Metrics (filtradas por agencia seleccionada)
+  const scopedDrivers = selectedAgencyId === 'all'
+    ? drivers
+    : drivers.filter(d => String(d.agency_id) === String(selectedAgencyId));
+  const scopedTrips = selectedAgencyId === 'all'
+    ? activeTrips
+    : activeTrips.filter(t => String(t.agency_id) === String(selectedAgencyId));
 
-  const filteredDrivers = drivers.filter(d => 
+  const disponiblesCount = scopedDrivers.filter(d => d.status === 'disponible').length;
+  const ocupadosCount = scopedDrivers.filter(d => d.status === 'ocupado').length;
+  const inactivosCount = scopedDrivers.filter(d => !['disponible', 'ocupado'].includes(d.status)).length;
+
+  const filteredDrivers = scopedDrivers.filter(d => 
     (d.name || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
     (d.driver_code || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
+      {/* Filtro Global / por Agencia */}
+      {agencies.length > 0 && (
+        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-black uppercase tracking-widest text-zinc-400">
+            Vista de Flota por Agencia Aliada
+          </div>
+          <select
+            value={selectedAgencyId}
+            onChange={e => setSelectedAgencyId(e.target.value)}
+            className="bg-zinc-950 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500/50 cursor-pointer"
+          >
+            <option value="all">🌐 Todas las Agencias ({drivers.length} choferes)</option>
+            {agencies.map(ag => (
+              <option key={ag.id || ag.telegram_group_id} value={ag.id || ''}>
+                {ag.name}{ag.is_master ? ' (Maestra)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-zinc-900 border border-white/5 rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
@@ -154,12 +201,9 @@ export default function DeliveryFleetDashboard() {
           <h3 className="text-zinc-400 text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div> Viajes en Curso
           </h3>
-          <p className="text-3xl font-black text-white">{activeTrips.length}</p>
+          <p className="text-3xl font-black text-white">{scopedTrips.length}</p>
         </div>
       </div>
-
-      {/* Directiva y Superusuarios de Agencia (EnMinutos / Control Total) */}
-      <AgencySuperuserManager />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Columna Izquierda: Tabla de Repartidores */}
@@ -324,13 +368,13 @@ export default function DeliveryFleetDashboard() {
           </h2>
           
           <div className="flex-1 overflow-y-auto pr-2 space-y-4 max-h-[600px]">
-            {activeTrips.length === 0 ? (
+            {scopedTrips.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-zinc-500 py-10">
                 <CheckCircle2 size={40} className="mb-3 opacity-20" />
                 <p className="text-sm">Todo tranquilo en las calles.</p>
               </div>
             ) : (
-              activeTrips.map(trip => {
+              scopedTrips.map(trip => {
                 const startTime = new Date(trip.start_time);
                 const diffMinutes = Math.floor((new Date() - startTime) / 60000);
                 const isDelayed = diffMinutes > 45;

@@ -1,5 +1,5 @@
 -- ==============================================================================
--- TABLA DE SUPERUSUARIOS / DIRECTORES DE AGENCIA DE DELIVERY (ENMINUTOS)
+-- TABLA DE SUPERUSUARIOS / DIRECTORES DE AGENCIA DE DELIVERY (AXONMARKET)
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS public.delivery_agency_superusers (
@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_agency_superusers (
     telegram_user_id TEXT UNIQUE NOT NULL,      -- ID numérico de Telegram (ej. '123456789')
     full_name TEXT NOT NULL,                     -- Nombre del Director / Dueño
     phone TEXT,                                  -- Teléfono de contacto
-    agency_name TEXT DEFAULT 'EnMinutos (EM)',   -- Agencia asignada
+    agency_name TEXT DEFAULT 'AxonMarket',       -- Agencia asignada
     role TEXT DEFAULT 'owner',                   -- 'owner' (Dueño) | 'manager' (Supervisor) | 'auditor'
     is_active BOOLEAN DEFAULT true,              -- Estado activo/inactivo
     alert_on_accidents BOOLEAN DEFAULT true,     -- Recibir alertas si un chofer se accidenta
