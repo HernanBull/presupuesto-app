@@ -226,33 +226,8 @@
     box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05) !important;
   }
 
-  /* Forzar que los textos blancos sean carbón de alto contraste */
-  .superadmin-container .text-white,
-  .superadmin-container p.text-white,
-  .superadmin-container span.text-white,
-  .superadmin-container td.text-white,
-  .superadmin-container th.text-white,
-  .superadmin-container h1.text-white,
-  .superadmin-container h2.text-white,
-  .superadmin-container h3.text-white,
-  .superadmin-container h4.text-white {
-    color: #0F172A !important;
-  }
-
-  /* Excepciones: Botones y etiquetas que tienen fondos de color vivos (rojo, verde, azul, naranja, violeta) */
-  .superadmin-container button[class*="bg-red-"],
-  .superadmin-container button[class*="bg-blue-"],
-  .superadmin-container button[class*="bg-amber-"],
-  .superadmin-container button[class*="bg-emerald-"],
-  .superadmin-container button[class*="bg-indigo-"],
-  .superadmin-container button[class*="bg-orange-"],
-  .superadmin-container [class*="bg-red-600"],
-  .superadmin-container [class*="bg-blue-600"],
-  .superadmin-container [class*="bg-amber-600"],
-  .superadmin-container [class*="bg-emerald-600"],
-  .superadmin-container [class*="bg-indigo-600"],
-  .superadmin-container [class*="bg-orange-500"],
-  .superadmin-container [class*="bg-orange-600"],
+  /* Solo forzar texto blanco en etiquetas que lo pidan explícitamente.
+     (Los botones usan sus propias clases Tailwind de contraste: bg-blue-600 text-white, bg-emerald-50 text-emerald-700, etc.) */
   .superadmin-container .badge-white-text {
     color: #FFFFFF !important;
   }
