@@ -6,10 +6,10 @@ import AgencySuperuserManager from './AgencySuperuserManager';
 import BotControlPanel from './BotControlPanel';
 
 const SUB_TABS = [
-  { id: 'agencies', label: 'Agencias & Grupos', icon: Building2 },
-  { id: 'fleet', label: 'Flota & Viajes', icon: Truck },
-  { id: 'superusers', label: 'Presidentes & Directivos', icon: Crown },
-  { id: 'bot', label: 'Bot & Logs', icon: Bot }
+  { id: 'agencies', label: 'Agencias', fullLabel: 'Agencias & Grupos', icon: Building2 },
+  { id: 'fleet', label: 'Flota', fullLabel: 'Flota & Viajes', icon: Truck },
+  { id: 'superusers', label: 'Directivos', fullLabel: 'Presidentes & Directivos', icon: Crown },
+  { id: 'bot', label: 'Bot & Logs', fullLabel: 'Bot & Logs', icon: Bot }
 ];
 
 export default function DeliveryHub() {
@@ -17,35 +17,36 @@ export default function DeliveryHub() {
   const [agencies, setAgencies] = useState([]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto w-full">
-      {/* Encabezado unificado (estilo limpio AxonMarket) */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-[#E5E7EB] rounded-3xl p-5 sm:p-6 shadow-xs">
+    <div className="space-y-4 sm:space-y-6 max-w-7xl mx-auto w-full">
+      {/* Encabezado unificado neutral y responsive */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-xs">
         <div>
-          <h2 className="text-lg sm:text-xl font-black text-[#111111] uppercase tracking-wider">
-            Centro Unificado de <span className="text-[#E53935]">Delivery</span>
+          <h2 className="text-base sm:text-xl font-black text-slate-900 uppercase tracking-wide">
+            Centro Unificado de <span className="text-blue-600">Delivery</span>
           </h2>
-          <p className="text-[#555555] text-xs sm:text-sm mt-0.5">
-            Gestiona todas tus agencias aliadas, grupos de Telegram, repartidores, directivos y bot desde un solo lugar.
+          <p className="text-slate-600 text-xs sm:text-sm mt-0.5">
+            Gestiona agencias aliadas, grupos de Telegram, repartidores, directivos y bot desde un solo lugar.
           </p>
         </div>
 
-        {/* Sub-pestañas sin duplicados */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F4F6] border border-[#E5E7EB] p-1 rounded-2xl">
-          {SUB_TABS.map(({ id, label, icon: Icon }) => {
+        {/* Sub-pestañas: grid 2x2 táctil en móvil, fila en escritorio */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 bg-slate-100 border border-slate-200 p-1 rounded-2xl">
+          {SUB_TABS.map(({ id, label, fullLabel, icon: Icon }) => {
             const active = subTab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`px-3.5 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+                className={`px-3 py-2.5 sm:py-2 rounded-xl text-[11px] font-bold uppercase tracking-wide flex items-center justify-center sm:justify-start gap-2 whitespace-nowrap transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#E53935] text-white shadow-xs'
-                    : 'text-[#555555] hover:bg-white hover:text-[#111111]'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
                 }`}
               >
-                <Icon size={14} />
-                <span>{label}</span>
+                <Icon size={14} className="shrink-0" />
+                <span className="sm:hidden">{label}</span>
+                <span className="hidden sm:inline">{fullLabel}</span>
               </button>
             );
           })}

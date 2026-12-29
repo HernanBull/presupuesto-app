@@ -118,7 +118,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
   const getStatusColor = (status) => {
     switch (status) {
       case 'disponible': return 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20';
-      case 'ocupado': return 'text-red-500 bg-red-500/10 border-red-500/20';
+      case 'ocupado': return 'text-blue-700 bg-blue-50 border-blue-200';
       case 'accidentado': return 'text-amber-500 bg-amber-500/10 border-amber-500/20';
       default: return 'text-[#555555] bg-[#F3F4F6] border-[#E5E7EB]';
     }
@@ -127,7 +127,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
   const getStatusDot = (status) => {
     switch (status) {
       case 'disponible': return 'bg-emerald-500';
-      case 'ocupado': return 'bg-red-500';
+      case 'ocupado': return 'bg-blue-600';
       case 'accidentado': return 'bg-amber-500';
       default: return 'bg-zinc-500';
     }
@@ -183,9 +183,9 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
           <p className="text-3xl font-black text-[#111111]">{disponiblesCount}</p>
         </div>
         <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-10 text-red-500"><Truck size={64} /></div>
+          <div className="absolute top-0 right-0 p-4 opacity-10 text-blue-600"><Truck size={64} /></div>
           <h3 className="text-[#555555] text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-red-500"></div> Ocupados
+            <div className="w-2 h-2 rounded-full bg-blue-600"></div> Ocupados
           </h3>
           <p className="text-3xl font-black text-[#111111]">{ocupadosCount}</p>
         </div>
@@ -211,7 +211,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <h2 className="text-lg font-bold text-[#111111] uppercase tracking-widest flex items-center gap-2">
-                <Users className="text-red-500" /> Flota Registrada
+                <Users className="text-blue-600" /> Flota Registrada
               </h2>
             </div>
             <div className="relative">
@@ -221,7 +221,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                 placeholder="Buscar repartidor..." 
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10 pr-4 py-2 bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-red-500/50 w-full sm:w-64"
+                className="pl-10 pr-4 py-2 bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-blue-500 w-full sm:w-64"
               />
             </div>
           </div>
@@ -243,7 +243,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                   <button 
                     type="button"
                     onClick={() => handleDeleteDriver(driver.id, driver.name)}
-                    className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer shrink-0"
+                    className="p-2 rounded-xl bg-blue-600/10 hover:bg-blue-600/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer shrink-0"
                     title="Eliminar repartidor"
                   >
                     <Trash2 size={15} />
@@ -305,7 +305,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                           <button
                             type="button"
                             onClick={() => handleDeleteDriver(driver.id, driver.name)}
-                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity shadow-md cursor-pointer"
+                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 hover:bg-blue-600 text-white flex items-center justify-center opacity-0 group-hover/avatar:opacity-100 transition-opacity shadow-md cursor-pointer"
                             title="Eliminar repartidor"
                           >
                             <Trash2 size={11} />
@@ -342,7 +342,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                         <button
                           type="button"
                           onClick={() => handleDeleteDriver(driver.id, driver.name)}
-                          className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer"
+                          className="p-1.5 rounded-lg bg-blue-600/10 hover:bg-blue-600/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer"
                           title="Eliminar repartidor de la flota"
                         >
                           <Trash2 size={14} />
@@ -381,16 +381,16 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                 const driverObj = drivers.find(d => d.id === trip.driver_id);
                 
                 return (
-                  <div key={trip.order_id} className={`p-4 rounded-2xl border relative overflow-hidden ${isDelayed ? 'bg-red-500/10 border-red-500/30' : 'bg-[#F8F9FA] border-[#E5E7EB]'}`}>
+                  <div key={trip.order_id} className={`p-4 rounded-2xl border relative overflow-hidden ${isDelayed ? 'bg-blue-600/10 border-red-500/30' : 'bg-[#F8F9FA] border-[#E5E7EB]'}`}>
                     {isDelayed && (
-                      <div className="absolute top-0 right-0 left-0 h-1 bg-red-500 animate-pulse"></div>
+                      <div className="absolute top-0 right-0 left-0 h-1 bg-blue-600 animate-pulse"></div>
                     )}
                     <div className="flex justify-between items-start mb-3">
                       <div>
                         <span className="text-xs font-bold text-[#555555] uppercase tracking-widest">Pedido</span>
                         <p className="text-[#111111] font-mono font-bold">#{trip.order_id}</p>
                       </div>
-                      <div className={`flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-lg ${isDelayed ? 'bg-red-500/20 text-[#E53935]' : 'bg-indigo-500/20 text-indigo-700'}`}>
+                      <div className={`flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-lg ${isDelayed ? 'bg-blue-600/20 text-[#E53935]' : 'bg-indigo-500/20 text-indigo-700'}`}>
                         <Clock size={14} />
                         {diffMinutes} min
                       </div>
@@ -408,7 +408,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                     <div className="mt-4 pt-4 border-t border-[#E5E7EB] flex justify-end">
                       <button 
                         onClick={() => handleAbortTrip(trip.order_id)}
-                        className="text-xs font-bold text-[#E53935] hover:text-white hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-2"
+                        className="text-xs font-bold text-[#E53935] hover:text-white hover:bg-blue-600/20 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-2"
                       >
                         <X size={14} /> Abortar
                       </button>

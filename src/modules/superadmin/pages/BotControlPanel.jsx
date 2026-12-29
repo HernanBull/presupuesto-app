@@ -70,7 +70,7 @@ export default function BotControlPanel() {
       case 'error': return 'text-red-500 bg-red-500/10 border-red-500/20';
       case 'warning': return 'text-yellow-500 bg-yellow-500/10 border-yellow-500/20';
       case 'info': return 'text-blue-500 bg-blue-500/10 border-blue-500/20';
-      default: return 'text-[#555555] bg-gray-800 border-gray-700';
+      default: return 'text-slate-600 bg-gray-800 border-gray-700';
     }
   };
 
@@ -79,7 +79,7 @@ export default function BotControlPanel() {
       case 'error': return <ShieldAlert className="w-4 h-4 text-red-500" />;
       case 'warning': return <AlertTriangle className="w-4 h-4 text-yellow-500" />;
       case 'info': return <Info className="w-4 h-4 text-blue-500" />;
-      default: return <Terminal className="w-4 h-4 text-[#555555]" />;
+      default: return <Terminal className="w-4 h-4 text-slate-600" />;
     }
   };
 
@@ -87,11 +87,11 @@ export default function BotControlPanel() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-black text-[#111111] flex items-center gap-2">
-            <Bot className="w-8 h-8 text-[#E53935]" />
+          <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2">
+            <Bot className="w-8 h-8 text-blue-600" />
             Control Central del Bot
           </h2>
-          <p className="text-[#555555] mt-1">Supervisa y controla el comportamiento del bot de Telegram en tiempo real.</p>
+          <p className="text-slate-600 mt-1">Supervisa y controla el comportamiento del bot de Telegram en tiempo real.</p>
         </div>
       </div>
 
@@ -99,20 +99,20 @@ export default function BotControlPanel() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
         {/* Mantenimiento Global */}
-        <div className={`p-6 rounded-xl border ${maintenanceMode ? 'bg-red-500/10 border-red-500/50' : 'bg-white border-[#E5E7EB]'}`}>
+        <div className={`p-6 rounded-xl border ${maintenanceMode ? 'bg-red-500/10 border-red-500/50' : 'bg-white border-slate-200'}`}>
           <div className="flex justify-between items-start">
             <div>
-              <h3 className={`text-xl font-bold flex items-center gap-2 ${maintenanceMode ? 'text-[#E53935]' : 'text-[#111111]'}`}>
+              <h3 className={`text-xl font-bold flex items-center gap-2 ${maintenanceMode ? 'text-amber-700' : 'text-slate-900'}`}>
                 <Power className="w-6 h-6" />
                 Modo Mantenimiento
               </h3>
-              <p className="text-[#555555] mt-2 text-sm">
+              <p className="text-slate-600 mt-2 text-sm">
                 Si activas esto, el bot dejará de procesar mensajes y responderá que está en mantenimiento. Usa esto solo en caso de emergencia extrema o caída del sistema.
               </p>
             </div>
             <button 
               onClick={() => toggleSetting('bot_maintenance_mode', maintenanceMode)}
-              className={`px-4 py-2 rounded-lg font-bold transition-colors ${maintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-[#F3F4F6] text-[#111111] border border-[#E5E7EB] hover:bg-[#E5E7EB]'}`}
+              className={`px-4 py-2 rounded-lg font-bold transition-colors ${maintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-slate-100 text-slate-900 border border-slate-200 hover:bg-slate-200'}`}
             >
               {maintenanceMode ? 'DESACTIVAR MANTENIMIENTO' : 'ACTIVAR MANTENIMIENTO'}
             </button>
@@ -120,20 +120,20 @@ export default function BotControlPanel() {
         </div>
 
         {/* Pausa de Pedidos */}
-        <div className={`p-6 rounded-xl border ${!acceptOrders ? 'bg-yellow-500/10 border-yellow-500/50' : 'bg-white border-[#E5E7EB]'}`}>
+        <div className={`p-6 rounded-xl border ${!acceptOrders ? 'bg-yellow-500/10 border-yellow-500/50' : 'bg-white border-slate-200'}`}>
           <div className="flex justify-between items-start">
             <div>
-              <h3 className={`text-xl font-bold flex items-center gap-2 ${!acceptOrders ? 'text-amber-600' : 'text-[#111111]'}`}>
+              <h3 className={`text-xl font-bold flex items-center gap-2 ${!acceptOrders ? 'text-amber-600' : 'text-slate-900'}`}>
                 {!acceptOrders ? <PauseCircle className="w-6 h-6" /> : <PlayCircle className="w-6 h-6" />}
                 Asignación de Pedidos
               </h3>
-              <p className="text-[#555555] mt-2 text-sm">
+              <p className="text-slate-600 mt-2 text-sm">
                 Controla si los repartidores pueden tomar nuevos pedidos. Si lo pausas, el bot funcionará normalmente pero bloqueará el botón de "Aceptar Viaje".
               </p>
             </div>
             <button 
               onClick={() => toggleSetting('bot_accept_orders', acceptOrders)}
-              className={`px-4 py-2 rounded-lg font-bold transition-colors ${!acceptOrders ? 'bg-yellow-500 text-black hover:bg-yellow-600' : 'bg-green-500 text-white hover:bg-green-600'}`}
+              className={`px-4 py-2 rounded-lg font-bold transition-colors ${!acceptOrders ? 'bg-yellow-500 text-black hover:bg-yellow-600' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}
             >
               {!acceptOrders ? 'REANUDAR ASIGNACIONES' : 'PAUSAR ASIGNACIONES'}
             </button>
@@ -154,11 +154,11 @@ export default function BotControlPanel() {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
             </span>
-            <span className="text-xs text-[#555555] uppercase tracking-wider">Conectado</span>
+            <span className="text-xs text-slate-600 uppercase tracking-wider">Conectado</span>
           </div>
         </div>
         
-        <div className="p-4 h-[500px] overflow-y-auto space-y-2">
+        <div className="p-4 h-[340px] sm:h-[460px] overflow-y-auto space-y-2">
           {loading ? (
             <div className="text-gray-500 animate-pulse">Cargando logs del servidor...</div>
           ) : logs.length === 0 ? (
