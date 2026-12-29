@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Radio, Users, DollarSign, LogOut,
-  Sun, Moon, Truck, Menu, X
+  Sun, Moon, Truck, BarChart3
 } from 'lucide-react';
 import { clearAgencySession } from './services/agencyService';
 import { supabase } from '../../supabaseClient';
@@ -11,7 +11,8 @@ const NAV_ITEMS = [
   { to: '/agencia/dashboard', label: 'Inicio', fullLabel: 'Panel Operativo', icon: LayoutDashboard },
   { to: '/agencia/despacho', label: 'Despacho', fullLabel: 'Despacho en Vivo', icon: Radio },
   { to: '/agencia/flota', label: 'Flota', fullLabel: 'Flota (Moto / Carro)', icon: Users },
-  { to: '/agencia/tarifas', label: 'Tarifas', fullLabel: 'Tarifas y Zonas', icon: DollarSign }
+  { to: '/agencia/tarifas', label: 'Tarifas', fullLabel: 'Tarifas y Zonas', icon: DollarSign },
+  { to: '/agencia/reportes', label: 'Reportes', fullLabel: 'Reportes & Caja', icon: BarChart3 }
 ];
 
 export default function AgencyLayout({ agency, sessionUser, onLogout }) {
@@ -151,8 +152,8 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
           <Outlet context={{ agency, sessionUser, isDark }} />
         </main>
 
-        {/* Mobile Fixed Bottom Nav (4 pulgar-friendly tabs) */}
-        <nav className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t grid grid-cols-4 px-1 py-1.5 ${surface}`}>
+        {/* Mobile Fixed Bottom Nav (5 thumb-friendly tabs) */}
+        <nav className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t grid grid-cols-5 px-1 py-1.5 ${surface}`}>
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
