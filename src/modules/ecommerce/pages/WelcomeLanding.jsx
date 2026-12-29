@@ -329,6 +329,16 @@ export default function WelcomeLanding() {
               <button
                 type="button"
                 onClick={() => {
+                  // Limpiar cualquier sesión residual de Picking/Cajero al entrar como Comerciante
+                  localStorage.removeItem('axon_cashier_mode');
+                  localStorage.removeItem('axon_picker_mode');
+                  localStorage.removeItem('axon_active_shift');
+                  localStorage.removeItem('axon_active_picker');
+                  localStorage.removeItem('axonpos_active_user_role');
+                  localStorage.removeItem('axonpos_active_user_name');
+                  localStorage.removeItem('axonpos_active_user_id');
+                  sessionStorage.removeItem('axon_active_picker');
+
                   const isMerchant = localStorage.getItem('activeWorkspace');
                   navigate(isMerchant ? '/dashboard' : '/merchant/login');
                 }}

@@ -16,7 +16,8 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '106606679170-
 export default function MerchantLoginPage() {
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(window.location.search);
-  const redirectTarget = searchParams.get('redirect') || '/dashboard';
+  const rawRedirect = searchParams.get('redirect') || '/dashboard';
+  const redirectTarget = (rawRedirect.startsWith('/picking') || rawRedirect.startsWith('/picker')) ? '/dashboard' : rawRedirect;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -297,6 +298,17 @@ export default function MerchantLoginPage() {
         localStorage.setItem('merchant_onboarding_completed', 'true');
         localStorage.removeItem('ecommerce_current_customer');
         localStorage.removeItem('ecommerce_user');
+
+        // SEGURIDAD: Limpiar completamente cualquier sesión de cajero o picker activa
+        // Evita que MerchantGuard redirija al comerciante a /picking o /pos
+        localStorage.removeItem('axon_cashier_mode');
+        localStorage.removeItem('axon_picker_mode');
+        localStorage.removeItem('axon_active_shift');
+        localStorage.removeItem('axon_active_picker');
+        localStorage.removeItem('axonpos_active_user_role');
+        localStorage.removeItem('axonpos_active_user_name');
+        localStorage.removeItem('axonpos_active_user_id');
+        sessionStorage.removeItem('axon_active_picker');
 
         const googleOwner = wsData.config?.ownerName || wsData.config?.expediente?.ownerName || wsData.config?.contact?.name || payload.name || '';
         if (googleOwner && googleOwner.toLowerCase() !== wsData.name.toLowerCase()) {
