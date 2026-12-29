@@ -1493,7 +1493,7 @@ export default function SuperAdminDashboard({ superKey }) {
                 <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-3.5 mt-5">
                   
                   {/* 1. Usuarios en Línea Ahora */}
-                  <div className="bg-zinc-900/80 border border-zinc-800/90 rounded-2xl p-4 flex flex-col justify-between hover:border-emerald-500/40 transition-colors">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col justify-between hover:border-blue-300 transition-colors">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">En Línea Ahora</span>
                       <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
@@ -1510,7 +1510,7 @@ export default function SuperAdminDashboard({ superKey }) {
                   </div>
 
                   {/* 2. Apps Instaladas */}
-                  <div className="bg-zinc-900/80 border border-zinc-800/90 rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-colors">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-colors">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Apps en Teléfonos</span>
                       <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20">
@@ -1527,7 +1527,7 @@ export default function SuperAdminDashboard({ superKey }) {
                   </div>
 
                   {/* 3. Clientes Registrados */}
-                  <div className="bg-zinc-900/80 border border-zinc-800/90 rounded-2xl p-4 flex flex-col justify-between hover:border-blue-500/40 transition-colors">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col justify-between hover:border-blue-500/40 transition-colors">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Total Clientes</span>
                       <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center border border-blue-500/20">
@@ -1546,7 +1546,7 @@ export default function SuperAdminDashboard({ superKey }) {
                   </div>
 
                   {/* 4. Tasa de Adopción */}
-                  <div className="bg-zinc-900/80 border border-zinc-800/90 rounded-2xl p-4 flex flex-col justify-between hover:border-purple-500/40 transition-colors">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col justify-between hover:border-purple-500/40 transition-colors">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Adopción de App</span>
                       <div className="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center border border-purple-500/20">
