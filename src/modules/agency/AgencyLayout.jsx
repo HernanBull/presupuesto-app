@@ -5,6 +5,7 @@ import {
   Sun, Moon, Truck, Menu, X
 } from 'lucide-react';
 import { clearAgencySession } from './services/agencyService';
+import { supabase } from '../../supabaseClient';
 
 const NAV_ITEMS = [
   { to: '/agencia/dashboard', label: 'Inicio', fullLabel: 'Panel Operativo', icon: LayoutDashboard },
@@ -28,7 +29,8 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
     });
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await supabase.auth.signOut(); } catch {}
     clearAgencySession();
     if (onLogout) onLogout();
     navigate('/agencia/login', { replace: true });

@@ -8,6 +8,7 @@ import AgencyDispatchPage from './pages/AgencyDispatchPage';
 import AgencyDriversPage from './pages/AgencyDriversPage';
 import AgencyTariffsPage from './pages/AgencyTariffsPage';
 import { getAgencySession, clearAgencySession, fetchAgencyById } from './services/agencyService';
+import { supabase } from '../../supabaseClient';
 
 export default function AgencyRouter() {
   const [session, setSession] = useState(() => getAgencySession());
@@ -23,8 +24,33 @@ export default function AgencyRouter() {
       }
       setLoading(true);
       try {
+        // Verificación estricta: debe existir sesión válida de Supabase Auth
+        const { data: authData } = await supabase.auth.getUser();
+        const authUser = authData?.user;
+        if (!authUser) {
+          clearAgencySession();
+          setSession(null);
+          setAgency(null);
+          return;
+        }
+
+        const { data: agencyUser } = await supabase
+          .from('delivery_agency_users')
+          .select('id, agency_id, is_active')
+          .eq('agency_id', session.agencyId)
+          .ilike('email', authUser.email || '')
+          .eq('is_active', true)
+          .maybeSingle();
+
+        if (!agencyUser) {
+          clearAgencySession();
+          setSession(null);
+          setAgency(null);
+          return;
+        }
+
         const data = await fetchAgencyById(session.agencyId);
-        if (!data) {
+        if (!data || data.is_active === false) {
           clearAgencySession();
           setSession(null);
           setAgency(null);

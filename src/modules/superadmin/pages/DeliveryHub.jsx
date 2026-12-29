@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Building2, Truck, Crown, Bot } from 'lucide-react';
+import { Building2, Truck, Crown, Bot, Lock } from 'lucide-react';
 import DeliveryAgenciesManager from './DeliveryAgenciesManager';
 import DeliveryFleetDashboard from './DeliveryFleetDashboard';
 import AgencySuperuserManager from './AgencySuperuserManager';
+import AgencyAccessManager from './AgencyAccessManager';
 import BotControlPanel from './BotControlPanel';
 
 const SUB_TABS = [
   { id: 'agencies', label: 'Agencias', fullLabel: 'Agencias & Grupos', icon: Building2 },
+  { id: 'access', label: 'Accesos Web', fullLabel: 'Accesos Web', icon: Lock },
   { id: 'fleet', label: 'Flota', fullLabel: 'Flota & Viajes', icon: Truck },
   { id: 'superusers', label: 'Directivos', fullLabel: 'Presidentes & Directivos', icon: Crown },
   { id: 'bot', label: 'Bot & Logs', fullLabel: 'Bot & Logs', icon: Bot }
@@ -56,6 +58,9 @@ export default function DeliveryHub() {
       {/* Contenido único por sub-pestaña */}
       {subTab === 'agencies' && (
         <DeliveryAgenciesManager onAgenciesChange={setAgencies} />
+      )}
+      {subTab === 'access' && (
+        <AgencyAccessManager agenciesProp={agencies.length > 0 ? agencies : null} />
       )}
       {subTab === 'fleet' && (
         <DeliveryFleetDashboard agenciesProp={agencies.length > 0 ? agencies : null} />
