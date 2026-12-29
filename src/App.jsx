@@ -17,6 +17,7 @@ import { ArrowLeft } from 'lucide-react';
 import PresupuestoDashboard from './modules/presupuesto/pages/PresupuestoDashboard';
 import EcommerceRouter from './modules/ecommerce/EcommerceRouter';
 import DeliveryRouter from './modules/delivery/DeliveryRouter';
+import AgencyRouter from './modules/agency/AgencyRouter';
 import { startTelegramEngine } from './modules/delivery/utils/telegramService';
 
 import SuperAdminRouter from './modules/superadmin/SuperAdminRouter';
@@ -30,11 +31,12 @@ function App() {
 
   // Aislar módulos para pruebas sin autenticación
   const isDeliveryRoute = window.location.pathname.startsWith('/delivery');
+  const isAgencyRoute = window.location.pathname.startsWith('/agencia');
   const isSuperAdminRoute = window.location.pathname.startsWith('/axs-vault-99xqz');
   const isPresupuestoRoute = window.location.pathname.startsWith('/presupuesto');
 
   // El E-commerce ahora es el core de la aplicación (Directorio Raíz)
-  const isEcommerceRoute = !isDeliveryRoute && !isSuperAdminRoute && !isPresupuestoRoute;
+  const isEcommerceRoute = !isDeliveryRoute && !isAgencyRoute && !isSuperAdminRoute && !isPresupuestoRoute;
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -66,7 +68,7 @@ function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  if (authLoading && !isEcommerceRoute && !isDeliveryRoute) {
+  if (authLoading && !isEcommerceRoute && !isDeliveryRoute && !isAgencyRoute) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600"></div>
@@ -108,6 +110,19 @@ function App() {
 
 
 
+  if (isAgencyRoute) {
+    return (
+      <>
+        <AppToaster />
+        <BrowserRouter>
+          <Routes>
+            <Route path="/agencia/*" element={<AgencyRouter />} />
+          </Routes>
+        </BrowserRouter>
+      </>
+    );
+  }
+
   if (isSuperAdminRoute) {
     return (
       <>
@@ -139,7 +154,7 @@ function App() {
     }
     // Axon Market es la página principal del MVP.
     // La LandingPage queda oculta; redirigimos al marketplace público.
-    if (!isEcommerceRoute && !isDeliveryRoute && !isSuperAdminRoute) {
+    if (!isEcommerceRoute && !isDeliveryRoute && !isAgencyRoute && !isSuperAdminRoute) {
       window.location.replace('/');
       return <div style={{ minHeight: '100vh', background: '#000' }} />;
     }

@@ -465,25 +465,52 @@ export default function LogisticsAgenciesPage() {
                     )}
                   </div>
 
-                  {/* Bloque de Tarifa por Viaje */}
-                  <div className="bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl p-3.5">
+                  {/* Bloque de Tarifa por Viaje (Moto y Carro) */}
+                  <div className="bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl p-3.5 space-y-2">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                        Tarifa Base / Viaje
+                        🏍️ Moto (Base)
                       </span>
-                      {hasFee ? (
-                        <span className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-400">
-                          ${fee.toFixed(2)} <span className="text-xs font-sans font-bold text-slate-500">USD</span>
+                      {(Number(agency.moto_base_fee) || Number(agency.base_fee)) > 0 ? (
+                        <span className="text-lg font-black font-mono text-emerald-700 dark:text-emerald-400">
+                          ${Number(agency.moto_base_fee || agency.base_fee).toFixed(2)} <span className="text-[10px] font-sans font-bold text-slate-500">USD</span>
                         </span>
                       ) : (
                         <span className="text-xs font-bold text-slate-500">Por definir</span>
                       )}
                     </div>
-                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                      <span>Tarifas por zona / km</span>
-                      <span className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400">
-                        <Clock size={11} /> Próximamente
-                      </span>
+                    {agency.car_enabled && (
+                      <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-zinc-800">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                          🚗 Carro (Base)
+                        </span>
+                        <span className="text-base font-black font-mono text-blue-600 dark:text-blue-400">
+                          ${Number(agency.car_base_fee || 4).toFixed(2)} <span className="text-[10px] font-sans font-bold text-slate-500">USD</span>
+                        </span>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-zinc-400">
+                      {Array.isArray(agency.rate_card) && agency.rate_card.length > 0 ? (
+                        <div className="space-y-1">
+                          <span className="font-bold text-slate-700 dark:text-zinc-300 block">
+                            Tarifas por sector ({agency.rate_card.length}):
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {agency.rate_card.slice(0, 4).map((z, idx) => (
+                              <span key={idx} className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 font-mono text-[10px]">
+                                {z.zone}: ${Number(z.moto_price || 0).toFixed(2)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between">
+                          <span>Tarifas por zona / km</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400">
+                            <Clock size={11} /> Próximamente
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
