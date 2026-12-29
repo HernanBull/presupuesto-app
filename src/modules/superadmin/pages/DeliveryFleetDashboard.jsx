@@ -120,7 +120,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
       case 'disponible': return 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20';
       case 'ocupado': return 'text-red-500 bg-red-500/10 border-red-500/20';
       case 'accidentado': return 'text-amber-500 bg-amber-500/10 border-amber-500/20';
-      default: return 'text-zinc-400 bg-zinc-800 border-white/5';
+      default: return 'text-[#555555] bg-[#F3F4F6] border-[#E5E7EB]';
     }
   };
 
@@ -154,14 +154,14 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Filtro Global / por Agencia */}
       {agencies.length > 0 && (
-        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs font-black uppercase tracking-widest text-zinc-400">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-black uppercase tracking-widest text-[#555555]">
             Vista de Flota por Agencia Aliada
           </div>
           <select
             value={selectedAgencyId}
             onChange={e => setSelectedAgencyId(e.target.value)}
-            className="bg-zinc-950 border border-white/10 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500/50 cursor-pointer"
+            className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl px-4 py-2 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/50 cursor-pointer"
           >
             <option value="all">🌐 Todas las Agencias ({drivers.length} choferes)</option>
             {agencies.map(ag => (
@@ -175,53 +175,53 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10 text-emerald-500"><Users size={64} /></div>
-          <h3 className="text-zinc-400 text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
+          <h3 className="text-[#555555] text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-emerald-500"></div> Disponibles
           </h3>
-          <p className="text-3xl font-black text-white">{disponiblesCount}</p>
+          <p className="text-3xl font-black text-[#111111]">{disponiblesCount}</p>
         </div>
-        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10 text-red-500"><Truck size={64} /></div>
-          <h3 className="text-zinc-400 text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
+          <h3 className="text-[#555555] text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-red-500"></div> Ocupados
           </h3>
-          <p className="text-3xl font-black text-white">{ocupadosCount}</p>
+          <p className="text-3xl font-black text-[#111111]">{ocupadosCount}</p>
         </div>
-        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10 text-amber-500"><AlertTriangle size={64} /></div>
-          <h3 className="text-zinc-400 text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
+          <h3 className="text-[#555555] text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-zinc-500"></div> Inactivos / Desc.
           </h3>
-          <p className="text-3xl font-black text-white">{inactivosCount}</p>
+          <p className="text-3xl font-black text-[#111111]">{inactivosCount}</p>
         </div>
-        <div className="bg-zinc-900 border border-white/5 rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 flex flex-col justify-center relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-10 text-indigo-500"><Activity size={64} /></div>
-          <h3 className="text-zinc-400 text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
+          <h3 className="text-[#555555] text-xs font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
             <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div> Viajes en Curso
           </h3>
-          <p className="text-3xl font-black text-white">{scopedTrips.length}</p>
+          <p className="text-3xl font-black text-[#111111]">{scopedTrips.length}</p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Columna Izquierda: Tabla de Repartidores */}
-        <div className="lg:col-span-2 bg-zinc-900 border border-white/5 rounded-3xl p-6">
+        <div className="lg:col-span-2 bg-white border border-[#E5E7EB] rounded-3xl p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
-              <h2 className="text-lg font-bold text-white uppercase tracking-widest flex items-center gap-2">
+              <h2 className="text-lg font-bold text-[#111111] uppercase tracking-widest flex items-center gap-2">
                 <Users className="text-red-500" /> Flota Registrada
               </h2>
             </div>
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={16} />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" size={16} />
               <input 
                 type="text" 
                 placeholder="Buscar repartidor..." 
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10 pr-4 py-2 bg-zinc-950 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:border-red-500/50 w-full sm:w-64"
+                className="pl-10 pr-4 py-2 bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl text-sm text-[#111111] focus:outline-none focus:border-red-500/50 w-full sm:w-64"
               />
             </div>
           </div>
@@ -229,21 +229,21 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
           {/* Mobile Cards */}
           <div className="md:hidden flex flex-col gap-4 mt-4">
             {filteredDrivers.map(driver => (
-              <div key={driver.id} className={`bg-zinc-950 border border-white/5 rounded-2xl p-4 flex flex-col gap-3 ${driver.banned ? 'opacity-50' : ''}`}>
+              <div key={driver.id} className={`bg-[#F8F9FA] border border-[#E5E7EB] rounded-2xl p-4 flex flex-col gap-3 ${driver.banned ? 'opacity-50' : ''}`}>
                 <div className="flex items-center gap-3">
                   <div className="relative group/avatar">
-                    <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-white border border-white/10 shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-[#F3F4F6] flex items-center justify-center font-bold text-[#111111] border border-[#E5E7EB] shrink-0">
                       {(driver.name || '?').charAt(0)}
                     </div>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold text-white text-sm truncate">{driver.name}</p>
-                    <p className="text-xs text-zinc-500 font-mono">{driver.driver_code}</p>
+                    <p className="font-bold text-[#111111] text-sm truncate">{driver.name}</p>
+                    <p className="text-xs text-[#6B7280] font-mono">{driver.driver_code}</p>
                   </div>
                   <button 
                     type="button"
                     onClick={() => handleDeleteDriver(driver.id, driver.name)}
-                    className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 border border-red-500/20 transition-all cursor-pointer shrink-0"
+                    className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer shrink-0"
                     title="Eliminar repartidor"
                   >
                     <Trash2 size={15} />
@@ -251,15 +251,15 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                 </div>
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <div>
-                    <p className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold">Agencia</p>
-                    <p className="text-sm text-white">{driver.agencia || 'Independiente'}</p>
+                    <p className="text-[10px] text-[#6B7280] uppercase tracking-widest font-bold">Agencia</p>
+                    <p className="text-sm text-[#111111]">{driver.agencia || 'Independiente'}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] text-zinc-500 uppercase tracking-widest font-bold">Vehículo</p>
-                    <p className="text-xs text-zinc-400">{driver.moto} {driver.placa && `- ${driver.placa}`}</p>
+                    <p className="text-[10px] text-[#6B7280] uppercase tracking-widest font-bold">Vehículo</p>
+                    <p className="text-xs text-[#555555]">{driver.moto} {driver.placa && `- ${driver.placa}`}</p>
                   </div>
                 </div>
-                <div className="flex items-center justify-between border-t border-white/5 pt-3 mt-1">
+                <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-3 mt-1">
                   <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold border uppercase tracking-wider ${getStatusColor(driver.status || 'descansando')}`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${getStatusDot(driver.status || 'descansando')}`}></span>
                     {driver.status || 'DESCANSANDO'}
@@ -267,7 +267,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                   <select 
                     value={driver.status || 'descansando'}
                     onChange={(e) => handleChangeStatus(driver.id, e.target.value)}
-                    className="bg-zinc-900 border border-white/10 text-white text-[10px] uppercase font-bold tracking-widest rounded-lg px-2 py-1.5 outline-none cursor-pointer"
+                    className="bg-white border border-[#E5E7EB] text-[#111111] text-[10px] uppercase font-bold tracking-widest rounded-lg px-2 py-1.5 outline-none cursor-pointer"
                   >
                     <option value="disponible">Disponible</option>
                     <option value="ocupado">Ocupado</option>
@@ -278,7 +278,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
               </div>
             ))}
             {filteredDrivers.length === 0 && (
-              <div className="py-8 text-center text-zinc-500 text-sm border border-white/5 rounded-xl">No se encontraron repartidores</div>
+              <div className="py-8 text-center text-[#6B7280] text-sm border border-[#E5E7EB] rounded-xl">No se encontraron repartidores</div>
             )}
           </div>
 
@@ -286,20 +286,20 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
           <div className="hidden md:block overflow-x-auto mt-4">
             <table className="w-full text-left border-collapse min-w-[600px]">
               <thead>
-                <tr className="border-b border-white/10">
-                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Repartidor</th>
-                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500">Agencia / Vehículo</th>
-                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500 text-center">Estado</th>
-                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-zinc-500 text-right">Acciones</th>
+                <tr className="border-b border-[#E5E7EB]">
+                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-[#6B7280]">Repartidor</th>
+                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-[#6B7280]">Agencia / Vehículo</th>
+                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-[#6B7280] text-center">Estado</th>
+                  <th className="py-3 px-4 text-xs font-bold uppercase tracking-widest text-[#6B7280] text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredDrivers.map(driver => (
-                  <tr key={driver.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors ${driver.banned ? 'opacity-50' : ''}`}>
+                  <tr key={driver.id} className={`border-b border-[#E5E7EB] hover:bg-[#F3F4F6] transition-colors ${driver.banned ? 'opacity-50' : ''}`}>
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-3">
                         <div className="relative group/avatar">
-                          <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center font-bold text-white border border-white/10 shrink-0">
+                          <div className="w-10 h-10 rounded-full bg-[#F3F4F6] flex items-center justify-center font-bold text-[#111111] border border-[#E5E7EB] shrink-0">
                             {(driver.name || '?').charAt(0)}
                           </div>
                           <button
@@ -312,14 +312,14 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                           </button>
                         </div>
                         <div>
-                          <p className="font-bold text-white text-sm">{driver.name}</p>
-                          <p className="text-xs text-zinc-500 font-mono">{driver.driver_code}</p>
+                          <p className="font-bold text-[#111111] text-sm">{driver.name}</p>
+                          <p className="text-xs text-[#6B7280] font-mono">{driver.driver_code}</p>
                         </div>
                       </div>
                     </td>
                     <td className="py-4 px-4">
-                      <p className="text-sm text-white">{driver.agencia || 'Independiente'}</p>
-                      <p className="text-xs text-zinc-500">{driver.moto} {driver.placa && `- ${driver.placa}`}</p>
+                      <p className="text-sm text-[#111111]">{driver.agencia || 'Independiente'}</p>
+                      <p className="text-xs text-[#6B7280]">{driver.moto} {driver.placa && `- ${driver.placa}`}</p>
                     </td>
                     <td className="py-4 px-4 text-center">
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border uppercase tracking-wider ${getStatusColor(driver.status || 'descansando')}`}>
@@ -332,7 +332,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                         <select 
                           value={driver.status || 'descansando'}
                           onChange={(e) => handleChangeStatus(driver.id, e.target.value)}
-                          className="bg-zinc-950 border border-white/10 text-white text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer hover:border-white/20"
+                          className="bg-[#F8F9FA] border border-[#E5E7EB] text-[#111111] text-xs rounded-lg px-2 py-1.5 outline-none cursor-pointer hover:border-white/20"
                         >
                           <option value="disponible">Disponible</option>
                           <option value="ocupado">Ocupado</option>
@@ -342,7 +342,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                         <button
                           type="button"
                           onClick={() => handleDeleteDriver(driver.id, driver.name)}
-                          className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 border border-red-500/20 transition-all cursor-pointer"
+                          className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-[#E53935] hover:text-red-700 border border-red-500/20 transition-all cursor-pointer"
                           title="Eliminar repartidor de la flota"
                         >
                           <Trash2 size={14} />
@@ -353,7 +353,7 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                 ))}
                 {filteredDrivers.length === 0 && (
                   <tr>
-                    <td colSpan="4" className="py-8 text-center text-zinc-500 text-sm">No se encontraron repartidores</td>
+                    <td colSpan="4" className="py-8 text-center text-[#6B7280] text-sm">No se encontraron repartidores</td>
                   </tr>
                 )}
               </tbody>
@@ -362,14 +362,14 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
         </div>
 
         {/* Columna Derecha: Viajes Activos */}
-        <div className="bg-zinc-900 border border-white/5 rounded-3xl p-6 flex flex-col h-full">
-          <h2 className="text-lg font-bold text-white uppercase tracking-widest flex items-center gap-2 mb-6">
+        <div className="bg-white border border-[#E5E7EB] rounded-3xl p-6 flex flex-col h-full">
+          <h2 className="text-lg font-bold text-[#111111] uppercase tracking-widest flex items-center gap-2 mb-6">
             <Activity className="text-indigo-500" /> Viajes en Curso
           </h2>
           
           <div className="flex-1 overflow-y-auto pr-2 space-y-4 max-h-[600px]">
             {scopedTrips.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-zinc-500 py-10">
+              <div className="h-full flex flex-col items-center justify-center text-[#6B7280] py-10">
                 <CheckCircle2 size={40} className="mb-3 opacity-20" />
                 <p className="text-sm">Todo tranquilo en las calles.</p>
               </div>
@@ -381,34 +381,34 @@ export default function DeliveryFleetDashboard({ agenciesProp = null }) {
                 const driverObj = drivers.find(d => d.id === trip.driver_id);
                 
                 return (
-                  <div key={trip.order_id} className={`p-4 rounded-2xl border relative overflow-hidden ${isDelayed ? 'bg-red-500/10 border-red-500/30' : 'bg-zinc-950 border-white/10'}`}>
+                  <div key={trip.order_id} className={`p-4 rounded-2xl border relative overflow-hidden ${isDelayed ? 'bg-red-500/10 border-red-500/30' : 'bg-[#F8F9FA] border-[#E5E7EB]'}`}>
                     {isDelayed && (
                       <div className="absolute top-0 right-0 left-0 h-1 bg-red-500 animate-pulse"></div>
                     )}
                     <div className="flex justify-between items-start mb-3">
                       <div>
-                        <span className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Pedido</span>
-                        <p className="text-white font-mono font-bold">#{trip.order_id}</p>
+                        <span className="text-xs font-bold text-[#555555] uppercase tracking-widest">Pedido</span>
+                        <p className="text-[#111111] font-mono font-bold">#{trip.order_id}</p>
                       </div>
-                      <div className={`flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-lg ${isDelayed ? 'bg-red-500/20 text-red-400' : 'bg-indigo-500/20 text-indigo-400'}`}>
+                      <div className={`flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-lg ${isDelayed ? 'bg-red-500/20 text-[#E53935]' : 'bg-indigo-500/20 text-indigo-700'}`}>
                         <Clock size={14} />
                         {diffMinutes} min
                       </div>
                     </div>
                     <div className="space-y-2 text-sm">
-                      <div className="flex items-center gap-2 text-zinc-300">
-                        <Truck size={14} className="text-zinc-500" />
+                      <div className="flex items-center gap-2 text-[#333333]">
+                        <Truck size={14} className="text-[#6B7280]" />
                         <span className="font-medium">{driverObj ? driverObj.name : trip.driver_id}</span>
                       </div>
-                      <div className="flex items-center gap-2 text-zinc-300">
-                        <Users size={14} className="text-zinc-500" />
+                      <div className="flex items-center gap-2 text-[#333333]">
+                        <Users size={14} className="text-[#6B7280]" />
                         <span className="truncate">{trip.customer_name || 'Cliente'}</span>
                       </div>
                     </div>
-                    <div className="mt-4 pt-4 border-t border-white/5 flex justify-end">
+                    <div className="mt-4 pt-4 border-t border-[#E5E7EB] flex justify-end">
                       <button 
                         onClick={() => handleAbortTrip(trip.order_id)}
-                        className="text-xs font-bold text-red-400 hover:text-white hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-2"
+                        className="text-xs font-bold text-[#E53935] hover:text-white hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-2"
                       >
                         <X size={14} /> Abortar
                       </button>

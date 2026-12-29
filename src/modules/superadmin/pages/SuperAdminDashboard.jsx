@@ -1282,36 +1282,28 @@ export default function SuperAdminDashboard({ superKey }) {
   );
 
   return (
-    <div className="superadmin-container min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
-      {/* Header */}
-      <header className="bg-white border-b border-slate-200 px-8 py-5 flex items-center justify-between sticky top-0 z-40 shadow-xs">
-        <div className="flex items-center gap-4">
-          <div className="p-2.5 bg-red-50 text-red-600 rounded-xl border border-red-200 shadow-xs">
-            <ShieldAlert size={24} />
-          </div>
+    <div className="superadmin-container min-h-screen bg-[#F8F9FA] text-[#111111] font-sans flex flex-col">
+      {/* Header limpio estilo AxonMarket */}
+      <header className="bg-white border-b border-[#E5E7EB] px-4 sm:px-8 py-4 flex items-center justify-between sticky top-0 z-40">
+        <div className="flex items-center gap-3.5">
+          <img
+            src="/axonmarket-logo-icon.png"
+            alt="AxonMarket"
+            className="w-10 h-10 rounded-xl object-contain bg-white border border-[#E5E7EB] p-1 shrink-0"
+          />
           <div>
-            <h1 className="text-xl font-black uppercase tracking-widest text-slate-950">Super Admin</h1>
-            <p className="text-xs text-red-600 font-black tracking-widest uppercase">Centro Analítico y Control</p>
+            <h1 className="text-lg sm:text-xl font-black uppercase tracking-wider text-[#111111] leading-tight">
+              AxonMarket <span className="text-[#E53935]">Admin</span>
+            </h1>
+            <p className="text-[11px] text-[#555555] font-semibold tracking-wide">
+              Centro Analítico y Control
+            </p>
           </div>
         </div>
         <div className="flex items-center gap-3">
           <button 
-            onClick={() => { setIsKeyModalOpen(true); setKeyError(''); setNewKeyInput(''); }}
-            className="p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-700 hover:text-slate-950 hover:bg-slate-200 transition-colors shadow-xs"
-            title="Cambiar Clave Maestra"
-          >
-            <Key size={18} />
-          </button>
-          <button 
-            onClick={() => { setIs2faModalOpen(true); fetch2FaSetup(); }}
-            className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-600 hover:bg-indigo-100 transition-colors shadow-xs"
-            title="Configurar Google Authenticator (2FA)"
-          >
-            <QrCode size={18} />
-          </button>
-          <button 
             onClick={() => { localStorage.removeItem('superadmin_key'); window.location.reload(); }}
-            className="px-4 py-2.5 bg-slate-100 border border-slate-300 rounded-full text-xs font-black text-slate-700 hover:text-slate-950 hover:bg-slate-200 transition-colors uppercase tracking-widest shadow-xs"
+            className="px-4 py-2 bg-[#F3F4F6] border border-[#E5E7EB] rounded-full text-xs font-bold text-[#111111] hover:bg-[#111111] hover:text-white transition-colors uppercase tracking-wider cursor-pointer"
           >
             Cerrar Sesión
           </button>
@@ -1319,94 +1311,94 @@ export default function SuperAdminDashboard({ superKey }) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 p-8 max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-4 sm:p-8 max-w-7xl mx-auto w-full">
         
-        {/* Tabs */}
-        <div className="flex gap-4 mb-8 overflow-x-auto pb-2 scrollbar-hide">
+        {/* Tabs compactas y completas (sin cortes) */}
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-1.5 mb-8 flex flex-wrap items-center gap-1.5 shadow-xs">
           <button 
             onClick={() => setActiveTab('dashboard')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'dashboard' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'dashboard' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <BarChart3 size={18} /> Dashboard
+            <BarChart3 size={15} /> Dashboard
           </button>
           <button 
             onClick={() => setActiveTab('monitor')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'monitor' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'monitor' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <Radio size={18} /> Monitor
+            <Radio size={15} /> Monitor
           </button>
           <button 
             onClick={() => setActiveTab('delivery')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'delivery' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'delivery' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <Truck size={18} /> Delivery
+            <Truck size={15} /> Delivery
           </button>
           <button 
             onClick={() => setActiveTab('subscriptions')}
-            className={`min-w-[160px] flex-1 py-4 px-3 rounded-2xl flex items-center justify-center gap-2.5 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer relative ${
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'subscriptions' 
-                ? 'bg-emerald-600 text-white shadow-[0_0_20px_rgba(16,185,129,0.35)]' 
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+                ? 'bg-[#E53935] text-white shadow-xs' 
+                : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <CreditCard size={18} /> 
+            <CreditCard size={15} /> 
             <span>Suscripciones & BNC</span>
             {pendingPaymentsCount > 0 && (
-              <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full animate-pulse shadow-sm">
+              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === 'subscriptions' ? 'bg-white text-[#E53935]' : 'bg-[#E53935] text-white'}`}>
                 {pendingPaymentsCount}
               </span>
             )}
           </button>
           <button 
             onClick={() => setActiveTab('pending_merchants')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'pending_merchants' ? 'bg-blue-600 text-white shadow-[0_0_20px_rgba(37,99,235,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'pending_merchants' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <ShieldAlert size={18} /> Pre-registros
+            <ShieldAlert size={15} /> Pre-registros
           </button>
           <button 
             onClick={() => setActiveTab('merchants')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'merchants' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'merchants' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <Store size={18} /> Tiendas
+            <Store size={15} /> Tiendas
           </button>
           <button 
             onClick={() => setActiveTab('billing')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'billing' ? 'bg-amber-600 text-white shadow-[0_0_20px_rgba(217,119,6,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'billing' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <span className="text-amber-500">💸</span> Facturación
+            <CreditCard size={15} /> Facturación
           </button>
           <button 
             onClick={() => setActiveTab('customers')}
-            className={`min-w-[140px] flex-1 py-4 px-2 rounded-2xl flex items-center justify-center gap-3 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'customers' ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.3)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'customers' ? 'bg-[#E53935] text-white shadow-xs' : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <Users size={18} /> Clientes
+            <Users size={15} /> Clientes
           </button>
           <button 
             onClick={() => setActiveTab('vip_waitlist')}
-            className={`min-w-[150px] flex-1 py-4 px-3 rounded-2xl flex items-center justify-center gap-2.5 font-bold uppercase tracking-widest text-[10px] sm:text-xs transition-all whitespace-nowrap cursor-pointer relative ${
+            className={`px-3.5 py-2.5 rounded-xl flex items-center gap-2 font-bold uppercase tracking-wider text-[11px] transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'vip_waitlist' 
-                ? 'bg-orange-600 text-white shadow-[0_0_20px_rgba(234,88,12,0.35)]' 
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-950 border border-slate-200/90 shadow-xs'
+                ? 'bg-[#E53935] text-white shadow-xs' 
+                : 'text-[#555555] hover:bg-[#F3F4F6] hover:text-[#111111]'
             }`}
           >
-            <Crown size={18} className={activeTab === 'vip_waitlist' ? 'text-white' : 'text-orange-500'} /> 
+            <Crown size={15} /> 
             <span>Club VIP</span>
             {vipWaitlist.length > 0 && (
-              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs ${activeTab === 'vip_waitlist' ? 'bg-white text-orange-600' : 'bg-orange-500 text-white'}`}>
+              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === 'vip_waitlist' ? 'bg-white text-[#E53935]' : 'bg-[#111111] text-white'}`}>
                 {vipWaitlist.length}
               </span>
             )}
@@ -1425,28 +1417,24 @@ export default function SuperAdminDashboard({ superKey }) {
               {/* ══════════════════════════════════════════════════════════════════════════════════
                   PANEL SUPERIOR DE MONITOREO DE TRÁFICO Y ADOPCIÓN EN VIVO (APP & CLIENTES)
               ══════════════════════════════════════════════════════════════════════════════════ */}
-              <div className="bg-gradient-to-br from-slate-950 via-zinc-900 to-slate-900 text-white rounded-3xl p-5 sm:p-7 border border-slate-800 shadow-xl relative overflow-hidden">
-                {/* Fondo con brillo sutil */}
-                <div className="absolute top-0 right-0 w-96 h-96 bg-red-600/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
-                <div className="absolute bottom-0 left-0 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20"></div>
-
+              <div className="bg-white text-[#111111] rounded-3xl p-5 sm:p-7 border border-[#E5E7EB] shadow-xs relative overflow-hidden">
                 {/* Encabezado del Panel */}
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-zinc-800/80">
+                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E5E7EB]">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center shrink-0 shadow-inner">
-                      <Radio size={24} className="animate-pulse text-red-500" />
+                    <div className="w-12 h-12 rounded-2xl bg-red-50 text-[#E53935] border border-red-200 flex items-center justify-center shrink-0">
+                      <Radio size={24} className="animate-pulse" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-[#2E7D32] border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D32] animate-pulse"></span>
                           En Vivo
                         </span>
-                        <h2 className="text-base sm:text-lg font-black tracking-tight text-white uppercase">
+                        <h2 className="text-base sm:text-lg font-black tracking-tight text-[#111111] uppercase">
                           Monitoreo de Tráfico y Adopción de la App
                         </h2>
                       </div>
-                      <p className="text-xs text-zinc-400 mt-0.5">
+                      <p className="text-xs text-[#555555] mt-0.5">
                         Supervisa en tiempo real cuántos usuarios navegan, quiénes instalaron la app en su teléfono y la actividad de clientes.
                       </p>
                     </div>
@@ -1456,9 +1444,9 @@ export default function SuperAdminDashboard({ superKey }) {
                     <button
                       type="button"
                       onClick={() => setIsActivityExpanded(!isActivityExpanded)}
-                      className="px-3.5 py-2 bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs font-bold transition-all border border-zinc-700/80 flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      className="px-3.5 py-2 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111111] rounded-xl text-xs font-bold transition-all border border-[#E5E7EB] flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Users size={14} className="text-amber-400" />
+                      <Users size={14} className="text-[#E53935]" />
                       <span>{isActivityExpanded ? 'Ocultar Actividad' : 'Ver Clientes en Vivo'}</span>
                       {isActivityExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
@@ -1466,7 +1454,7 @@ export default function SuperAdminDashboard({ superKey }) {
                     <button
                       type="button"
                       onClick={fetchData}
-                      className="p-2 bg-zinc-800/90 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-xl transition-all border border-zinc-700/80 cursor-pointer shadow-xs"
+                      className="p-2 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111111] rounded-xl transition-all border border-[#E5E7EB] cursor-pointer"
                       title="Actualizar monitoreo"
                     >
                       <RefreshCw size={15} />

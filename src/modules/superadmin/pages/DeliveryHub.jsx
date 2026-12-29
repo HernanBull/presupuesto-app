@@ -18,19 +18,19 @@ export default function DeliveryHub() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto w-full">
-      {/* Encabezado unificado */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-zinc-900 border border-white/5 rounded-3xl p-5 sm:p-6">
+      {/* Encabezado unificado (estilo limpio AxonMarket) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-[#E5E7EB] rounded-3xl p-5 sm:p-6 shadow-xs">
         <div>
-          <h2 className="text-lg sm:text-xl font-black text-white uppercase tracking-wider">
-            Centro Unificado de Delivery — AxonMarket
+          <h2 className="text-lg sm:text-xl font-black text-[#111111] uppercase tracking-wider">
+            Centro Unificado de <span className="text-[#E53935]">Delivery</span>
           </h2>
-          <p className="text-zinc-400 text-xs sm:text-sm mt-0.5">
+          <p className="text-[#555555] text-xs sm:text-sm mt-0.5">
             Gestiona todas tus agencias aliadas, grupos de Telegram, repartidores, directivos y bot desde un solo lugar.
           </p>
         </div>
 
         {/* Sub-pestañas sin duplicados */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-hide">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F4F6] border border-[#E5E7EB] p-1 rounded-2xl">
           {SUB_TABS.map(({ id, label, icon: Icon }) => {
             const active = subTab === id;
             return (
@@ -38,10 +38,10 @@ export default function DeliveryHub() {
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`px-3.5 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer border ${
+                className={`px-3.5 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
                   active
-                    ? 'bg-red-600 text-white border-red-500 shadow-[0_0_20px_rgba(220,38,38,0.25)]'
-                    : 'bg-zinc-950 text-zinc-400 border-white/5 hover:text-white hover:border-white/15'
+                    ? 'bg-[#E53935] text-white shadow-xs'
+                    : 'text-[#555555] hover:bg-white hover:text-[#111111]'
                 }`}
               >
                 <Icon size={14} />
@@ -68,4 +68,3 @@ export default function DeliveryHub() {
     </div>
   );
 }
-

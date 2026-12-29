@@ -340,25 +340,25 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
   const activeCount = agencies.filter(a => a.is_active !== false).length;
 
   return (
-    <div className="bg-zinc-900 border border-white/5 rounded-3xl p-6 space-y-6">
+    <div className="bg-white border border-[#E5E7EB] rounded-3xl p-6 space-y-6">
       {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div className="flex items-center gap-3.5">
-          <div className="p-3 bg-indigo-500/10 text-indigo-400 rounded-2xl border border-indigo-500/20">
+          <div className="p-3 bg-indigo-500/10 text-indigo-700 rounded-2xl border border-indigo-500/20">
             <Building2 className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-black text-white uppercase tracking-wider">
+              <h2 className="text-lg font-black text-[#111111] uppercase tracking-wider">
                 Agencias Aliadas y Grupos de Telegram
               </h2>
-              <span className="bg-emerald-500/15 text-emerald-400 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-emerald-500/30 uppercase tracking-widest flex items-center gap-1">
+              <span className="bg-emerald-500/15 text-[#2E7D32] text-[10px] font-black px-2.5 py-0.5 rounded-full border border-emerald-500/30 uppercase tracking-widest flex items-center gap-1">
                 <Radio size={11} className="animate-pulse" />
                 {activeCount} {activeCount === 1 ? 'Grupo Activo' : 'Grupos Simultáneos'}
               </span>
             </div>
-            <p className="text-zinc-400 text-xs sm:text-sm mt-0.5">
-              El bot <b className="text-zinc-200">@DeliveryAxonbot</b> escucha y despacha simultáneamente en todas las agencias activas.
+            <p className="text-[#555555] text-xs sm:text-sm mt-0.5">
+              El bot <b className="text-[#111111]">@DeliveryAxonbot</b> escucha y despacha simultáneamente en todas las agencias activas.
             </p>
           </div>
         </div>
@@ -367,7 +367,7 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
           <button
             type="button"
             onClick={fetchAll}
-            className="p-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+            className="p-2.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#333333] rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold cursor-pointer"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             <span>Actualizar</span>
@@ -385,39 +385,39 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
 
       {/* Aviso si la tabla SQL aún no ha sido ejecutada */}
       {!tableReady && (
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-amber-200">
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-amber-900">
           ⚠️ <b>Modo compatibilidad activo:</b> Ejecuta el script SQL{' '}
-          <code className="bg-black/40 px-1.5 py-0.5 rounded text-amber-300">supabase/fase_multi_agency_telegram.sql</code>{' '}
-          en Supabase SQL Editor para habilitar la tabla dedicada <code className="bg-black/40 px-1.5 py-0.5 rounded">delivery_agencies</code>.
+          <code className="bg-[#F3F4F6] px-1.5 py-0.5 rounded text-amber-700">supabase/fase_multi_agency_telegram.sql</code>{' '}
+          en Supabase SQL Editor para habilitar la tabla dedicada <code className="bg-[#F3F4F6] px-1.5 py-0.5 rounded">delivery_agencies</code>.
         </div>
       )}
 
       {/* Guía rápida de Onboarding */}
-      <div className="bg-zinc-950/60 border border-indigo-500/20 rounded-2xl p-4 text-xs text-zinc-300 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-[#F8F9FA] border border-indigo-500/20 rounded-2xl p-4 text-xs text-[#333333] flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="space-y-1">
-          <p className="font-black uppercase tracking-wider text-indigo-400 text-[11px]">
+          <p className="font-black uppercase tracking-wider text-indigo-700 text-[11px]">
             Onboarding rápido de un nuevo aliado (menos de 2 min)
           </p>
           <p>
-            1. Crea el grupo en Telegram y agrega a <b className="text-white">@DeliveryAxonbot</b> como <b className="text-white">Administrador</b>.{' '}
-            2. Escribe <code className="bg-zinc-800 px-1.5 py-0.5 rounded text-amber-300 font-mono">/id_grupo</code> dentro del grupo para obtener su Chat ID (<code className="text-zinc-400">-100...</code>) y el User ID del presidente.{' '}
-            3. Regístralo aquí y pulsa <b className="text-white">Probar Conexión</b>.
+            1. Crea el grupo en Telegram y agrega a <b className="text-[#111111]">@DeliveryAxonbot</b> como <b className="text-[#111111]">Administrador</b>.{' '}
+            2. Escribe <code className="bg-[#F3F4F6] px-1.5 py-0.5 rounded text-amber-700 font-mono">/id_grupo</code> dentro del grupo para obtener su Chat ID (<code className="text-[#555555]">-100...</code>) y el User ID del presidente.{' '}
+            3. Regístralo aquí y pulsa <b className="text-[#111111]">Probar Conexión</b>.
           </p>
         </div>
       </div>
 
       {/* Formulario Crear / Editar Agencia */}
       {showForm && (
-        <form onSubmit={handleSave} className="bg-zinc-950/80 border border-indigo-500/30 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-white/5 pb-3">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-300 flex items-center gap-2">
+        <form onSubmit={handleSave} className="bg-[#F8F9FA] border border-indigo-500/30 rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-700 flex items-center gap-2">
               {form.id ? <Edit3 size={15} /> : <Plus size={15} />}
               <span>{form.id ? 'Editar Agencia Aliada' : 'Registrar Nueva Agencia / Grupo de Telegram'}</span>
             </h3>
             <button
               type="button"
               onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 cursor-pointer"
+              className="p-1.5 rounded-lg text-[#555555] hover:text-[#111111] hover:bg-[#E5E7EB] cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -425,98 +425,98 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Nombre de la Agencia *</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Nombre de la Agencia *</label>
               <input
                 type="text"
                 required
                 placeholder="Ej. Express Maracay"
                 value={form.name}
                 onChange={e => setForm({ ...form, name: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Telegram Group Chat ID *</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Telegram Group Chat ID *</label>
               <input
                 type="text"
                 required
                 placeholder="Ej. -1001234567890"
                 value={form.telegram_group_id}
                 onChange={e => setForm({ ...form, telegram_group_id: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] font-mono focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Código Corto</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Código Corto</label>
               <input
                 type="text"
                 placeholder="Ej. EXP-MCY"
                 value={form.code}
                 onChange={e => setForm({ ...form, code: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono uppercase focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] font-mono uppercase focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Ciudad Principal</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Ciudad Principal</label>
               <input
                 type="text"
                 placeholder="Ej. Maracay"
                 value={form.city}
                 onChange={e => setForm({ ...form, city: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Zonas de Cobertura (separadas por coma)</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Zonas de Cobertura (separadas por coma)</label>
               <input
                 type="text"
                 placeholder="Ej. Centro, Las Delicias, Base Aragua, El Limón"
                 value={form.coverage_zones}
                 onChange={e => setForm({ ...form, coverage_zones: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Presidente / Contacto Principal</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Presidente / Contacto Principal</label>
               <input
                 type="text"
                 placeholder="Ej. Carlos Pérez"
                 value={form.contact_name}
                 onChange={e => setForm({ ...form, contact_name: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-zinc-400 block mb-1">Teléfono Contacto</label>
+              <label className="text-[11px] font-bold text-[#555555] block mb-1">Teléfono Contacto</label>
               <input
                 type="text"
                 placeholder="Ej. 0412-1234567"
                 value={form.contact_phone}
                 onChange={e => setForm({ ...form, contact_phone: e.target.value })}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[11px] font-bold text-zinc-400 block mb-1">Tarifa Base ($)</label>
+                <label className="text-[11px] font-bold text-[#555555] block mb-1">Tarifa Base ($)</label>
                 <input
                   type="number"
                   step="0.1"
                   min="0"
                   value={form.base_fee}
                   onChange={e => setForm({ ...form, base_fee: e.target.value })}
-                  className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                  className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-zinc-400 block mb-1">Comisión (%)</label>
+                <label className="text-[11px] font-bold text-[#555555] block mb-1">Comisión (%)</label>
                 <input
                   type="number"
                   step="0.5"
@@ -524,14 +524,14 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                   max="100"
                   value={form.commission_pct}
                   onChange={e => setForm({ ...form, commission_pct: e.target.value })}
-                  className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500/60"
+                  className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-indigo-500/60"
                 />
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/5">
-            <div className="flex flex-wrap items-center gap-5 text-xs text-zinc-300">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#E5E7EB]">
+            <div className="flex flex-wrap items-center gap-5 text-xs text-[#333333]">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -556,7 +556,7 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
               <button
                 type="button"
                 onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
-                className="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold rounded-xl cursor-pointer"
+                className="px-4 py-2.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#333333] text-xs font-bold rounded-xl cursor-pointer"
               >
                 Cancelar
               </button>
@@ -575,12 +575,12 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
 
       {/* Lista de Agencias */}
       {loading ? (
-        <div className="py-10 text-center text-zinc-500 text-sm flex items-center justify-center gap-2">
+        <div className="py-10 text-center text-[#6B7280] text-sm flex items-center justify-center gap-2">
           <Loader2 size={18} className="animate-spin" />
           <span>Cargando agencias aliadas...</span>
         </div>
       ) : agencies.length === 0 ? (
-        <div className="bg-zinc-950/40 border border-white/5 rounded-2xl p-8 text-center text-zinc-500 text-sm">
+        <div className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-2xl p-8 text-center text-[#6B7280] text-sm">
           No hay agencias de delivery registradas todavía. Haz clic en <b>Nueva Agencia</b> para vincular tu primer grupo de Telegram.
         </div>
       ) : (
@@ -595,35 +595,35 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
             return (
               <div
                 key={agency.id || agency.telegram_group_id}
-                className={`bg-zinc-950/70 border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all ${
+                className={`bg-[#F8F9FA] border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all ${
                   agency.is_master
                     ? 'border-amber-500/40'
                     : isActive
-                      ? 'border-white/10 hover:border-indigo-500/30'
-                      : 'border-white/5 opacity-65'
+                      ? 'border-[#E5E7EB] hover:border-indigo-500/30'
+                      : 'border-[#E5E7EB] opacity-65'
                 }`}
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-black text-white text-sm sm:text-base truncate">{agency.name}</h3>
+                        <h3 className="font-black text-[#111111] text-sm sm:text-base truncate">{agency.name}</h3>
                         {agency.code && (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-white/10">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#333333] border border-[#E5E7EB]">
                             {agency.code}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                         {agency.is_master && (
-                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1">
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 border border-amber-500/30 flex items-center gap-1">
                             <Crown size={10} /> Maestra
                           </span>
                         )}
                         <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full border flex items-center gap-1 ${
                           isActive
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                            : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                            ? 'bg-emerald-500/10 text-[#2E7D32] border-emerald-500/30'
+                            : 'bg-[#F3F4F6] text-[#555555] border-[#E5E7EB]'
                         }`}>
                           {isActive ? <Radio size={10} /> : <PauseCircle size={10} />}
                           {isActive ? 'Escuchando' : 'Pausada'}
@@ -631,10 +631,10 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                         {testRes && (
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                             testRes.success && testRes.isAdmin
-                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                              ? 'bg-emerald-500/10 text-[#2E7D32] border-emerald-500/20'
                               : testRes.success
-                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                                : 'bg-red-500/10 text-red-400 border-red-500/20'
+                                ? 'bg-amber-500/10 text-amber-700 border-amber-500/20'
+                                : 'bg-red-500/10 text-[#E53935] border-red-500/20'
                           }`}>
                             {testRes.success ? (testRes.isAdmin ? 'Bot Admin OK' : 'Sin rol Admin') : 'Error enlace'}
                           </span>
@@ -643,14 +643,14 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                     </div>
                   </div>
 
-                  <div className="bg-black/40 border border-white/5 rounded-xl px-3 py-2 text-xs font-mono text-zinc-300 flex items-center justify-between gap-2">
-                    <span className="truncate">Chat ID: <b className="text-white">{agency.telegram_group_id}</b></span>
-                    <span className="text-zinc-500 shrink-0">${Number(agency.base_fee || 2).toFixed(2)}</span>
+                  <div className="bg-[#F3F4F6] border border-[#E5E7EB] rounded-xl px-3 py-2 text-xs font-mono text-[#333333] flex items-center justify-between gap-2">
+                    <span className="truncate">Chat ID: <b className="text-[#111111]">{agency.telegram_group_id}</b></span>
+                    <span className="text-[#6B7280] shrink-0">${Number(agency.base_fee || 2).toFixed(2)}</span>
                   </div>
 
                   {(agency.city || (agency.coverage_zones && agency.coverage_zones.length > 0)) && (
-                    <div className="flex items-start gap-1.5 text-xs text-zinc-400">
-                      <MapPin size={13} className="text-indigo-400 shrink-0 mt-0.5" />
+                    <div className="flex items-start gap-1.5 text-xs text-[#555555]">
+                      <MapPin size={13} className="text-indigo-700 shrink-0 mt-0.5" />
                       <span className="truncate">
                         {agency.city ? `${agency.city} — ` : ''}
                         {Array.isArray(agency.coverage_zones) ? agency.coverage_zones.join(', ') : ''}
@@ -658,28 +658,28 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                     </div>
                   )}
 
-                  <div className="flex items-center gap-4 text-[11px] text-zinc-400 pt-1">
+                  <div className="flex items-center gap-4 text-[11px] text-[#555555] pt-1">
                     <span className="flex items-center gap-1">
-                      <Users size={12} className="text-emerald-400" />
-                      <b className="text-zinc-200">{dCount}</b> choferes
+                      <Users size={12} className="text-[#2E7D32]" />
+                      <b className="text-[#111111]">{dCount}</b> choferes
                     </span>
                     <span className="flex items-center gap-1">
-                      <ShieldCheck size={12} className="text-amber-400" />
-                      <b className="text-zinc-200">{sCount}</b> directivos
+                      <ShieldCheck size={12} className="text-amber-700" />
+                      <b className="text-[#111111]">{sCount}</b> directivos
                     </span>
                     {agency.contact_name && (
-                      <span className="truncate">Contacto: <b className="text-zinc-200">{agency.contact_name}</b></span>
+                      <span className="truncate">Contacto: <b className="text-[#111111]">{agency.contact_name}</b></span>
                     )}
                   </div>
                 </div>
 
                 {/* Acciones */}
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/5 flex-wrap">
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E5E7EB] flex-wrap">
                   <button
                     type="button"
                     onClick={() => handleTestGroup(agency)}
                     disabled={isTesting}
-                    className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-indigo-300 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-white/5 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-indigo-700 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-[#E5E7EB] cursor-pointer disabled:opacity-50"
                   >
                     {isTesting ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                     <span>Probar Grupo</span>
@@ -690,7 +690,7 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                       <button
                         type="button"
                         onClick={() => handleSetMaster(agency)}
-                        className="p-2 bg-zinc-800 hover:bg-amber-500/15 text-zinc-400 hover:text-amber-400 rounded-xl border border-white/5 cursor-pointer"
+                        className="p-2 bg-[#F3F4F6] hover:bg-amber-500/15 text-[#555555] hover:text-amber-700 rounded-xl border border-[#E5E7EB] cursor-pointer"
                         title="Marcar como Agencia Maestra"
                       >
                         <Crown size={14} />
@@ -699,7 +699,7 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                     <button
                       type="button"
                       onClick={() => handleEdit(agency)}
-                      className="p-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl border border-white/5 cursor-pointer"
+                      className="p-2 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#333333] rounded-xl border border-[#E5E7EB] cursor-pointer"
                       title="Editar agencia"
                     >
                       <Edit3 size={14} />
@@ -709,8 +709,8 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                       onClick={() => handleToggleActive(agency)}
                       className={`p-2 rounded-xl border cursor-pointer ${
                         isActive
-                          ? 'bg-zinc-800 text-zinc-300 hover:text-amber-400 border-white/5'
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                          ? 'bg-[#F3F4F6] text-[#333333] hover:text-amber-700 border-[#E5E7EB]'
+                          : 'bg-emerald-500/10 text-[#2E7D32] border-emerald-500/20'
                       }`}
                       title={isActive ? 'Pausar escucha de este grupo' : 'Activar escucha de este grupo'}
                     >
@@ -720,7 +720,7 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
                       <button
                         type="button"
                         onClick={() => handleDelete(agency)}
-                        className="p-2 bg-zinc-800 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 rounded-xl border border-white/5 cursor-pointer"
+                        className="p-2 bg-[#F3F4F6] text-[#555555] hover:text-[#E53935] hover:bg-red-500/10 rounded-xl border border-[#E5E7EB] cursor-pointer"
                         title="Eliminar agencia"
                       >
                         <Trash2 size={14} />

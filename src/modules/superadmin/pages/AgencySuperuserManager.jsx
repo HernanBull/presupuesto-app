@@ -258,24 +258,24 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
   }
 
   return (
-    <div className="bg-zinc-900 border border-white/5 rounded-3xl p-6 space-y-6">
+    <div className="bg-white border border-[#E5E7EB] rounded-3xl p-6 space-y-6">
       
       {/* Encabezado */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/5 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5E7EB] pb-5">
         <div className="flex items-center gap-3.5">
-          <div className="p-3 bg-amber-500/10 text-amber-400 rounded-2xl border border-amber-500/20 shadow-sm">
+          <div className="p-3 bg-amber-500/10 text-amber-700 rounded-2xl border border-amber-500/20 shadow-sm">
             <Crown className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-black text-white uppercase tracking-wider">
+              <h2 className="text-lg font-black text-[#111111] uppercase tracking-wider">
                 Directores y Superusuarios de Agencia
               </h2>
-              <span className="bg-amber-500/20 text-amber-400 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-500/30 uppercase tracking-widest">
+              <span className="bg-amber-500/20 text-amber-700 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-500/30 uppercase tracking-widest">
                 Multi-Agencia
               </span>
             </div>
-            <p className="text-zinc-400 text-xs sm:text-sm mt-0.5">
+            <p className="text-[#555555] text-xs sm:text-sm mt-0.5">
               Otorga control y monitoreo total del delivery en tiempo real dentro del Bot de Telegram.
             </p>
           </div>
@@ -283,7 +283,7 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
 
         <button 
           onClick={fetchSuperusers}
-          className="p-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl transition-colors flex items-center justify-center gap-1.5 text-xs font-bold self-start sm:self-auto cursor-pointer"
+          className="p-2.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#333333] rounded-xl transition-colors flex items-center justify-center gap-1.5 text-xs font-bold self-start sm:self-auto cursor-pointer"
           title="Refrescar lista"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -292,135 +292,135 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
       </div>
 
       {/* Guía Operativa Desglosada: Bot de Telegram de Delivery (@DeliveryAxonbot) */}
-      <div className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-zinc-950 border border-amber-500/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+      <div className="bg-gradient-to-br from-[#F8F9FA] via-white to-[#F8F9FA] border border-amber-500/30 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
           <div className="flex items-center gap-2.5">
             <span className="text-xl">🤖</span>
-            <h3 className="text-sm sm:text-base font-black text-white uppercase tracking-wider">
+            <h3 className="text-sm sm:text-base font-black text-[#111111] uppercase tracking-wider">
               Guía de Operaciones & Comandos del Bot de Telegram (@DeliveryAxonbot)
             </h3>
           </div>
-          <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+          <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-emerald-500/20 text-[#2E7D32] border border-emerald-500/30">
             AxonMarket
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           {/* Bloque 1: Repartidores / Drivers */}
-          <div className="bg-black/50 border border-white/5 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center gap-2 text-amber-400 font-black uppercase tracking-wider text-[11px]">
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-amber-700 font-black uppercase tracking-wider text-[11px]">
               <span>🛵</span>
               <span>1. Repartidores (Registro y Guardia)</span>
             </div>
-            <ul className="space-y-2 text-zinc-300 leading-relaxed">
+            <ul className="space-y-2 text-[#333333] leading-relaxed">
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-amber-300 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/start</code>
+                <code className="bg-[#F3F4F6] text-amber-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/start</code>
                 <span>Inicia el bot privado, abre el teclado con botones interactivos y muestra el estatus.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-amber-300 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/id</code>
+                <code className="bg-[#F3F4F6] text-amber-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/id</code>
                 <span>Muestra su ID numérico de Telegram para ser añadido a la flota desde este panel.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-emerald-400 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/disponible</code>
+                <code className="bg-[#F3F4F6] text-[#2E7D32] px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/disponible</code>
                 <span>Se pone en servicio activo para recibir alertas inmediatas de nuevos pedidos.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-rose-400 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/descanso</code>
+                <code className="bg-[#F3F4F6] text-rose-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/descanso</code>
                 <span>Pausa su turno para que el sistema no le asigne viajes temporalmente.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-blue-400 font-bold shrink-0">📍 GPS:</span>
+                <span className="text-blue-700 font-bold shrink-0">📍 GPS:</span>
                 <span>Tocar <b>«Enviar Ubicación»</b> para que el despachador asigne carreras por cercanía real.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-yellow-400 font-bold shrink-0">📦 Carreras:</span>
+                <span className="text-amber-700 font-bold shrink-0">📦 Carreras:</span>
                 <span>En cada aviso presiona: <b>«🛵 Aceptar»</b> ➔ <b>«📦 Retirado»</b> ➔ <b>«🏁 Entregado»</b>.</span>
               </li>
             </ul>
           </div>
 
           {/* Bloque 2: Directores y Dueños */}
-          <div className="bg-black/50 border border-white/5 rounded-2xl p-4 space-y-3">
-            <div className="flex items-center gap-2 text-emerald-400 font-black uppercase tracking-wider text-[11px]">
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-[#2E7D32] font-black uppercase tracking-wider text-[11px]">
               <span>👑</span>
               <span>2. Directivos & Dueños (Auditoría Gerencial)</span>
             </div>
-            <ul className="space-y-2 text-zinc-300 leading-relaxed">
+            <ul className="space-y-2 text-[#333333] leading-relaxed">
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-emerald-300 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/reporte</code>
+                <code className="bg-[#F3F4F6] text-emerald-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/reporte</code>
                 <span>Balance total del día: pedidos despachados, comisiones cobradas y viajes por conductor.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-blue-300 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/ayer</code>
+                <code className="bg-[#F3F4F6] text-blue-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/ayer</code>
                 <span>Auditoría financiera consolidada de todos los viajes del día anterior.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-purple-300 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/antier</code>
+                <code className="bg-[#F3F4F6] text-purple-700 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">/antier</code>
                 <span>Auditoría de 2 días atrás.</span>
               </li>
               <li className="flex items-start gap-2">
-                <code className="bg-zinc-800 text-white px-1.5 py-0.5 rounded font-mono font-bold shrink-0">DD/MM/AAAA</code>
-                <span>Escribir cualquier fecha (Ej: <b className="text-amber-300">10/11/2026</b>) para consultar su historial completo.</span>
+                <code className="bg-[#F3F4F6] text-[#111111] px-1.5 py-0.5 rounded font-mono font-bold shrink-0">DD/MM/AAAA</code>
+                <span>Escribir cualquier fecha (Ej: <b className="text-amber-700">10/11/2026</b>) para consultar su historial completo.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-red-400 font-bold shrink-0">🚨 Alertas:</span>
+                <span className="text-[#E53935] font-bold shrink-0">🚨 Alertas:</span>
                 <span>Notificación automática en caso de viaje retrasado (&gt;45 min) o reporte de accidente.</span>
               </li>
             </ul>
           </div>
         </div>
 
-        <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl flex items-center justify-between text-xs text-amber-200">
-          <span>💡 <b>Tip de Registro Rápido:</b> Pídele al nuevo repartidor que envíe un mensaje a <b className="text-white">@DeliveryAxonbot</b> y presione <code className="bg-zinc-950 px-1.5 py-0.5 rounded text-amber-300 font-mono">🆔 Mi ID</code>. Luego anota ese número en el formulario de abajo.</span>
+        <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl flex items-center justify-between text-xs text-amber-900">
+          <span>💡 <b>Tip de Registro Rápido:</b> Pídele al nuevo repartidor que envíe un mensaje a <b className="text-[#111111]">@DeliveryAxonbot</b> y presione <code className="bg-[#F8F9FA] px-1.5 py-0.5 rounded text-amber-700 font-mono">🆔 Mi ID</code>. Luego anota ese número en el formulario de abajo.</span>
         </div>
       </div>
 
       {/* Formulario de Registro */}
-      <form onSubmit={handleAddSuperuser} className="bg-zinc-950/60 border border-white/5 rounded-2xl p-4 sm:p-5 space-y-4">
-        <h3 className="text-xs font-black uppercase tracking-widest text-zinc-400 flex items-center gap-2">
-          <UserPlus size={15} className="text-amber-400" />
+      <form onSubmit={handleAddSuperuser} className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 space-y-4">
+        <h3 className="text-xs font-black uppercase tracking-widest text-[#555555] flex items-center gap-2">
+          <UserPlus size={15} className="text-amber-700" />
           <span>Vincular Nuevo Directivo / Dueño</span>
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Nombre Completo *</label>
+            <label className="text-[11px] font-bold text-[#555555] block mb-1">Nombre Completo *</label>
             <input 
               type="text"
               required
               placeholder="Ej. Director AxonMarket"
               value={fullName}
               onChange={e => setFullName(e.target.value)}
-              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60"
+              className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-amber-500/60"
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Telegram User ID (Numérico) *</label>
+            <label className="text-[11px] font-bold text-[#555555] block mb-1">Telegram User ID (Numérico) *</label>
             <input 
               type="text"
               required
               placeholder="Ej. 123456789"
               value={telegramUserId}
               onChange={e => setTelegramUserId(e.target.value)}
-              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-amber-500/60"
+              className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] font-mono focus:outline-none focus:border-amber-500/60"
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Teléfono Móvil</label>
+            <label className="text-[11px] font-bold text-[#555555] block mb-1">Teléfono Móvil</label>
             <input 
               type="text"
               placeholder="Ej. 0424-1234567"
               value={phone}
               onChange={e => setPhone(e.target.value)}
-              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60"
+              className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-amber-500/60"
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Agencia Asignada *</label>
+            <label className="text-[11px] font-bold text-[#555555] block mb-1">Agencia Asignada *</label>
             {agencies.length > 0 ? (
               <select
                 value={isGlobalSuperadmin ? '__global__' : selectedAgencyId}
@@ -437,7 +437,7 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
                     setAgencyName(ag?.name || '');
                   }
                 }}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60 cursor-pointer"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-amber-500/60 cursor-pointer"
               >
                 {agencies.map(ag => (
                   <option key={ag.id || ag.telegram_group_id} value={ag.id || ''}>
@@ -452,17 +452,17 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
                 placeholder="Ej. AxonMarket"
                 value={agencyName}
                 onChange={e => setAgencyName(e.target.value)}
-                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60"
+                className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3.5 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-amber-500/60"
               />
             )}
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-zinc-400 block mb-1">Rol / Cargo</label>
+            <label className="text-[11px] font-bold text-[#555555] block mb-1">Rol / Cargo</label>
             <select
               value={role}
               onChange={e => setRole(e.target.value)}
-              className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500/60 cursor-pointer"
+              className="w-full bg-white border border-[#E5E7EB] rounded-xl px-3 py-2.5 text-sm text-[#111111] focus:outline-none focus:border-amber-500/60 cursor-pointer"
             >
               <option value="president">🏛️ Presidente de Agencia (Control de su Agencia)</option>
               <option value="owner">👑 Dueño / Directiva (Acceso Total + Alertas Accidentes)</option>
@@ -487,14 +487,14 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
       {/* Lista de Superusuarios */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-          <h3 className="text-xs font-black uppercase tracking-widest text-zinc-400">
+          <h3 className="text-xs font-black uppercase tracking-widest text-[#555555]">
             Directores Habilitados ({superusers.filter(u => filterAgencyId === 'all' || (filterAgencyId === '__global__' ? u.is_global_superadmin : String(u.agency_id) === String(filterAgencyId))).length})
           </h3>
           {agencies.length > 0 && (
             <select
               value={filterAgencyId}
               onChange={e => setFilterAgencyId(e.target.value)}
-              className="bg-zinc-950 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500/50 cursor-pointer"
+              className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-xl px-3 py-1.5 text-xs text-[#111111] focus:outline-none focus:border-amber-500/50 cursor-pointer"
             >
               <option value="all">Todas las Agencias</option>
               {agencies.map(ag => (
@@ -506,7 +506,7 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
         </div>
 
         {superusers.filter(u => filterAgencyId === 'all' || (filterAgencyId === '__global__' ? u.is_global_superadmin : String(u.agency_id) === String(filterAgencyId))).length === 0 ? (
-          <div className="bg-zinc-950/40 border border-white/5 rounded-2xl p-8 text-center text-zinc-500 text-sm">
+          <div className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-2xl p-8 text-center text-[#6B7280] text-sm">
             No hay directores ni superusuarios registrados para este filtro.
           </div>
         ) : (
@@ -519,33 +519,33 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
               return (
                 <div 
                   key={user.telegram_user_id}
-                  className="bg-zinc-950/70 border border-white/10 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-amber-500/30 transition-all"
+                  className="bg-[#F8F9FA] border border-[#E5E7EB] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-amber-500/30 transition-all"
                 >
                   <div className="flex items-center gap-3.5">
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
-                      user.is_active ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-zinc-800 text-zinc-500 border border-zinc-700'
+                      user.is_active ? 'bg-amber-500/20 text-amber-700 border border-amber-500/30' : 'bg-[#F3F4F6] text-[#6B7280] border border-[#E5E7EB]'
                     }`}>
                       {user.role === 'owner' ? '👑' : '👔'}
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-white text-sm sm:text-base">{user.full_name}</span>
+                        <span className="font-extrabold text-[#111111] text-sm sm:text-base">{user.full_name}</span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border ${
                           user.is_active 
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                            : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                            ? 'bg-emerald-500/10 text-[#2E7D32] border-emerald-500/20' 
+                            : 'bg-[#F3F4F6] text-[#555555] border-[#E5E7EB]'
                         }`}>
                           {user.is_active ? 'Activo' : 'Suspendido'}
                         </span>
-                        <span className="text-[10px] bg-zinc-800 text-zinc-400 px-2 py-0.5 rounded-full border border-white/5 font-mono">
+                        <span className="text-[10px] bg-[#F3F4F6] text-[#555555] px-2 py-0.5 rounded-full border border-[#E5E7EB] font-mono">
                           {user.agency_name || 'AxonMarket'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 text-xs text-zinc-400 mt-1 font-mono flex-wrap">
-                        <span>ID Telegram: <b className="text-zinc-200">{user.telegram_user_id}</b></span>
+                      <div className="flex items-center gap-3 text-xs text-[#555555] mt-1 font-mono flex-wrap">
+                        <span>ID Telegram: <b className="text-[#111111]">{user.telegram_user_id}</b></span>
                         {user.phone && <span>• Tel: {user.phone}</span>}
                         <span>• Cargo: {roleLabel}</span>
-                        {user.is_global_superadmin && <span className="text-emerald-400 font-bold">• 🌐 Global</span>}
+                        {user.is_global_superadmin && <span className="text-[#2E7D32] font-bold">• 🌐 Global</span>}
                       </div>
                     </div>
                   </div>
@@ -554,7 +554,7 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
                     <button
                       onClick={() => handleSendGreeting(user)}
                       disabled={isSending || !user.is_active}
-                      className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-amber-400 hover:text-amber-300 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 border border-white/5 cursor-pointer disabled:opacity-40"
+                      className="px-3 py-1.5 bg-[#F3F4F6] hover:bg-[#E5E7EB] text-amber-700 hover:text-amber-700 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 border border-[#E5E7EB] cursor-pointer disabled:opacity-40"
                       title="Enviar mensaje de bienvenida y verificar canal de Telegram"
                     >
                       {isSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
@@ -565,8 +565,8 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
                       onClick={() => handleToggleActive(user)}
                       className={`p-2 rounded-xl text-xs font-bold transition-colors cursor-pointer border ${
                         user.is_active 
-                          ? 'bg-zinc-800 text-zinc-300 hover:text-amber-400 border-white/5' 
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                          ? 'bg-[#F3F4F6] text-[#333333] hover:text-amber-700 border-[#E5E7EB]' 
+                          : 'bg-emerald-500/10 text-[#2E7D32] border-emerald-500/20'
                       }`}
                       title={user.is_active ? 'Suspender acceso' : 'Reactivar acceso'}
                     >
@@ -575,7 +575,7 @@ export default function AgencySuperuserManager({ agenciesProp = null }) {
 
                     <button
                       onClick={() => handleDelete(user)}
-                      className="p-2 bg-zinc-800 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 rounded-xl transition-colors cursor-pointer border border-white/5"
+                      className="p-2 bg-[#F3F4F6] text-[#555555] hover:text-[#E53935] hover:bg-red-500/10 rounded-xl transition-colors cursor-pointer border border-[#E5E7EB]"
                       title="Eliminar superusuario"
                     >
                       <Trash2 size={16} />
