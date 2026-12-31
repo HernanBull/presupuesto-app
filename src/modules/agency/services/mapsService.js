@@ -13,9 +13,45 @@ export const DEFAULT_HUB = {
 export const RING_COLORS = ['#10B981', '#2F81F7', '#D29922', '#8B5CF6', '#64748B'];
 
 export const DEFAULT_DISTANCE_RINGS = [
-  { id: 'ring-1', label: 'Centro / Corta', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
-  { id: 'ring-2', label: 'Media', min_km: 3, max_km: 6, moto_price: 3.0, car_price: 6.0, color: '#2F81F7' },
-  { id: 'ring-3', label: 'Larga', min_km: 6, max_km: 10, moto_price: 4.5, car_price: 8.5, color: '#D29922' }
+  { id: 'ring-1', label: 'Corta / Express', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
+  { id: 'ring-2', label: 'Media / Urbana', min_km: 3, max_km: 6, moto_price: 3.0, car_price: 6.0, color: '#2F81F7' },
+  { id: 'ring-3', label: 'Larga / Interurbana', min_km: 6, max_km: 10, moto_price: 4.5, car_price: 8.5, color: '#D29922' }
+];
+
+// Plantillas de un clic para nuevas agencias aliadas
+export const COVERAGE_TEMPLATES = [
+  {
+    id: 'compacta',
+    label: 'Compacta (8 km)',
+    maxRadiusKm: 8,
+    rings: [
+      { id: 'tpl-c1', label: 'Corta / Express', min_km: 0, max_km: 2.5, moto_price: 1.5, car_price: 3.5, color: '#10B981' },
+      { id: 'tpl-c2', label: 'Media / Urbana', min_km: 2.5, max_km: 5, moto_price: 2.5, car_price: 5.0, color: '#2F81F7' },
+      { id: 'tpl-c3', label: 'Larga', min_km: 5, max_km: 8, moto_price: 3.5, car_price: 7.0, color: '#D29922' }
+    ]
+  },
+  {
+    id: 'media',
+    label: 'Estándar (12 km)',
+    maxRadiusKm: 12,
+    rings: [
+      { id: 'tpl-m1', label: 'Corta / Express', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
+      { id: 'tpl-m2', label: 'Media / Urbana', min_km: 3, max_km: 6, moto_price: 3.0, car_price: 6.0, color: '#2F81F7' },
+      { id: 'tpl-m3', label: 'Larga', min_km: 6, max_km: 9, moto_price: 4.5, car_price: 8.5, color: '#D29922' },
+      { id: 'tpl-m4', label: 'Interurbana', min_km: 9, max_km: 12, moto_price: 6.0, car_price: 11.0, color: '#8B5CF6' }
+    ]
+  },
+  {
+    id: 'extendida',
+    label: 'Extendida (20 km)',
+    maxRadiusKm: 20,
+    rings: [
+      { id: 'tpl-e1', label: 'Corta / Express', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
+      { id: 'tpl-e2', label: 'Media / Urbana', min_km: 3, max_km: 7, moto_price: 3.5, car_price: 6.5, color: '#2F81F7' },
+      { id: 'tpl-e3', label: 'Larga', min_km: 7, max_km: 12, moto_price: 5.5, car_price: 10.0, color: '#D29922' },
+      { id: 'tpl-e4', label: 'Metropolitana', min_km: 12, max_km: 20, moto_price: 8.0, car_price: 15.0, color: '#8B5CF6' }
+    ]
+  }
 ];
 
 // ==============================================================================
@@ -62,6 +98,38 @@ export function loadGoogleMaps() {
   return googleMapsLoadPromise;
 }
 
+// Decodificador estándar de encodedPolyline (Google Routes API)
+export function decodePolyline(encoded) {
+  if (!encoded || typeof encoded !== 'string') return [];
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let b;
+    let shift = 0;
+    let result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return points;
+}
+
 // ==============================================================================
 // BÚSQUEDA DE DIRECCIONES (PLACES API NEW + FALLBACK NOMINATIM OSM)
 // ==============================================================================
@@ -69,7 +137,6 @@ export async function searchAddressSuggestions(query) {
   const clean = String(query || '').trim();
   if (clean.length < 3) return [];
 
-  // 1. Google Places API (New) si existe API Key
   if (hasGoogleMapsKey()) {
     try {
       const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
@@ -101,7 +168,6 @@ export async function searchAddressSuggestions(query) {
     }
   }
 
-  // 2. Fallback gratuito: Nominatim (OpenStreetMap) sesgado a Venezuela
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=ve&accept-language=es&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url);
@@ -142,7 +208,7 @@ export async function resolveSuggestionCoords(suggestion) {
 }
 
 // ==============================================================================
-// CÁLCULO DE DISTANCIA VIAL REAL (GOOGLE ROUTES API + FALLBACK HAVERSINE)
+// RUTA VIAL REAL CALLE POR CALLE (GOOGLE ROUTES API → OSRM → HAVERSINE)
 // ==============================================================================
 export function haversineKm(a, b) {
   const toRad = (v) => (v * Math.PI) / 180;
@@ -156,7 +222,7 @@ export function haversineKm(a, b) {
 }
 
 export async function computeRouteDistance(origin, destination) {
-  // 1. Google Routes API moderna (reemplazo de Distance Matrix)
+  // 1. Google Routes API moderna (ruta real + geometría encodedPolyline)
   if (hasGoogleMapsKey()) {
     try {
       const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
@@ -164,7 +230,7 @@ export async function computeRouteDistance(origin, destination) {
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': GOOGLE_MAPS_API_KEY,
-          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration'
+          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline'
         },
         body: JSON.stringify({
           origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
@@ -177,32 +243,90 @@ export async function computeRouteDistance(origin, destination) {
         const data = await res.json();
         const route = data.routes?.[0];
         if (route?.distanceMeters) {
+          const distanceKm = Number((route.distanceMeters / 1000).toFixed(2));
           const durationSec = parseInt(String(route.duration || '0s').replace('s', ''), 10) || 0;
+          const motoMin = Math.max(5, Math.round(durationSec / 60));
+          const carMin = Math.max(motoMin + 3, Math.round(motoMin * 1.32));
+          const routePath = route.polyline?.encodedPolyline ? decodePolyline(route.polyline.encodedPolyline) : [origin, destination];
           return {
-            distanceKm: Number((route.distanceMeters / 1000).toFixed(2)),
-            durationMin: Math.max(5, Math.round(durationSec / 60)),
+            distanceKm,
+            durationMin: motoMin,
+            motoDurationMin: motoMin,
+            carDurationMin: carMin,
+            routePath,
             provider: 'google-routes'
           };
         }
       }
     } catch (e) {
-      console.warn('Routes API fallback a Haversine:', e);
+      console.warn('Routes API fallback a OSRM:', e);
     }
   }
 
-  // 2. Fallback inmediato: Haversine × factor urbano vial (1.28)
+  // 2. OSRM Público Gratuito (trazado real calle por calle en Venezuela)
+  try {
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(osrmUrl, { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (res.ok) {
+      const data = await res.json();
+      const route = data.routes?.[0];
+      if (route?.distance && Array.isArray(route.geometry?.coordinates)) {
+        const distanceKm = Number((route.distance / 1000).toFixed(2));
+        const carMin = Math.max(6, Math.round((route.duration || 0) / 60) + 2);
+        const motoMin = Math.max(5, Math.round(carMin * 0.78)); // La moto esquiva colas urbanas
+        const routePath = route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+        return {
+          distanceKm,
+          durationMin: motoMin,
+          motoDurationMin: motoMin,
+          carDurationMin: carMin,
+          routePath,
+          provider: 'osrm'
+        };
+      }
+    }
+  } catch (e) {
+    console.warn('OSRM fallback a Haversine:', e);
+  }
+
+  // 3. Fallback offline: Haversine × factor urbano vial (1.28)
   const straight = haversineKm(origin, destination);
   const roadKm = Number((straight * 1.28).toFixed(2));
-  const durationMin = Math.max(6, Math.round((roadKm / 26) * 60 + 4)); // ~26 km/h promedio moto urbana
+  const motoMin = Math.max(5, Math.round((roadKm / 28) * 60 + 3));
+  const carMin = Math.max(7, Math.round((roadKm / 21) * 60 + 5));
   return {
     distanceKm: roadKm,
-    durationMin,
+    durationMin: motoMin,
+    motoDurationMin: motoMin,
+    carDurationMin: carMin,
+    routePath: [origin, destination],
     provider: 'estimate'
   };
 }
 
 // ==============================================================================
-// GEOMETRÍA: POINT-IN-POLYGON (RAY CASTING) + COTIZADOR HÍBRIDO
+// CLASIFICACIÓN VISUAL DE RUTA (CORTA / MEDIA / LARGA / FUERA DE ALCANCE)
+// ==============================================================================
+export function classifyRouteTier(distanceKm, maxRadiusKm = 10) {
+  const d = Number(distanceKm) || 0;
+  const max = Number(maxRadiusKm) || 10;
+  if (d > max) {
+    return { id: 'out', label: 'Fuera de Alcance', shortLabel: 'Fuera', color: '#F85149', badgeClass: 'bg-red-500/15 text-red-500 border-red-500/30', advice: 'Supera el radio máximo de la agencia.' };
+  }
+  if (d <= 3) {
+    return { id: 'short', label: 'Ruta Corta · Express', shortLabel: 'Corta', color: '#10B981', badgeClass: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30', advice: 'Ideal para Moto (entrega rápida).' };
+  }
+  if (d <= 6) {
+    return { id: 'medium', label: 'Ruta Media · Urbana', shortLabel: 'Media', color: '#2F81F7', badgeClass: 'bg-blue-500/15 text-blue-500 border-blue-500/30', advice: 'Apta para Moto o Carro según volumen.' };
+  }
+  return { id: 'long', label: 'Ruta Larga · Interurbana', shortLabel: 'Larga', color: '#D29922', badgeClass: 'bg-amber-500/15 text-amber-500 border-amber-500/30', advice: 'Evalúa combustible o asigna Carro si llueve.' };
+}
+
+// ==============================================================================
+// GEOMETRÍA: POINT-IN-POLYGON (RAY CASTING) + COTIZADOR HÍBRIDO CON DESGLOSE
 // ==============================================================================
 export function isPointInPolygon(point, polygonPoints) {
   if (!Array.isArray(polygonPoints) || polygonPoints.length < 3) return false;
@@ -226,73 +350,146 @@ export function quoteDeliveryFromConfig({
   maxRadiusKm,
   pricingMode = 'hybrid',
   distanceRings = [],
-  coveragePolygons = []
+  coveragePolygons = [],
+  surcharges = {},
+  activeConditions = { rain: false, night: false, wait: false },
+  driverPct = 75
 }) {
+  const tier = classifyRouteTier(distanceKm, maxRadiusKm);
+  const rainAdd = activeConditions.rain ? (Number(surcharges?.rain_usd) || 0.5) : 0;
+  const nightAdd = activeConditions.night ? (Number(surcharges?.night_usd) || 0.5) : 0;
+  const waitAdd = activeConditions.wait ? (Number(surcharges?.wait_usd) || 0.5) : 0;
+  const extraTotal = rainAdd + nightAdd + waitAdd;
+
+  const extrasList = [
+    ...(rainAdd > 0 ? [{ label: 'Recargo lluvia', amount: rainAdd }] : []),
+    ...(nightAdd > 0 ? [{ label: 'Recargo nocturno', amount: nightAdd }] : []),
+    ...(waitAdd > 0 ? [{ label: 'Espera en tienda', amount: waitAdd }] : [])
+  ];
+
+  const decorate = (baseMoto, baseCar, extra) => {
+    const motoTotal = Number((baseMoto + extraTotal).toFixed(2));
+    const carTotal = Number((baseCar + extraTotal).toFixed(2));
+    return {
+      ...extra,
+      tier,
+      inCoverage: true,
+      motoBase: Number(baseMoto.toFixed(2)),
+      carBase: Number(baseCar.toFixed(2)),
+      extraTotal: Number(extraTotal.toFixed(2)),
+      extrasList,
+      motoPrice: motoTotal,
+      carPrice: carTotal,
+      motoDriverPay: Number((motoTotal * (driverPct / 100)).toFixed(2)),
+      motoAgencyKeep: Number((motoTotal * ((100 - driverPct) / 100)).toFixed(2)),
+      carDriverPay: Number((carTotal * (driverPct / 100)).toFixed(2)),
+      carAgencyKeep: Number((carTotal * ((100 - driverPct) / 100)).toFixed(2)),
+      driverPct
+    };
+  };
+
   // 1. Revisar si cae dentro de un polígono/sector específico activo
   const matchedPolygon = (coveragePolygons || []).find(
     p => p.active !== false && Array.isArray(p.points) && p.points.length >= 3 && isPointInPolygon(point, p.points)
   );
-
   if (matchedPolygon && (pricingMode === 'polygons' || pricingMode === 'hybrid')) {
-    return {
-      inCoverage: true,
-      matchType: 'polygon',
-      label: matchedPolygon.name,
-      motoPrice: Number(matchedPolygon.moto_price) || 0,
-      carPrice: Number(matchedPolygon.car_price) || 0,
-      estimatedMin: Number(matchedPolygon.estimated_min) || null
-    };
+    return decorate(
+      Number(matchedPolygon.moto_price) || 0,
+      Number(matchedPolygon.car_price) || 0,
+      { matchType: 'polygon', label: `Zona: ${matchedPolygon.name}`, estimatedMin: Number(matchedPolygon.estimated_min) || null }
+    );
   }
 
-  // 2. Revisar radio máximo de alcance
+  // 2. Revisar radio máximo
   const maxKm = Number(maxRadiusKm) || 10;
   if (distanceKm > maxKm) {
     return {
       inCoverage: false,
+      tier,
       matchType: 'out_of_range',
       label: `Fuera de alcance (> ${maxKm} km)`,
       motoPrice: null,
       carPrice: null,
-      estimatedMin: null
+      extrasList: []
     };
   }
 
-  // 3. Si es modo solo polígonos y no coincidió ninguno
+  // 3. Modo solo polígonos
   if (pricingMode === 'polygons') {
     return {
       inCoverage: false,
+      tier,
       matchType: 'no_polygon',
       label: 'Sin zona tarifada en este sector',
       motoPrice: null,
       carPrice: null,
-      estimatedMin: null
+      extrasList: []
     };
   }
 
-  // 4. Buscar anillo de distancia coincidente
+  // 4. Anillo concéntrico
   const sortedRings = [...(distanceRings || [])].sort((a, b) => Number(a.min_km) - Number(b.min_km));
   const matchedRing = sortedRings.find(r => distanceKm >= Number(r.min_km) && distanceKm <= Number(r.max_km))
     || sortedRings[sortedRings.length - 1];
 
   if (matchedRing) {
-    return {
-      inCoverage: true,
-      matchType: 'ring',
-      label: `${matchedRing.label || 'Anillo'} (${matchedRing.min_km}–${matchedRing.max_km} km)`,
-      motoPrice: Number(matchedRing.moto_price) || 0,
-      carPrice: Number(matchedRing.car_price) || 0,
-      estimatedMin: null
-    };
+    return decorate(
+      Number(matchedRing.moto_price) || 0,
+      Number(matchedRing.car_price) || 0,
+      { matchType: 'ring', label: `${matchedRing.label || 'Anillo'} (${matchedRing.min_km}–${matchedRing.max_km} km)`, estimatedMin: null }
+    );
   }
 
-  return {
-    inCoverage: true,
-    matchType: 'fallback',
-    label: 'Radio base',
-    motoPrice: null,
-    carPrice: null,
-    estimatedMin: null
-  };
+  return decorate(2, 4, { matchType: 'fallback', label: 'Tarifa base', estimatedMin: null });
+}
+
+// ==============================================================================
+// CAPA ON-TIME EN VIVO: VIAJES ACTIVOS CON UBICACIÓN Y SLA
+// ==============================================================================
+export async function fetchLiveAgencyTracking(agencyId) {
+  let tripsQ = supabase.from('delivery_active_trips').select('*');
+  if (agencyId) tripsQ = tripsQ.eq('agency_id', agencyId);
+  const { data: trips } = await tripsQ;
+  const list = trips || [];
+  if (list.length === 0) return [];
+
+  const orderIds = list.map(t => t.order_id).filter(Boolean);
+  let locMap = {};
+  if (orderIds.length > 0) {
+    const { data: ords } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('id, shipping_info, pickup_store_name')
+      .in('id', orderIds);
+    (ords || []).forEach(o => {
+      try {
+        const ship = typeof o.shipping_info === 'string' ? JSON.parse(o.shipping_info) : o.shipping_info;
+        if (ship?.driver_location?.lat && ship?.driver_location?.lng) {
+          locMap[o.id] = {
+            lat: Number(ship.driver_location.lat),
+            lng: Number(ship.driver_location.lng),
+            updatedAt: ship.driver_location.updated_at || null,
+            storeName: o.pickup_store_name || null
+          };
+        }
+      } catch {}
+    });
+  }
+
+  return list.map(t => {
+    const elapsedMin = t.start_time ? Math.max(0, Math.floor((Date.now() - new Date(t.start_time).getTime()) / 60000)) : 0;
+    const slaStatus = elapsedMin > 40 ? 'late' : elapsedMin >= 25 ? 'warning' : 'on_time';
+    const loc = locMap[t.order_id] || null;
+    return {
+      orderId: t.order_id,
+      driverName: t.driver_name || 'Repartidor',
+      driverPhone: t.driver_phone || '',
+      driverMoto: t.driver_moto || 'Moto',
+      customerName: t.customer_name || 'Cliente',
+      elapsedMin,
+      slaStatus,
+      location: loc
+    };
+  });
 }
 
 // ==============================================================================
@@ -325,4 +522,3 @@ export async function saveAgencyCoverage(agencyId, payload) {
   if (error) throw error;
   return data;
 }
-

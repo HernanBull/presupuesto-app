@@ -1,30 +1,39 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, Polygon, Polyline, useMapEvents, useMap } from 'react-leaflet';
+import {
+  MapContainer, TileLayer, Marker, Circle, Polygon, Polyline,
+  Tooltip, Popup, useMapEvents, useMap
+} from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { hasGoogleMapsKey, loadGoogleMaps } from '../services/mapsService';
 
-// Iconos Leaflet sin depender de imágenes externas rotas en build
-const hubIcon = L.divIcon({
-  className: 'axon-hub-pin',
-  html: `<div style="width:28px;height:28px;border-radius:9999px;background:#0969DA;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:900;">B</div>`,
-  iconSize: [28, 28],
-  iconAnchor: [14, 14]
-});
+const makePin = (bg, label, size = 28) =>
+  L.divIcon({
+    className: 'axon-map-pin',
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:${Math.round(size * 0.44)}px;font-weight:900;">${label}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2]
+  });
 
-const quoteIcon = L.divIcon({
-  className: 'axon-quote-pin',
-  html: `<div style="width:24px;height:24px;border-radius:9999px;background:#1A7F37;border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:900;">$</div>`,
-  iconSize: [24, 24],
-  iconAnchor: [12, 12]
-});
-
+const hubIcon = makePin('#0969DA', 'B', 30);
+const pickupIcon = makePin('#D29922', 'A', 28);
+const destIcon = makePin('#1A7F37', '$', 28);
 const vertexIcon = L.divIcon({
   className: 'axon-vertex-pin',
   html: `<div style="width:12px;height:12px;border-radius:9999px;background:#2F81F7;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
   iconSize: [12, 12],
   iconAnchor: [6, 6]
 });
+
+const makeLiveIcon = (slaStatus) => {
+  const color = slaStatus === 'late' ? '#F85149' : slaStatus === 'warning' ? '#D29922' : '#10B981';
+  return L.divIcon({
+    className: 'axon-live-pin',
+    html: `<div style="width:26px;height:26px;border-radius:9999px;background:${color};border:3px solid #fff;box-shadow:0 0 0 4px ${color}40,0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;">🏍</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13]
+  });
+};
 
 function LeafletClickHandler({ onMapClick }) {
   useMapEvents({
@@ -45,17 +54,64 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
+function MapFloatingLegend({ rings, pricingMode, showLive, isDark }) {
+  const bg = isDark
+    ? 'bg-[#161B22]/90 border-[#30363D] text-[#E6EDF3]'
+    : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
+  const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
+
+  return (
+    <div className={`absolute bottom-3 left-3 z-[400] border rounded-xl px-3 py-2 backdrop-blur-md shadow-lg text-[11px] max-w-[230px] pointer-events-auto ${bg}`}>
+      {showLive ? (
+        <div className="space-y-1">
+          <p className="font-black uppercase tracking-wider text-[10px] mb-1">Semáforo On-Time</p>
+          <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> A tiempo (&lt; 25 min)</div>
+          <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Atención (25–40 min)</div>
+          <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Retrasado (&gt; 40 min)</div>
+        </div>
+      ) : (pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0 ? (
+        <div className="space-y-1">
+          <p className="font-black uppercase tracking-wider text-[10px] mb-1">Rangos de Distancia</p>
+          {[...rings]
+            .sort((a, b) => Number(a.min_km) - Number(b.min_km))
+            .slice(0, 4)
+            .map((r, i) => (
+              <div key={r.id || i} className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-1.5 truncate">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color || '#2F81F7' }} />
+                  <span className="truncate">{r.min_km}–{r.max_km} km</span>
+                </span>
+                <span className={`font-mono font-bold shrink-0 ${muted}`}>
+                  ${Number(r.moto_price || 0).toFixed(1)}/${Number(r.car_price || 0).toFixed(1)}
+                </span>
+              </div>
+            ))}
+        </div>
+      ) : (
+        <p className={muted}>Toca el mapa para cotizar o dibujar una zona.</p>
+      )}
+    </div>
+  );
+}
+
 function GoogleCoverageMap({
   hub,
   maxRadiusKm,
   rings,
   polygons,
   drawingPoints,
+  pickupPoint,
   quotePoint,
+  routePath,
+  quoteMode,
+  liveTrips,
+  showLive,
   pricingMode,
   isDark,
   onMapClick,
-  onHubDrag
+  onHubDrag,
+  onPickupDrag,
+  onQuoteDrag
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -64,8 +120,12 @@ function GoogleCoverageMap({
 
   const onMapClickRef = useRef(onMapClick);
   const onHubDragRef = useRef(onHubDrag);
+  const onPickupDragRef = useRef(onPickupDrag);
+  const onQuoteDragRef = useRef(onQuoteDrag);
   onMapClickRef.current = onMapClick;
   onHubDragRef.current = onHubDrag;
+  onPickupDragRef.current = onPickupDrag;
+  onQuoteDragRef.current = onQuoteDrag;
 
   useEffect(() => {
     let cancelled = false;
@@ -100,7 +160,6 @@ function GoogleCoverageMap({
     return () => { cancelled = true; };
   }, []);
 
-  // Re-sincronizar overlays cuando cambian hub, anillos, polígonos o modo dibujo
   useEffect(() => {
     const gmaps = window.google?.maps;
     const map = mapRef.current;
@@ -109,44 +168,37 @@ function GoogleCoverageMap({
     overlaysRef.current.forEach(o => o.setMap(null));
     overlaysRef.current = [];
 
-    // Círculo de alcance máximo
-    const maxCircle = new gmaps.Circle({
+    overlaysRef.current.push(new gmaps.Circle({
       map,
       center: { lat: hub.lat, lng: hub.lng },
       radius: (Number(maxRadiusKm) || 10) * 1000,
       strokeColor: '#64748B',
-      strokeOpacity: 0.7,
+      strokeOpacity: 0.65,
       strokeWeight: 2,
       fillColor: '#64748B',
-      fillOpacity: 0.04,
+      fillOpacity: 0.03,
       clickable: false
-    });
-    overlaysRef.current.push(maxCircle);
+    }));
 
-    // Anillos concéntricos
     if (pricingMode === 'rings' || pricingMode === 'hybrid') {
-      [...rings]
-        .sort((a, b) => Number(b.max_km) - Number(a.max_km))
-        .forEach(r => {
-          const c = new gmaps.Circle({
-            map,
-            center: { lat: hub.lat, lng: hub.lng },
-            radius: Number(r.max_km) * 1000,
-            strokeColor: r.color || '#2F81F7',
-            strokeOpacity: 0.75,
-            strokeWeight: 1.5,
-            fillColor: r.color || '#2F81F7',
-            fillOpacity: 0.08,
-            clickable: false
-          });
-          overlaysRef.current.push(c);
-        });
+      [...rings].sort((a, b) => Number(b.max_km) - Number(a.max_km)).forEach(r => {
+        overlaysRef.current.push(new gmaps.Circle({
+          map,
+          center: { lat: hub.lat, lng: hub.lng },
+          radius: Number(r.max_km) * 1000,
+          strokeColor: r.color || '#2F81F7',
+          strokeOpacity: 0.75,
+          strokeWeight: 1.5,
+          fillColor: r.color || '#2F81F7',
+          fillOpacity: 0.08,
+          clickable: false
+        }));
+      });
     }
 
-    // Polígonos guardados
     polygons.forEach(p => {
       if (p.active === false || !Array.isArray(p.points) || p.points.length < 3) return;
-      const poly = new gmaps.Polygon({
+      overlaysRef.current.push(new gmaps.Polygon({
         map,
         paths: p.points,
         strokeColor: p.color || '#2F81F7',
@@ -155,65 +207,82 @@ function GoogleCoverageMap({
         fillColor: p.color || '#2F81F7',
         fillOpacity: 0.22,
         clickable: false
-      });
-      overlaysRef.current.push(poly);
+      }));
     });
 
-    // Borrador en dibujo
+    if (Array.isArray(routePath) && routePath.length >= 2) {
+      overlaysRef.current.push(new gmaps.Polyline({
+        map,
+        path: routePath,
+        strokeColor: '#0969DA',
+        strokeOpacity: 0.95,
+        strokeWeight: 5,
+        clickable: false
+      }));
+    }
+
     if (drawingPoints.length > 0) {
-      const line = new gmaps.Polyline({
+      overlaysRef.current.push(new gmaps.Polyline({
         map,
         path: drawingPoints,
         strokeColor: '#2F81F7',
         strokeOpacity: 0.95,
         strokeWeight: 2.5,
         clickable: false
-      });
-      overlaysRef.current.push(line);
-      drawingPoints.forEach(pt => {
-        const dot = new gmaps.Marker({
-          map,
-          position: pt,
-          clickable: false,
-          icon: {
-            path: gmaps.SymbolPath.CIRCLE,
-            scale: 5,
-            fillColor: '#2F81F7',
-            fillOpacity: 1,
-            strokeColor: '#FFFFFF',
-            strokeWeight: 2
-          }
-        });
-        overlaysRef.current.push(dot);
-      });
+      }));
     }
 
-    // Marcador Base (arrastrable)
     const hubMarker = new gmaps.Marker({
       map,
       position: { lat: hub.lat, lng: hub.lng },
       draggable: true,
-      title: 'Base de la Agencia',
+      title: 'Base Operativa',
       label: { text: 'B', color: '#FFFFFF', fontWeight: 'bold' }
     });
     hubMarker.addListener('dragend', (e) => {
-      if (e.latLng && onHubDragRef.current) {
-        onHubDragRef.current({ lat: e.latLng.lat(), lng: e.latLng.lng() });
-      }
+      if (e.latLng && onHubDragRef.current) onHubDragRef.current({ lat: e.latLng.lat(), lng: e.latLng.lng() });
     });
     overlaysRef.current.push(hubMarker);
 
-    // Marcador de cotización
+    if (quoteMode === 'a2b' && pickupPoint) {
+      const aMarker = new gmaps.Marker({
+        map,
+        position: pickupPoint,
+        draggable: true,
+        title: 'Recogida (A)',
+        label: { text: 'A', color: '#FFFFFF', fontWeight: 'bold' }
+      });
+      aMarker.addListener('dragend', (e) => {
+        if (e.latLng && onPickupDragRef.current) onPickupDragRef.current({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+      });
+      overlaysRef.current.push(aMarker);
+    }
+
     if (quotePoint) {
       const qMarker = new gmaps.Marker({
         map,
         position: quotePoint,
-        title: 'Punto cotizado',
+        draggable: true,
+        title: 'Destino ($)',
         label: { text: '$', color: '#FFFFFF', fontWeight: 'bold' }
+      });
+      qMarker.addListener('dragend', (e) => {
+        if (e.latLng && onQuoteDragRef.current) onQuoteDragRef.current({ lat: e.latLng.lat(), lng: e.latLng.lng() });
       });
       overlaysRef.current.push(qMarker);
     }
-  }, [ready, hub, maxRadiusKm, rings, polygons, drawingPoints, quotePoint, pricingMode]);
+
+    if (showLive) {
+      (liveTrips || []).forEach(t => {
+        if (!t.location) return;
+        overlaysRef.current.push(new gmaps.Marker({
+          map,
+          position: { lat: t.location.lat, lng: t.location.lng },
+          title: `#${t.orderId} · ${t.driverName} (${t.elapsedMin} min)`
+        }));
+      });
+    }
+  }, [ready, hub, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, liveTrips, showLive, pricingMode]);
 
   useEffect(() => {
     if (mapRef.current && hub?.lat && hub?.lng) {
@@ -231,11 +300,18 @@ export default function CoverageMapCanvas(props) {
     rings = [],
     polygons = [],
     drawingPoints = [],
+    pickupPoint = null,
     quotePoint = null,
+    routePath = [],
+    quoteMode = 'hub',
+    liveTrips = [],
+    showLive = false,
     pricingMode = 'hybrid',
     isDark = false,
     onMapClick,
-    onHubDrag
+    onHubDrag,
+    onPickupDrag,
+    onQuoteDrag
   } = props;
 
   const useGoogle = hasGoogleMapsKey();
@@ -244,23 +320,18 @@ export default function CoverageMapCanvas(props) {
     return (
       <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative">
         <GoogleCoverageMap {...props} />
+        <MapFloatingLegend rings={rings} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
       </div>
     );
   }
 
-  // Fallback inmediato con Leaflet + OpenStreetMap
   const tileUrl = isDark
     ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
     : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   return (
     <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative z-0">
-      <MapContainer
-        center={[hub.lat, hub.lng]}
-        zoom={13}
-        className="w-full h-full"
-        scrollWheelZoom={true}
-      >
+      <MapContainer center={[hub.lat, hub.lng]} zoom={13} className="w-full h-full" scrollWheelZoom={true}>
         <TileLayer url={tileUrl} attribution="&copy; OpenStreetMap" />
         <LeafletClickHandler onMapClick={onMapClick} />
         <LeafletRecenter center={hub} />
@@ -269,7 +340,7 @@ export default function CoverageMapCanvas(props) {
         <Circle
           center={[hub.lat, hub.lng]}
           radius={(Number(maxRadiusKm) || 10) * 1000}
-          pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.04 }}
+          pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.03 }}
         />
 
         {/* Anillos concéntricos */}
@@ -285,12 +356,12 @@ export default function CoverageMapCanvas(props) {
                   color: r.color || '#2F81F7',
                   weight: 1.5,
                   fillColor: r.color || '#2F81F7',
-                  fillOpacity: 0.08
+                  fillOpacity: 0.07
                 }}
               />
             ))}
 
-        {/* Polígonos de zonas */}
+        {/* Polígonos guardados con tooltip */}
         {polygons.map(p => {
           if (p.active === false || !Array.isArray(p.points) || p.points.length < 3) return null;
           return (
@@ -303,9 +374,32 @@ export default function CoverageMapCanvas(props) {
                 fillColor: p.color || '#2F81F7',
                 fillOpacity: 0.22
               }}
-            />
+            >
+              <Tooltip sticky>
+                <div style={{ fontSize: '11px', fontWeight: 700 }}>
+                  <div>{p.name}</div>
+                  <div style={{ fontFamily: 'monospace' }}>
+                    🏍 ${Number(p.moto_price || 0).toFixed(2)} · 🚗 ${Number(p.car_price || 0).toFixed(2)}
+                  </div>
+                </div>
+              </Tooltip>
+            </Polygon>
           );
         })}
+
+        {/* Ruta real calle por calle (OSRM / Google Routes API) */}
+        {Array.isArray(routePath) && routePath.length >= 2 && (
+          <>
+            <Polyline
+              positions={routePath.map(pt => [pt.lat, pt.lng])}
+              pathOptions={{ color: '#FFFFFF', weight: 8, opacity: 0.75 }}
+            />
+            <Polyline
+              positions={routePath.map(pt => [pt.lat, pt.lng])}
+              pathOptions={{ color: '#0969DA', weight: 4.5, opacity: 0.95 }}
+            />
+          </>
+        )}
 
         {/* Borrador de polígono en dibujo */}
         {drawingPoints.length > 0 && (
@@ -331,14 +425,63 @@ export default function CoverageMapCanvas(props) {
               if (onHubDrag) onHubDrag({ lat: p.lat, lng: p.lng });
             }
           }}
-        />
+        >
+          <Tooltip direction="top" offset={[0, -14]}>Base Operativa</Tooltip>
+        </Marker>
 
-        {/* Punto de cotización */}
-        {quotePoint && (
-          <Marker position={[quotePoint.lat, quotePoint.lng]} icon={quoteIcon} />
+        {/* Pin A: Recogida en tienda (modo A -> B) */}
+        {quoteMode === 'a2b' && pickupPoint && (
+          <Marker
+            position={[pickupPoint.lat, pickupPoint.lng]}
+            icon={pickupIcon}
+            draggable={true}
+            eventHandlers={{
+              dragend: (e) => {
+                const p = e.target.getLatLng();
+                if (onPickupDrag) onPickupDrag({ lat: p.lat, lng: p.lng });
+              }
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -14]}>Recogida (Tienda A)</Tooltip>
+          </Marker>
         )}
+
+        {/* Pin $: Destino (arrastrable) */}
+        {quotePoint && (
+          <Marker
+            position={[quotePoint.lat, quotePoint.lng]}
+            icon={destIcon}
+            draggable={true}
+            eventHandlers={{
+              dragend: (e) => {
+                const p = e.target.getLatLng();
+                if (onQuoteDrag) onQuoteDrag({ lat: p.lat, lng: p.lng });
+              }
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -14]}>Entrega ($)</Tooltip>
+          </Marker>
+        )}
+
+        {/* Capa en vivo On-Time (viajes con GPS) */}
+        {showLive && (liveTrips || []).map(t => {
+          if (!t.location) return null;
+          return (
+            <Marker key={t.orderId} position={[t.location.lat, t.location.lng]} icon={makeLiveIcon(t.slaStatus)}>
+              <Popup>
+                <div style={{ fontSize: '12px', lineHeight: 1.4 }}>
+                  <div style={{ fontWeight: 800 }}>Pedido #{t.orderId}</div>
+                  <div>Chofer: <b>{t.driverName}</b></div>
+                  <div>Cliente: {t.customerName}</div>
+                  <div>Tiempo: <b>{t.elapsedMin} min</b></div>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
       </MapContainer>
+
+      <MapFloatingLegend rings={rings} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
     </div>
   );
 }
-

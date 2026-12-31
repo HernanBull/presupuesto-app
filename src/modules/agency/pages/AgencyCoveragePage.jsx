@@ -2,19 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
-  Navigation, CheckCircle2, AlertTriangle, Undo2, Crosshair, Info
+  Navigation, CheckCircle2, AlertTriangle, Undo2, Crosshair,
+  Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
 import {
   DEFAULT_HUB,
   DEFAULT_DISTANCE_RINGS,
+  COVERAGE_TEMPLATES,
   RING_COLORS,
   hasGoogleMapsKey,
   searchAddressSuggestions,
   resolveSuggestionCoords,
   computeRouteDistance,
   quoteDeliveryFromConfig,
+  fetchLiveAgencyTracking,
   saveAgencyCoverage
 } from '../services/mapsService';
 import { fetchBcvRate } from '../services/agencyService';
@@ -40,24 +43,79 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     Array.isArray(agency?.coverage_polygons) ? agency.coverage_polygons : []
   );
 
-  // Modo de interacción en el mapa: 'quote' | 'hub' | 'draw'
+  // Modos: 'quote' | 'hub' | 'draw'
   const [mapMode, setMapMode] = useState('quote');
+  const [quoteMode, setQuoteMode] = useState('hub'); // 'hub' | 'a2b'
+  const [pickupPoint, setPickupPoint] = useState(null);
+  const [quotePoint, setQuotePoint] = useState(null);
+  const [routePath, setRoutePath] = useState([]);
+  const [routeInfo, setRouteInfo] = useState(null);
+  const [quoting, setQuoting] = useState(false);
+
+  // Recargos rápidos en vivo
+  const [activeConditions, setActiveConditions] = useState({ rain: false, night: false, wait: false });
+  const [copiedQuote, setCopiedQuote] = useState(false);
+
+  // Capa On-Time en vivo
+  const [showLive, setShowLive] = useState(false);
+  const [liveTrips, setLiveTrips] = useState([]);
+
+  // Dibujo de polígonos
   const [drawingPoints, setDrawingPoints] = useState([]);
   const [zoneDraft, setZoneDraft] = useState({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: '#2F81F7' });
 
-  // Cotizador
-  const [quotePoint, setQuotePoint] = useState(null);
-  const [quoteResult, setQuoteResult] = useState(null);
-  const [quoting, setQuoting] = useState(false);
-
-  // Buscador de dirección para la base
+  // Buscador de base
   const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [searching, setSearching] = useState(false);
 
+  const splitKey = `agency_driver_pct_${agency?.id || 'default'}`;
+  const driverPct = (() => {
+    try {
+      const raw = localStorage.getItem(splitKey);
+      if (raw !== null && raw !== '') {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 0 && n <= 100) return n;
+      }
+    } catch {}
+    return 75;
+  })();
+
   useEffect(() => {
     fetchBcvRate().then(r => { if (r) setBcvRate(r); });
   }, []);
+
+  // Poll de viajes en vivo cuando el usuario activa On-Time
+  useEffect(() => {
+    if (!showLive || !agency?.id) return;
+    const loadLive = async () => {
+      try {
+        const list = await fetchLiveAgencyTracking(agency.id);
+        setLiveTrips(list);
+      } catch {}
+    };
+    loadLive();
+    const t = setInterval(loadLive, 20000);
+    return () => clearInterval(t);
+  }, [showLive, agency?.id]);
+
+  // Calcular cotización derivada reactivamente cuando cambian recargos, anillos o polígonos
+  const quoteResult = routeInfo && quotePoint
+    ? {
+        ...routeInfo,
+        ...quoteDeliveryFromConfig({
+          point: quotePoint,
+          distanceKm: routeInfo.distanceKm,
+          maxRadiusKm,
+          pricingMode,
+          distanceRings: rings,
+          coveragePolygons: polygons,
+          surcharges: agency?.surcharges || {},
+          activeConditions,
+          driverPct
+        })
+      }
+    : null;
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
   const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
@@ -69,7 +127,18 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const toBs = (usd) => {
     const n = Number(usd);
     if (!bcvRate || !Number.isFinite(n) || n <= 0) return null;
-    return `≈ Bs. ${(n * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `Bs. ${(n * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const runRouteQuote = async (origin, destination) => {
+    setQuoting(true);
+    try {
+      const route = await computeRouteDistance(origin, destination);
+      setRouteInfo(route);
+      setRoutePath(route.routePath || [origin, destination]);
+    } finally {
+      setQuoting(false);
+    }
   };
 
   const handleSearch = async () => {
@@ -86,55 +155,54 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
   const handlePickSuggestion = async (s) => {
     const coords = await resolveSuggestionCoords(s);
-    if (!coords) {
-      toast.error('No se pudo obtener coordenadas de esa dirección.');
-      return;
-    }
+    if (!coords) return toast.error('No se pudo obtener coordenadas.');
     setHub(coords);
     setSuggestions([]);
     setSearchQuery('');
-    toast.success('Base operativa actualizada en el mapa.');
+    if (quotePoint && quoteMode === 'hub') runRouteQuote(coords, quotePoint);
+    toast.success('Base operativa actualizada.');
   };
 
   const handleMapClick = async (point) => {
     if (mapMode === 'hub') {
       setHub(prev => ({ ...prev, lat: point.lat, lng: point.lng }));
-      toast.success('Base operativa movida.');
+      if (quotePoint && quoteMode === 'hub') runRouteQuote(point, quotePoint);
       setMapMode('quote');
+      toast.success('Base operativa movida.');
       return;
     }
     if (mapMode === 'draw') {
       setDrawingPoints(prev => [...prev, point]);
       return;
     }
-    // Modo cotizador en vivo
-    setQuotePoint(point);
-    setQuoting(true);
-    try {
-      const route = await computeRouteDistance(hub, point);
-      const quote = quoteDeliveryFromConfig({
-        point,
-        distanceKm: route.distanceKm,
-        maxRadiusKm,
-        pricingMode,
-        distanceRings: rings,
-        coveragePolygons: polygons
-      });
-      setQuoteResult({ ...route, ...quote });
-    } finally {
-      setQuoting(false);
+
+    if (quoteMode === 'a2b') {
+      if (!pickupPoint || (pickupPoint && quotePoint)) {
+        setPickupPoint(point);
+        setQuotePoint(null);
+        setRouteInfo(null);
+        setRoutePath([]);
+        toast('Ahora toca el destino (B) en el mapa.');
+      } else {
+        setQuotePoint(point);
+        await runRouteQuote(pickupPoint, point);
+      }
+      return;
     }
+
+    setQuotePoint(point);
+    await runRouteQuote(hub, point);
+  };
+
+  const handleApplyTemplate = (tpl) => {
+    setMaxRadiusKm(tpl.maxRadiusKm);
+    setRings(tpl.rings.map(r => ({ ...r, id: `${r.id}-${Date.now()}` })));
+    toast.success(`Plantilla "${tpl.label}" aplicada. Pulsa Guardar Cobertura.`);
   };
 
   const handleFinishPolygon = () => {
-    if (drawingPoints.length < 3) {
-      toast.error('Marca al menos 3 puntos en el mapa para cerrar la zona.');
-      return;
-    }
-    if (!zoneDraft.name.trim()) {
-      toast.error('Escribe el nombre del sector antes de guardar la zona.');
-      return;
-    }
+    if (drawingPoints.length < 3) return toast.error('Marca al menos 3 puntos en el mapa.');
+    if (!zoneDraft.name.trim()) return toast.error('Escribe el nombre del sector.');
     const newPoly = {
       id: `poly-${Date.now()}`,
       name: zoneDraft.name.trim(),
@@ -149,7 +217,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setDrawingPoints([]);
     setZoneDraft({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: RING_COLORS[(polygons.length + 1) % RING_COLORS.length] });
     setMapMode('quote');
-    toast.success(`Zona "${newPoly.name}" creada. Recuerda pulsar Guardar Cobertura.`);
+    toast.success(`Zona "${newPoly.name}" creada.`);
+  };
+
+  const handleUpdatePolygonField = (id, field, val) => {
+    setPolygons(prev => prev.map(p => (p.id === id ? { ...p, [field]: field === 'name' ? val : Number(val) } : p)));
   };
 
   const handleAddRing = () => {
@@ -174,6 +246,25 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setRings(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: field === 'label' || field === 'color' ? val : Number(val) } : r)));
   };
 
+  const handleCopyQuote = () => {
+    if (!quoteResult || !quoteResult.inCoverage) return;
+    const origin = quoteMode === 'a2b' && pickupPoint ? pickupPoint : hub;
+    const lines = [
+      `🚚 *COTIZACIÓN DE ENVÍO — ${agency?.name || 'AXONMARKET'}*`,
+      `📍 ${quoteResult.tier.label} (${quoteResult.distanceKm} km)`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `🏍️ *Moto:* $${quoteResult.motoPrice.toFixed(2)} USD${toBs(quoteResult.motoPrice) ? ` (${toBs(quoteResult.motoPrice)})` : ''} · ~${quoteResult.motoDurationMin || quoteResult.durationMin} min`,
+      `🚗 *Carro:* $${quoteResult.carPrice.toFixed(2)} USD${toBs(quoteResult.carPrice) ? ` (${toBs(quoteResult.carPrice)})` : ''} · ~${quoteResult.carDurationMin || quoteResult.durationMin} min`,
+      ...(quoteResult.extrasList.length > 0 ? [`➕ Incluye: ${quoteResult.extrasList.map(e => `${e.label} (+$${e.amount.toFixed(2)})`).join(', ')}`] : []),
+      `🗺️ Origen: https://maps.google.com/?q=${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}`,
+      `🏁 Destino: https://maps.google.com/?q=${quotePoint.lat.toFixed(5)},${quotePoint.lng.toFixed(5)}`
+    ];
+    navigator.clipboard.writeText(lines.join('\n'));
+    setCopiedQuote(true);
+    toast.success('Cotización copiada para WhatsApp.');
+    setTimeout(() => setCopiedQuote(false), 2500);
+  };
+
   const handleSave = async () => {
     if (!agency?.id) return;
     setSaving(true);
@@ -188,15 +279,16 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         coverage_polygons: polygons
       });
       if (onAgencyUpdated) onAgencyUpdated(updated);
-      toast.success('Alcance y tarifas por zona guardados correctamente.');
+      toast.success('Alcance y tarifas por zona guardados.');
     } catch (err) {
-      toast.error('Error guardando cobertura: ' + (err.message || 'Ejecuta supabase/fase_agency_coverage.sql'));
+      toast.error('Error guardando cobertura: ' + (err.message || 'Verifica supabase/fase_agency_coverage.sql'));
     } finally {
       setSaving(false);
     }
   };
 
-  const googleActive = hasGoogleMapsKey();
+  const onTimeCount = liveTrips.filter(t => t.slaStatus === 'on_time').length;
+  const lateCount = liveTrips.filter(t => t.slaStatus === 'late').length;
 
   return (
     <div className="space-y-5">
@@ -205,10 +297,10 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         <div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">
             <MapPin size={24} className="text-blue-500" />
-            <span>Alcance y Tarifas en Mapa</span>
+            <span>Torre Logística: Alcance y Rutas</span>
           </h1>
           <p className={`text-xs sm:text-sm mt-0.5 ${muted}`}>
-            Define tu base, radio máximo (km), anillos por distancia y zonas exactas para Moto y Carro.
+            Rutas reales calle por calle, precios Moto/Carro, zonas personalizadas y control <b>On-Time</b>.
           </p>
         </div>
         <button
@@ -222,43 +314,24 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         </button>
       </div>
 
-      {/* Estado del motor de mapa */}
-      <div className={`border rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-        googleActive ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400'
-      }`}>
-        <div className="flex items-center gap-2">
-          <Info size={15} className="shrink-0" />
-          <span>
-            {googleActive
-              ? 'Motor activo: Google Maps Platform actualizado (Maps JS + Places New + Routes API).'
-              : 'Motor activo: OpenStreetMap / Leaflet. Agrega VITE_GOOGLE_MAPS_API_KEY para activar Google Maps y Routes API automáticamente.'}
-          </span>
-        </div>
-      </div>
-
-      {/* Controles de mapa + Buscador */}
-      <div className={`border rounded-2xl p-4 space-y-3 ${card}`}>
-        <div className="flex flex-col lg:flex-row gap-3">
-          {/* Buscador de dirección base */}
+      {/* Panel principal del mapa */}
+      <div className={`border rounded-2xl p-3.5 sm:p-4 space-y-3 ${card}`}>
+        {/* Row 1: Buscador + Modos */}
+        <div className="flex flex-col lg:flex-row gap-2.5">
           <div className="relative flex-1">
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Search size={15} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
                 <input
                   type="text"
-                  placeholder="Buscar dirección de tu base (ej. Centro de Cagua)..."
+                  placeholder="Buscar base o sector (ej. Fundacagua, Turmero)..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleSearch(); } }}
                   className={`w-full pl-9 pr-3 py-2 rounded-xl border text-sm focus:outline-none ${input}`}
                 />
               </div>
-              <button
-                type="button"
-                onClick={handleSearch}
-                disabled={searching}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
-              >
+              <button type="button" onClick={handleSearch} disabled={searching} className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}>
                 {searching ? <Loader2 size={14} className="animate-spin" /> : 'Buscar'}
               </button>
             </div>
@@ -269,7 +342,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     key={s.id}
                     type="button"
                     onClick={() => handlePickSuggestion(s)}
-                    className={`w-full text-left px-3.5 py-2.5 text-xs border-b last:border-b-0 cursor-pointer transition-colors ${isDark ? 'border-[#30363D] hover:bg-[#262C36]' : 'border-[#E5E9F0] hover:bg-[#EBEEF2]'}`}
+                    className={`w-full text-left px-3.5 py-2.5 text-xs border-b last:border-b-0 cursor-pointer ${isDark ? 'border-[#30363D] hover:bg-[#262C36]' : 'border-[#E5E9F0] hover:bg-[#EBEEF2]'}`}
                   >
                     {s.label}
                   </button>
@@ -278,193 +351,266 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             )}
           </div>
 
-          {/* Modos de clic en el mapa */}
           <div className="flex flex-wrap gap-1.5">
             {[
-              { id: 'quote', label: 'Cotizar Punto', icon: Navigation },
+              { id: 'quote', label: 'Cotizar', icon: Navigation },
               { id: 'hub', label: 'Mover Base', icon: Crosshair },
               { id: 'draw', label: 'Dibujar Zona', icon: Pentagon }
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => {
-                  setMapMode(id);
-                  if (id !== 'draw') setDrawingPoints([]);
-                }}
+                onClick={() => { setMapMode(id); if (id !== 'draw') setDrawingPoints([]); }}
                 className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                  mapMode === id
-                    ? 'bg-[#2F81F7] text-white border-[#2F81F7]'
-                    : sub
+                  mapMode === id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
                 }`}
               >
-                <Icon size={14} />
-                <span>{label}</span>
+                <Icon size={14} /> <span>{label}</span>
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowLive(v => !v)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                showLive ? 'bg-emerald-600 text-white border-emerald-600' : sub
+              }`}
+            >
+              <Radio size={14} className={showLive ? 'animate-pulse' : ''} />
+              <span>En Vivo</span>
+            </button>
           </div>
         </div>
 
-        {/* Barra contextual cuando se dibuja un polígono */}
-        {mapMode === 'draw' && (
-          <div className={`border rounded-xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${sub}`}>
-            <input
-              type="text"
-              placeholder="Nombre zona (ej. Fundacagua)"
-              value={zoneDraft.name}
-              onChange={e => setZoneDraft({ ...zoneDraft, name: e.target.value })}
-              className={`sm:col-span-4 px-3 py-2 rounded-lg border text-xs ${input}`}
-            />
-            <input
-              type="number" step="0.10" min="0" placeholder="Moto $"
-              value={zoneDraft.moto_price}
-              onChange={e => setZoneDraft({ ...zoneDraft, moto_price: e.target.value })}
-              className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`}
-            />
-            <input
-              type="number" step="0.10" min="0" placeholder="Carro $"
-              value={zoneDraft.car_price}
-              onChange={e => setZoneDraft({ ...zoneDraft, car_price: e.target.value })}
-              className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`}
-            />
+        {/* Row 2: Toggle Desde Base vs Tienda→Cliente + Recargos */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className={`inline-flex p-1 rounded-xl border self-start ${sub}`}>
             <button
               type="button"
-              onClick={() => setDrawingPoints(p => p.slice(0, -1))}
-              disabled={drawingPoints.length === 0}
-              className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}
+              onClick={() => { setQuoteMode('hub'); setPickupPoint(null); if (quotePoint) runRouteQuote(hub, quotePoint); }}
+              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${quoteMode === 'hub' ? 'bg-[#2F81F7] text-white' : muted}`}
             >
-              <Undo2 size={13} /> Deshacer ({drawingPoints.length})
+              Desde Base (B → $)
             </button>
             <button
               type="button"
-              onClick={handleFinishPolygon}
-              className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              onClick={() => { setQuoteMode('a2b'); setPickupPoint(null); setQuotePoint(null); setRouteInfo(null); setRoutePath([]); toast('Toca el mapa para fijar Recogida (A) y luego Destino ($).'); }}
+              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${quoteMode === 'a2b' ? 'bg-[#2F81F7] text-white' : muted}`}
             >
+              Tienda → Cliente (A → $)
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { key: 'rain', icon: CloudRain, label: 'Lluvia' },
+              { key: 'night', icon: Moon, label: 'Nocturno' },
+              { key: 'wait', icon: Clock, label: 'Espera' }
+            ].map(({ key, icon: Icon, label }) => {
+              const on = activeConditions[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveConditions(prev => ({ ...prev, [key]: !prev[key] }))}
+                  className={`px-2.5 py-1.5 rounded-lg border font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                    on ? 'bg-blue-500/15 text-blue-500 border-blue-500/40' : `${sub} ${muted}`
+                  }`}
+                >
+                  <Icon size={12} /> <span>{label}</span>
+                </button>
+              );
+            })}
+            <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border ${sub} ${muted}`}>
+              {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
+            </span>
+          </div>
+        </div>
+
+        {/* Barra de estado En Vivo On-Time */}
+        {showLive && (
+          <div className={`border rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${sub}`}>
+            <span className="font-bold flex items-center gap-2">
+              <Radio size={14} className="text-emerald-500 animate-pulse" />
+              {liveTrips.length} viaje(s) activos · <span className="text-emerald-500">{onTimeCount} a tiempo</span>
+              {lateCount > 0 && <span className="text-red-500">· {lateCount} retrasado(s)</span>}
+            </span>
+            <span className={muted}>Los pines aparecen cuando el chofer comparte GPS por Telegram.</span>
+          </div>
+        )}
+
+        {/* Barra contextual dibujo */}
+        {mapMode === 'draw' && (
+          <div className={`border rounded-xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${sub}`}>
+            <input type="text" placeholder="Nombre zona (ej. Fundacagua)" value={zoneDraft.name} onChange={e => setZoneDraft({ ...zoneDraft, name: e.target.value })} className={`sm:col-span-4 px-3 py-2 rounded-lg border text-xs ${input}`} />
+            <input type="number" step="0.10" min="0" placeholder="Moto $" value={zoneDraft.moto_price} onChange={e => setZoneDraft({ ...zoneDraft, moto_price: e.target.value })} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`} />
+            <input type="number" step="0.10" min="0" placeholder="Carro $" value={zoneDraft.car_price} onChange={e => setZoneDraft({ ...zoneDraft, car_price: e.target.value })} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`} />
+            <button type="button" onClick={() => setDrawingPoints(p => p.slice(0, -1))} disabled={drawingPoints.length === 0} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}>
+              <Undo2 size={13} /> Atrás ({drawingPoints.length})
+            </button>
+            <button type="button" onClick={handleFinishPolygon} className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
               Cerrar Zona
             </button>
           </div>
         )}
 
-        {/* Mapa Interactivo Dual */}
+        {/* Mapa Dual con Ruta Real + Leyenda Flotante + Pines Arrastrables */}
         <CoverageMapCanvas
           hub={hub}
           maxRadiusKm={maxRadiusKm}
           rings={rings}
           polygons={polygons}
           drawingPoints={drawingPoints}
+          pickupPoint={pickupPoint}
           quotePoint={quotePoint}
+          routePath={routePath}
+          quoteMode={quoteMode}
+          liveTrips={liveTrips}
+          showLive={showLive}
           pricingMode={pricingMode}
           isDark={isDark}
           onMapClick={handleMapClick}
-          onHubDrag={(p) => setHub(prev => ({ ...prev, lat: p.lat, lng: p.lng }))}
+          onHubDrag={(p) => { setHub(prev => ({ ...prev, lat: p.lat, lng: p.lng })); if (quotePoint && quoteMode === 'hub') runRouteQuote(p, quotePoint); }}
+          onPickupDrag={(p) => { setPickupPoint(p); if (quotePoint) runRouteQuote(p, quotePoint); }}
+          onQuoteDrag={(p) => { setQuotePoint(p); runRouteQuote(quoteMode === 'a2b' && pickupPoint ? pickupPoint : hub, p); }}
         />
 
-        {/* Resultado del Cotizador en Vivo */}
+        {/* Tarjeta Ejecutiva Comparativa Moto vs Carro */}
         {quoting && (
           <div className={`border rounded-xl p-3 text-xs flex items-center gap-2 ${sub}`}>
             <Loader2 size={14} className="animate-spin text-blue-500" />
-            Calculando distancia vial y tarifa exacta...
+            Trazando ruta vial real y calculando tarifas Moto / Carro...
           </div>
         )}
+
         {!quoting && quoteResult && (
-          <div className={`border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            quoteResult.inCoverage ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/30'
-          }`}>
-            <div className="space-y-0.5 text-xs">
-              <p className="font-black flex items-center gap-1.5">
-                {quoteResult.inCoverage
-                  ? <><CheckCircle2 size={15} className="text-emerald-500" /> Dentro de alcance — {quoteResult.label}</>
-                  : <><AlertTriangle size={15} className="text-amber-500" /> {quoteResult.label}</>}
-              </p>
-              <p className={muted}>
-                Distancia estimada: <b>{quoteResult.distanceKm} km</b> · Tiempo aprox.: <b>{quoteResult.durationMin} min</b>
-                {quoteResult.provider === 'google-routes' ? ' (Google Routes API)' : ' (cálculo urbano estimado)'}
-              </p>
+          <div className={`border rounded-2xl p-4 space-y-3 ${quoteResult.inCoverage ? card : 'bg-amber-500/10 border-amber-500/30'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${quoteResult.tier.badgeClass}`}>
+                  {quoteResult.tier.label}
+                </span>
+                <span className="text-xs font-bold">{quoteResult.label}</span>
+                <span className={`text-xs font-mono ${muted}`}>
+                  · {quoteResult.distanceKm} km ({quoteResult.provider === 'google-routes' ? 'Google Routes' : quoteResult.provider === 'osrm' ? 'OSRM calle real' : 'estimado'})
+                </span>
+              </div>
+              {quoteResult.inCoverage && (
+                <button
+                  type="button"
+                  onClick={handleCopyQuote}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${sub}`}
+                >
+                  {copiedQuote ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
+                  <span>{copiedQuote ? 'Copiado' : 'Copiar WhatsApp'}</span>
+                </button>
+              )}
             </div>
-            {quoteResult.inCoverage && (
-              <div className="flex items-center gap-3 text-xs font-mono">
-                <div className={`px-3 py-1.5 rounded-lg border ${card}`}>
-                  <span className="text-blue-500 font-black">🏍️ ${Number(quoteResult.motoPrice || 0).toFixed(2)}</span>
-                  {toBs(quoteResult.motoPrice) && <p className={`text-[10px] ${muted}`}>{toBs(quoteResult.motoPrice)}</p>}
+
+            {quoteResult.inCoverage ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Columna Moto */}
+                <div className={`border rounded-xl p-3.5 space-y-1.5 ${sub}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-blue-500 flex items-center gap-1.5">
+                      <Bike size={15} /> MOTO · ~{quoteResult.motoDurationMin || quoteResult.durationMin} min
+                    </span>
+                    <span className="text-lg font-black font-mono">${quoteResult.motoPrice.toFixed(2)}</span>
+                  </div>
+                  <div className={`flex items-center justify-between text-[11px] ${muted}`}>
+                    <span>Base ${quoteResult.motoBase.toFixed(2)}{quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}</span>
+                    <span className="font-mono">{toBs(quoteResult.motoPrice) || 'USD'}</span>
+                  </div>
+                  <div className={`text-[10px] pt-1.5 border-t flex justify-between ${muted} ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
+                    <span>Chofer ({quoteResult.driverPct}%): <b>${quoteResult.motoDriverPay.toFixed(2)}</b></span>
+                    <span>Agencia: <b className="text-emerald-500">${quoteResult.motoAgencyKeep.toFixed(2)}</b></span>
+                  </div>
                 </div>
-                <div className={`px-3 py-1.5 rounded-lg border ${card}`}>
-                  <span className="text-emerald-500 font-black">🚗 ${Number(quoteResult.carPrice || 0).toFixed(2)}</span>
-                  {toBs(quoteResult.carPrice) && <p className={`text-[10px] ${muted}`}>{toBs(quoteResult.carPrice)}</p>}
+
+                {/* Columna Carro */}
+                <div className={`border rounded-xl p-3.5 space-y-1.5 ${sub}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-emerald-500 flex items-center gap-1.5">
+                      <Car size={15} /> CARRO · ~{quoteResult.carDurationMin || quoteResult.durationMin} min
+                    </span>
+                    <span className="text-lg font-black font-mono">${quoteResult.carPrice.toFixed(2)}</span>
+                  </div>
+                  <div className={`flex items-center justify-between text-[11px] ${muted}`}>
+                    <span>Base ${quoteResult.carBase.toFixed(2)}{quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}</span>
+                    <span className="font-mono">{toBs(quoteResult.carPrice) || 'USD'}</span>
+                  </div>
+                  <div className={`text-[10px] pt-1.5 border-t flex justify-between ${muted} ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
+                    <span>Chofer ({quoteResult.driverPct}%): <b>${quoteResult.carDriverPay.toFixed(2)}</b></span>
+                    <span>Agencia: <b className="text-emerald-500">${quoteResult.carAgencyKeep.toFixed(2)}</b></span>
+                  </div>
                 </div>
               </div>
+            ) : (
+              <p className="text-xs flex items-center gap-1.5 text-amber-500 font-bold">
+                <AlertTriangle size={14} /> {quoteResult.tier.advice}
+              </p>
             )}
           </div>
         )}
       </div>
 
-      {/* Configuración: Radio Máximo + Modo de Cobro */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className={`border rounded-2xl p-5 space-y-3 ${card}`}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-black text-sm uppercase tracking-wider">Alcance Máximo de la Agencia</h2>
-            <span className="font-mono font-black text-blue-500 text-lg">{maxRadiusKm} km</span>
+      {/* Plantillas rápidas + Radio Máximo + Prioridad */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className={`border rounded-2xl p-4 space-y-2.5 ${card}`}>
+          <h2 className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+            <Sparkles size={14} className="text-blue-500" /> Plantillas Rápidas
+          </h2>
+          <div className="flex flex-col gap-1.5">
+            {COVERAGE_TEMPLATES.map(tpl => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => handleApplyTemplate(tpl)}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold text-left flex items-center justify-between cursor-pointer ${sub}`}
+              >
+                <span>{tpl.label}</span>
+                <span className={`text-[10px] ${muted}`}>{tpl.rings.length} anillos</span>
+              </button>
+            ))}
           </div>
-          <input
-            type="range"
-            min="1"
-            max="30"
-            step="1"
-            value={maxRadiusKm}
-            onChange={e => setMaxRadiusKm(Number(e.target.value))}
-            className="w-full accent-blue-500 cursor-pointer"
-          />
-          <p className={`text-xs ${muted}`}>
-            Los pedidos fuera de este perímetro (o fuera de tus polígonos activos) se marcarán como fuera de cobertura.
-          </p>
         </div>
 
-        <div className={`border rounded-2xl p-5 space-y-3 ${card}`}>
-          <h2 className="font-black text-sm uppercase tracking-wider">Prioridad de Cobro</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'hybrid', label: 'Híbrido' },
-              { id: 'rings', label: 'Solo Km' },
-              { id: 'polygons', label: 'Solo Zonas' }
-            ].map(m => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setPricingMode(m.id)}
-                className={`py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
-                  pricingMode === m.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
-                }`}
-              >
+        <div className={`border rounded-2xl p-4 space-y-3 ${card}`}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-black text-xs uppercase tracking-wider">Alcance Máximo</h2>
+            <span className="font-mono font-black text-blue-500 text-lg">{maxRadiusKm} km</span>
+          </div>
+          <input type="range" min="1" max="30" step="1" value={maxRadiusKm} onChange={e => setMaxRadiusKm(Number(e.target.value))} className="w-full accent-blue-500 cursor-pointer" />
+          <p className={`text-[11px] ${muted}`}>Pedidos fuera de este perímetro se marcan como fuera de cobertura.</p>
+        </div>
+
+        <div className={`border rounded-2xl p-4 space-y-2.5 ${card}`}>
+          <h2 className="font-black text-xs uppercase tracking-wider">Prioridad de Cobro</h2>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[{ id: 'hybrid', label: 'Híbrido' }, { id: 'rings', label: 'Solo Km' }, { id: 'polygons', label: 'Zonas' }].map(m => (
+              <button key={m.id} type="button" onClick={() => setPricingMode(m.id)} className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${pricingMode === m.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub}`}>
                 {m.label}
               </button>
             ))}
           </div>
-          <p className={`text-xs ${muted}`}>
-            En modo <b>Híbrido</b>: si el destino cae dentro de un sector dibujado cobra su tarifa fija; si no, aplica el anillo por km.
-          </p>
+          <p className={`text-[11px] ${muted}`}><b>Híbrido:</b> zona fija primero; si no, anillo por km.</p>
         </div>
       </div>
 
-      {/* Anillos Concéntricos por Distancia */}
-      <div className={`border rounded-2xl p-5 space-y-3 ${card}`}>
+      {/* Anillos Concéntricos */}
+      <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-sm uppercase tracking-wider">Anillos por Distancia (km)</h2>
-          <button
-            type="button"
-            onClick={handleAddRing}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
+          <button type="button" onClick={handleAddRing} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
             <Plus size={14} /> Agregar Anillo
           </button>
         </div>
         <div className="space-y-2">
           {rings.map((r, idx) => (
             <div key={r.id || idx} className={`border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 items-center ${sub}`}>
-              <input
-                type="text"
-                value={r.label}
-                onChange={e => handleUpdateRing(idx, 'label', e.target.value)}
-                className={`col-span-2 sm:col-span-4 px-2.5 py-1.5 rounded-lg border text-xs font-bold ${input}`}
-              />
+              <div className="col-span-2 sm:col-span-4 flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: r.color || '#2F81F7' }} />
+                <input type="text" value={r.label} onChange={e => handleUpdateRing(idx, 'label', e.target.value)} className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-bold ${input}`} />
+              </div>
               <div className="sm:col-span-3 flex items-center gap-1 text-xs">
                 <input type="number" min="0" step="0.5" value={r.min_km} onChange={e => handleUpdateRing(idx, 'min_km', e.target.value)} className={`w-14 px-2 py-1.5 rounded-lg border font-mono text-center ${input}`} />
                 <span className={muted}>a</span>
@@ -473,12 +619,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
               </div>
               <input type="number" min="0" step="0.1" value={r.moto_price} onChange={e => handleUpdateRing(idx, 'moto_price', e.target.value)} placeholder="Moto $" className={`sm:col-span-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono ${input}`} />
               <input type="number" min="0" step="0.1" value={r.car_price} onChange={e => handleUpdateRing(idx, 'car_price', e.target.value)} placeholder="Carro $" className={`sm:col-span-2 px-2.5 py-1.5 rounded-lg border text-xs font-mono ${input}`} />
-              <button
-                type="button"
-                onClick={() => setRings(prev => prev.filter((_, i) => i !== idx))}
-                className="sm:col-span-1 p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 justify-self-end cursor-pointer"
-                title="Eliminar anillo"
-              >
+              <button type="button" onClick={() => setRings(prev => prev.filter((_, i) => i !== idx))} className="sm:col-span-1 p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 justify-self-end cursor-pointer">
                 <Trash2 size={14} />
               </button>
             </div>
@@ -486,43 +627,33 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         </div>
       </div>
 
-      {/* Zonas / Polígonos Dibujados */}
-      <div className={`border rounded-2xl p-5 space-y-3 ${card}`}>
+      {/* Zonas Dibujadas (edición inline de precios Moto/Carro) */}
+      <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-black text-sm uppercase tracking-wider">Zonas Dibujadas en el Mapa ({polygons.length})</h2>
-          <button
-            type="button"
-            onClick={() => { setMapMode('draw'); setDrawingPoints([]); toast('Haz clic en el mapa para marcar los vértices de la zona.'); }}
-            className="px-3 py-1.5 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <Pentagon size={14} /> Dibujar Nueva Zona
+          <h2 className="font-black text-sm uppercase tracking-wider">Zonas Dibujadas ({polygons.length})</h2>
+          <button type="button" onClick={() => { setMapMode('draw'); setDrawingPoints([]); toast('Haz clic en el mapa para marcar vértices.'); }} className="px-3 py-1.5 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
+            <Pentagon size={14} /> Dibujar Zona
           </button>
         </div>
         {polygons.length === 0 ? (
-          <p className={`text-xs py-6 text-center ${muted}`}>
-            Pulsa <b>Dibujar Nueva Zona</b> y haz clic sobre el mapa para encerrar un sector y asignarle tarifa fija.
-          </p>
+          <p className={`text-xs py-5 text-center ${muted}`}>Dibuja sectores específicos en el mapa para fijar precios exactos.</p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {polygons.map(p => (
-              <div key={p.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 ${sub}`}>
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div key={p.id} className={`border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ${sub}`}>
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: p.color || '#2F81F7' }} />
-                  <div className="min-w-0">
-                    <p className="font-bold text-sm truncate">{p.name}</p>
-                    <p className={`text-[11px] font-mono ${muted}`}>
-                      🏍️ ${Number(p.moto_price || 0).toFixed(2)} · 🚗 ${Number(p.car_price || 0).toFixed(2)}
-                    </p>
-                  </div>
+                  <input type="text" value={p.name} onChange={e => handleUpdatePolygonField(p.id, 'name', e.target.value)} className={`w-full px-2 py-1 rounded-lg border text-xs font-bold ${input}`} />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setPolygons(prev => prev.filter(x => x.id !== p.id))}
-                  className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 cursor-pointer"
-                  title="Eliminar zona"
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className={muted}>🏍</span>
+                  <input type="number" step="0.1" min="0" value={p.moto_price} onChange={e => handleUpdatePolygonField(p.id, 'moto_price', e.target.value)} className={`w-16 px-2 py-1 rounded-lg border font-mono ${input}`} />
+                  <span className={muted}>🚗</span>
+                  <input type="number" step="0.1" min="0" value={p.car_price} onChange={e => handleUpdatePolygonField(p.id, 'car_price', e.target.value)} className={`w-16 px-2 py-1 rounded-lg border font-mono ${input}`} />
+                  <button type="button" onClick={() => setPolygons(prev => prev.filter(x => x.id !== p.id))} className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 cursor-pointer">
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -531,4 +662,3 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     </div>
   );
 }
-
