@@ -38,7 +38,7 @@ function App() {
   const isPresupuestoRoute = window.location.pathname.startsWith('/presupuesto');
 
   // El E-commerce ahora es el core de la aplicación (Directorio Raíz)
-  const isEcommerceRoute = !isDeliveryRoute && !isAgencyRoute && !isSuperAdminRoute && !isPresupuestoRoute;
+  const isEcommerceRoute = !isDeliveryRoute && !isAgencyRoute && !isTelegramDriverApp && !isSuperAdminRoute && !isPresupuestoRoute;
 
   useEffect(() => {
     if (theme === 'dark') {
@@ -70,7 +70,7 @@ function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  if (authLoading && !isEcommerceRoute && !isDeliveryRoute && !isAgencyRoute) {
+  if (authLoading && !isEcommerceRoute && !isDeliveryRoute && !isAgencyRoute && !isTelegramDriverApp) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600"></div>
