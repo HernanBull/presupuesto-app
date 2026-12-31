@@ -118,6 +118,14 @@ serve(async (req) => {
       return await handleRunAutoFinanceReports(body, supabase);
     }
 
+    if (body.type === 'webapp_action') {
+      return await handleWebAppAction(body, supabase);
+    }
+
+    if (body.type === 'setup_menu_button') {
+      return await handleSetupMenuButton(body);
+    }
+
     // Otherwise, assume it's an Update from Telegram Webhook
     return await handleTelegramUpdate(body, supabase);
   } catch (err: any) {
@@ -1127,7 +1135,16 @@ async function handleTelegramUpdate(update, supabase) {
     const hasActiveTrip = Boolean(currentTrips && currentTrips.length > 0);
     await sendMessageToChat(
       chatId,
-      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones de Cagua.\n📝 Si eres nuevo, escribe /registrar para comenzar.${hasActiveTrip ? `\n\n📦 <b>Tienes un viaje activo (#${currentTrips![0].order_id}).</b> Usa los botones de abajo para cerrarlo o contactar al cliente.` : '\n\n👇 Usa el menú de abajo para gestionar tu estado o consultar tu ID en cualquier momento.'}`,
+      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones.\n📝 Si eres nuevo, escribe /registrar para comenzar.${hasActiveTrip ? `\n\n📦 <b>Tienes un viaje activo (#${currentTrips![0].order_id}).</b> Usa el panel interactivo o los botones de abajo.` : '\n\n👇 Pulsa el botón de abajo para abrir tu panel interactivo:'}`,
+      {
+        inline_keyboard: [[
+          { text: '📱 Abrir App de Repartidor', web_app: { url: 'https://axonmarket.vip/tg-repartidor' } }
+        ]]
+      }
+    );
+    await sendMessageToChat(
+      chatId,
+      `También puedes usar los botones rápidos:`,
       hasActiveTrip ? ACTIVE_TRIP_KEYBOARD : MENU_KEYBOARD
     );
     return new Response("OK", { headers: corsHeaders });
@@ -4149,5 +4166,361 @@ async function handleRunAutoFinanceReports(body: any, supabase: any) {
   }
 
   return new Response(JSON.stringify({ success: true, results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
+
+// ==============================================================================
+// TELEGRAM MINI APP (WEBAPP) PARA REPARTIDORES — VALIDACIÓN HMAC-SHA256
+// ==============================================================================
+const MINI_APP_URL = 'https://axonmarket.vip/tg-repartidor';
+
+async function hmacSha256Raw(key: ArrayBuffer | Uint8Array, message: string): Promise<ArrayBuffer> {
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    key,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return await crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(message));
+}
+
+function toHex(buf: ArrayBuffer): string {
+  return Array.from(new Uint8Array(buf))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function verifyTelegramInitData(initData: string): Promise<{ user: any; auth_date: number } | null> {
+  if (!initData || !TELEGRAM_BOT_TOKEN) return null;
+  try {
+    const params = new URLSearchParams(initData);
+    const hash = params.get('hash');
+    if (!hash) return null;
+
+    const pairs: string[] = [];
+    params.forEach((value, key) => {
+      if (key !== 'hash') pairs.push(`${key}=${value}`);
+    });
+    pairs.sort();
+    const dataCheckString = pairs.join('\n');
+
+    const secretKey = await hmacSha256Raw(new TextEncoder().encode('WebAppData'), TELEGRAM_BOT_TOKEN);
+    const computedHash = toHex(await hmacSha256Raw(secretKey, dataCheckString));
+    if (computedHash !== hash) return null;
+
+    const authDate = Number(params.get('auth_date') || 0);
+    // Rechazar initData con más de 24 horas de antigüedad
+    if (authDate > 0 && Math.floor(Date.now() / 1000) - authDate > 86400) return null;
+
+    const userRaw = params.get('user');
+    const user = userRaw ? JSON.parse(userRaw) : null;
+    if (!user?.id) return null;
+    return { user, auth_date: authDate };
+  } catch {
+    return null;
+  }
+}
+
+async function handleSetupMenuButton(body: any) {
+  const url = String(body?.url || MINI_APP_URL);
+  const text = String(body?.text || 'Abrir App');
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setChatMenuButton`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      menu_button: {
+        type: 'web_app',
+        text,
+        web_app: { url }
+      }
+    })
+  });
+  const data = await res.json();
+  return new Response(JSON.stringify({ success: Boolean(data?.ok), result: data }), {
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+  });
+}
+
+async function handleWebAppAction(body: any, supabase: any) {
+  const verified = await verifyTelegramInitData(String(body?.initData || ''));
+  if (!verified) {
+    return new Response(
+      JSON.stringify({ success: false, error: 'Sesión de Telegram inválida o expirada. Vuelve a abrir la App desde el bot.' }),
+      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+
+  const tgUser = verified.user;
+  const driverId = String(tgUser.id);
+  const action = String(body?.action || 'bootstrap');
+  const payload = body?.payload || {};
+
+  const { data: driver } = await supabase
+    .from('delivery_drivers')
+    .select('*')
+    .eq('id', driverId)
+    .maybeSingle();
+
+  let agency: any = null;
+  if (driver?.agency_id) {
+    const { data: ag } = await supabase.from('delivery_agencies').select('*').eq('id', driver.agency_id).maybeSingle();
+    agency = ag;
+  }
+  const bcvUsd = Number(agency?.working_hours?.exchange_rates?.bcv_usd) || 0;
+  const fallbackFee = Number(agency?.moto_base_fee || agency?.base_fee || 2.0);
+  const isSuperuser = Boolean(await isAgencySuperuser(driverId, supabase));
+
+  const escHtml = (v: any) => String(v || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c));
+
+  // 1. BOOTSTRAP: Carga completa del panel
+  if (action === 'bootstrap') {
+    const vzDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const startIso = new Date(`${vzDateStr}T00:00:00-04:00`).toISOString();
+    const endIso = new Date(`${vzDateStr}T23:59:59.999-04:00`).toISOString();
+
+    const [{ data: activeTrip }, { data: todayOrders }] = await Promise.all([
+      supabase
+        .from('delivery_active_trips')
+        .select('*')
+        .eq('driver_id', driverId)
+        .order('start_time', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('ecommerce_orders_v2')
+        .select('id, status, delivery_telegram_status, shipping_info')
+        .eq('delivery_driver_id', driverId)
+        .gte('date', startIso)
+        .lte('date', endIso)
+    ]);
+
+    let tripOrder: any = null;
+    if (activeTrip?.order_id) {
+      const { data: ord } = await supabase
+        .from('ecommerce_orders_v2')
+        .select('id, status, address, pickup_store_name, shipping_info, customer_data')
+        .eq('id', activeTrip.order_id)
+        .maybeSingle();
+      tripOrder = ord;
+    }
+
+    const deliveredTodayList = (todayOrders || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
+    const freightTodayUsd = deliveredTodayList.reduce((a: number, o: any) => a + extractOrderDeliveryFee(o.shipping_info, fallbackFee), 0);
+
+    return new Response(JSON.stringify({
+      success: true,
+      telegramUser: {
+        id: driverId,
+        first_name: tgUser.first_name || '',
+        last_name: tgUser.last_name || '',
+        username: tgUser.username || ''
+      },
+      registered: Boolean(driver),
+      driver: driver || null,
+      agency: agency ? {
+        id: agency.id,
+        name: agency.name,
+        code: agency.code,
+        bcv_usd: bcvUsd
+      } : null,
+      isSuperuser,
+      activeTrip: activeTrip ? {
+        order_id: activeTrip.order_id,
+        start_time: activeTrip.start_time,
+        customer_name: activeTrip.customer_name || tripOrder?.customer_data?.name || 'Cliente',
+        customer_phone: activeTrip.customer_data?.phone || tripOrder?.customer_data?.phone || tripOrder?.shipping_info?.phone || '',
+        pickup_store_name: tripOrder?.pickup_store_name || 'Comercio aliado',
+        address: tripOrder?.address || activeTrip.customer_data?.address || '',
+        fee_usd: extractOrderDeliveryFee(tripOrder?.shipping_info, fallbackFee),
+        driver_location: tripOrder?.shipping_info?.driver_location || null
+      } : null,
+      todayStats: {
+        delivered: deliveredTodayList.length,
+        freightUsd: Number(freightTodayUsd.toFixed(2)),
+        freightBs: bcvUsd > 0 ? Number((freightTodayUsd * bcvUsd).toFixed(2)) : 0
+      }
+    }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 2. CAMBIAR ESTADO
+  if (action === 'set_status') {
+    const allowed = ['disponible', 'ocupado', 'descansando', 'accidentado'];
+    const nextStatus = String(payload.status || '').toLowerCase();
+    if (!allowed.includes(nextStatus)) {
+      return new Response(JSON.stringify({ success: false, error: 'Estado inválido.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    if (!driver) {
+      return new Response(JSON.stringify({ success: false, error: 'Aún no estás registrado como repartidor. Escribe /registrar en el bot.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    await supabase.from('delivery_drivers').update({ status: nextStatus }).eq('id', driverId);
+    return new Response(JSON.stringify({ success: true, status: nextStatus }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 3. REPORTAR FALLA / ACCIDENTE CON ALERTA PUSH A DIRECTORES Y GRUPO
+  if (action === 'report_incident') {
+    const reason = String(payload.reason || 'Falla mecánica').trim();
+    const note = String(payload.note || '').trim();
+    const lat = Number(payload.lat);
+    const lng = Number(payload.lng);
+    const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
+
+    if (driver) {
+      await supabase.from('delivery_drivers').update({ status: 'accidentado' }).eq('id', driverId);
+    }
+
+    const mapLink = hasGps ? `\n📍 <a href="https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}">Ver ubicación GPS en Google Maps</a>` : '';
+    const alertMsg =
+      `🚨 <b>ALERTA DE ${escHtml(reason.toUpperCase())}</b>\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `🛵 <b>Repartidor:</b> ${escHtml(driver?.name || tgUser.first_name || driverId)}\n` +
+      (driver?.telefono ? `📞 <b>Tel:</b> ${escHtml(driver.telefono)}\n` : '') +
+      (agency?.name ? `🏢 <b>Agencia:</b> ${escHtml(agency.name)}\n` : '') +
+      (note ? `📝 <b>Detalle:</b> ${escHtml(note)}\n` : '') +
+      mapLink +
+      `\n\n<i>Enviado desde la App de Repartidor. Su estado pasó a Falla/Accidente.</i>`;
+
+    const targets = new Set<string>();
+    if (agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
+    const supers = await getAgencySuperusers(supabase);
+    supers
+      .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
+      .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
+
+    for (const cid of Array.from(targets)) {
+      await sendMessageToChat(cid, alertMsg);
+    }
+    return new Response(JSON.stringify({ success: true, notified: targets.size }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 4. ACTUALIZAR UBICACIÓN GPS EN VIVO
+  if (action === 'update_location') {
+    const lat = Number(payload.lat);
+    const lng = Number(payload.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return new Response(JSON.stringify({ success: false, error: 'Coordenadas inválidas.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    const { data: activeTrip } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id')
+      .eq('driver_id', driverId)
+      .order('start_time', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!activeTrip?.order_id) {
+      return new Response(JSON.stringify({ success: false, error: 'No tienes viaje activo para actualizar GPS.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    const { data: ord } = await supabase.from('ecommerce_orders_v2').select('shipping_info').eq('id', activeTrip.order_id).maybeSingle();
+    const nextShip = {
+      ...(ord?.shipping_info || {}),
+      driver_location: { lat, lng, updated_at: new Date().toISOString() }
+    };
+    await supabase.from('ecommerce_orders_v2').update({ shipping_info: nextShip }).eq('id', activeTrip.order_id);
+    return new Response(JSON.stringify({ success: true, orderId: activeTrip.order_id, location: nextShip.driver_location }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 5. MARCAR VIAJE ACTIVO COMO ENTREGADO
+  if (action === 'complete_trip') {
+    const orderId = String(payload.orderId || '');
+    const { data: activeTrip } = await supabase
+      .from('delivery_active_trips')
+      .select('*')
+      .eq('driver_id', driverId)
+      .order('start_time', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const targetOrderId = orderId || activeTrip?.order_id;
+    if (!targetOrderId || (activeTrip && String(activeTrip.driver_id) !== driverId)) {
+      return new Response(JSON.stringify({ success: false, error: 'No se encontró un viaje activo para finalizar.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    await supabase.from('ecommerce_orders_v2').update({
+      status: 'Entregado',
+      delivery_telegram_status: 'delivered'
+    }).eq('id', targetOrderId);
+    await supabase.from('delivery_active_trips').delete().eq('order_id', targetOrderId);
+    if (driver) {
+      await supabase.from('delivery_drivers').update({ status: 'disponible' }).eq('id', driverId);
+    }
+
+    const groupId = await resolveDispatchGroupForOrder(targetOrderId, supabase);
+    if (groupId) {
+      await sendMessageToChat(groupId, `✅ Pedido <b>#${escHtml(targetOrderId)}</b> marcado como entregado por <b>${escHtml(driver?.name || tgUser.first_name)}</b> desde la App.`);
+    }
+    return new Response(JSON.stringify({ success: true, orderId: targetOrderId }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 6. HISTORIAL (today | 7d | month)
+  if (action === 'history') {
+    const period = String(payload.period || 'today');
+    const now = new Date();
+    const vzDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    let startIso = new Date(`${vzDateStr}T00:00:00-04:00`).toISOString();
+    if (period === '7d') {
+      const s = new Date(now.getTime() - 6 * 86400000);
+      const sk = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(s);
+      startIso = new Date(`${sk}T00:00:00-04:00`).toISOString();
+    } else if (period === 'month') {
+      startIso = new Date(`${vzDateStr.slice(0, 7)}-01T00:00:00-04:00`).toISOString();
+    }
+    const endIso = new Date(`${vzDateStr}T23:59:59.999-04:00`).toISOString();
+
+    const { data: rows } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('id, date, pickup_store_name, address, status, delivery_telegram_status, shipping_info')
+      .eq('delivery_driver_id', driverId)
+      .gte('date', startIso)
+      .lte('date', endIso)
+      .order('date', { ascending: false })
+      .limit(80);
+
+    const items = (rows || [])
+      .filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered')
+      .map((o: any) => {
+        const feeUsd = extractOrderDeliveryFee(o.shipping_info, fallbackFee);
+        return {
+          id: o.id,
+          date: o.date,
+          store: o.pickup_store_name || 'Comercio aliado',
+          address: o.address || '',
+          feeUsd: Number(feeUsd.toFixed(2)),
+          feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0
+        };
+      });
+
+    return new Response(JSON.stringify({ success: true, items, totalUsd: Number(items.reduce((a: number, x: any) => a + x.feeUsd, 0).toFixed(2)) }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    });
+  }
+
+  // 7. ACTUALIZAR PERFIL BÁSICO
+  if (action === 'update_profile' && driver) {
+    const patch: any = {};
+    if (typeof payload.telefono === 'string') patch.telefono = payload.telefono.trim() || null;
+    if (typeof payload.moto === 'string') patch.moto = payload.moto.trim() || null;
+    if (typeof payload.placa === 'string') patch.placa = payload.placa.trim().toUpperCase() || null;
+    const { data: upd } = await supabase.from('delivery_drivers').update(patch).eq('id', driverId).select('*').maybeSingle();
+    return new Response(JSON.stringify({ success: true, driver: upd || driver }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 8. AVISO RÁPIDO A SUPERVISOR
+  if (action === 'contact_supervisor') {
+    const note = String(payload.note || 'Solicita asistencia desde la App de Repartidor.').trim();
+    const supers = await getAgencySuperusers(supabase);
+    const targets = new Set<string>();
+    supers
+      .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
+      .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
+    if (targets.size === 0 && agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
+
+    const msg = `🆘 <b>SOLICITUD DE AYUDA</b>\n🛵 <b>Repartidor:</b> ${escHtml(driver?.name || tgUser.first_name)}\n🆔 ID: <code>${driverId}</code>\n${driver?.telefono ? `📞 ${escHtml(driver.telefono)}\n` : ''}💬 ${escHtml(note)}`;
+    for (const cid of Array.from(targets)) {
+      await sendMessageToChat(cid, msg);
+    }
+    return new Response(JSON.stringify({ success: true, notified: targets.size }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  return new Response(JSON.stringify({ success: false, error: 'Acción no soportada.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 

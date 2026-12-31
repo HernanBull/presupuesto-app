@@ -18,6 +18,7 @@ import PresupuestoDashboard from './modules/presupuesto/pages/PresupuestoDashboa
 import EcommerceRouter from './modules/ecommerce/EcommerceRouter';
 import DeliveryRouter from './modules/delivery/DeliveryRouter';
 import AgencyRouter from './modules/agency/AgencyRouter';
+import TelegramDriverMiniApp from './modules/agency/pages/TelegramDriverMiniApp';
 import { startTelegramEngine } from './modules/delivery/utils/telegramService';
 
 import SuperAdminRouter from './modules/superadmin/SuperAdminRouter';
@@ -32,6 +33,7 @@ function App() {
   // Aislar módulos para pruebas sin autenticación
   const isDeliveryRoute = window.location.pathname.startsWith('/delivery');
   const isAgencyRoute = window.location.pathname.startsWith('/agencia');
+  const isTelegramDriverApp = window.location.pathname.startsWith('/tg-repartidor');
   const isSuperAdminRoute = window.location.pathname.startsWith('/axs-vault-99xqz');
   const isPresupuestoRoute = window.location.pathname.startsWith('/presupuesto');
 
@@ -109,6 +111,15 @@ function App() {
   }
 
 
+
+  if (isTelegramDriverApp) {
+    return (
+      <>
+        <AppToaster />
+        <TelegramDriverMiniApp />
+      </>
+    );
+  }
 
   if (isAgencyRoute) {
     return (

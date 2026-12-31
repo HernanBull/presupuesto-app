@@ -1,0 +1,659 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Bike, Calendar, User, HelpCircle, MapPin, Phone, CheckCircle2,
+  AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
+  X, Send, ShieldAlert, Moon, Radio
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { supabase } from '../../../supabaseClient';
+
+const STATUS_META = {
+  disponible: { label: 'Disponible', dot: 'bg-emerald-500', ring: 'border-emerald-500 bg-emerald-500/15 text-emerald-500' },
+  ocupado: { label: 'Ocupado', dot: 'bg-amber-500', ring: 'border-amber-500 bg-amber-500/15 text-amber-500' },
+  descansando: { label: 'Descansando', dot: 'bg-slate-400', ring: 'border-slate-500 bg-slate-500/15 text-slate-400' },
+  accidentado: { label: 'Falla / Accidente', dot: 'bg-orange-600', ring: 'border-orange-500 bg-orange-500/15 text-orange-500' }
+};
+
+const INCIDENT_REASONS = [
+  'Falla mecánica',
+  'Accidente / choque',
+  'Pinchazo / caucho',
+  'Sin gasolina',
+  'Incidente de seguridad',
+  'Otro imprevisto'
+];
+
+export default function TelegramDriverMiniApp() {
+  const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
+  const initData = tg?.initData || '';
+  const isDark = tg?.colorScheme ? tg.colorScheme === 'dark' : true;
+
+  const [tab, setTab] = useState('home'); // 'home' | 'history' | 'profile' | 'help'
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const [tgUser, setTgUser] = useState(null);
+  const [driver, setDriver] = useState(null);
+  const [agency, setAgency] = useState(null);
+  const [activeTrip, setActiveTrip] = useState(null);
+  const [todayStats, setTodayStats] = useState({ delivered: 0, freightUsd: 0, freightBs: 0 });
+  const [registered, setRegistered] = useState(true);
+
+  // Historial
+  const [histPeriod, setHistPeriod] = useState('today');
+  const [histItems, setHistItems] = useState([]);
+  const [histTotalUsd, setHistTotalUsd] = useState(0);
+  const [histLoading, setHistLoading] = useState(false);
+
+  // Modal Falla / Accidente
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [incidentReason, setIncidentReason] = useState(INCIDENT_REASONS[0]);
+  const [incidentNote, setIncidentNote] = useState('');
+  const [includeGps, setIncludeGps] = useState(true);
+
+  // Perfil & Ayuda
+  const [profileForm, setProfileForm] = useState({ telefono: '', moto: '', placa: '' });
+  const [copiedId, setCopiedId] = useState(false);
+  const [helpNote, setHelpNote] = useState('');
+
+  const haptic = (style = 'light') => {
+    try { tg?.HapticFeedback?.impactOccurred(style); } catch {}
+  };
+
+  const bg = isDark ? 'bg-[#0D1117] text-[#E6EDF3]' : 'bg-[#F6F8FA] text-[#1F2328]';
+  const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
+  const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
+  const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
+  const input = isDark
+    ? 'bg-[#0D1117] border-[#30363D] text-[#E6EDF3] placeholder-[#768390]'
+    : 'bg-[#F6F8FA] border-[#D0D7DE] text-[#1F2328] placeholder-[#6E7781]';
+
+  const invokeApi = useCallback(async (action, payload = {}) => {
+    const { data, error } = await supabase.functions.invoke('telegram-bot', {
+      body: {
+        type: 'webapp_action',
+        initData,
+        action,
+        payload
+      }
+    });
+    if (error) throw new Error(error.message || 'Error de conexión');
+    if (data?.success === false) throw new Error(data.error || 'No se pudo completar la acción');
+    return data;
+  }, [initData]);
+
+  const loadBootstrap = useCallback(async () => {
+    if (!initData) {
+      setLoading(false);
+      setErrorMsg('Abre este panel desde el botón "Abrir App" dentro del bot de Telegram.');
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await invokeApi('bootstrap');
+      setTgUser(data.telegramUser);
+      setRegistered(Boolean(data.registered));
+      setDriver(data.driver);
+      setAgency(data.agency);
+      setActiveTrip(data.activeTrip);
+      setTodayStats(data.todayStats || { delivered: 0, freightUsd: 0, freightBs: 0 });
+      if (data.driver) {
+        setProfileForm({
+          telefono: data.driver.telefono || '',
+          moto: data.driver.moto || '',
+          placa: data.driver.placa || ''
+        });
+      }
+    } catch (e) {
+      setErrorMsg(e.message || 'No se pudo iniciar la sesión.');
+    } finally {
+      setLoading(false);
+    }
+  }, [initData, invokeApi]);
+
+  useEffect(() => {
+    try {
+      tg?.ready();
+      tg?.expand();
+    } catch {}
+    loadBootstrap();
+  }, [loadBootstrap]);
+
+  const loadHistory = useCallback(async (period) => {
+    if (!initData) return;
+    setHistLoading(true);
+    try {
+      const data = await invokeApi('history', { period });
+      setHistItems(data.items || []);
+      setHistTotalUsd(data.totalUsd || 0);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setHistLoading(false);
+    }
+  }, [initData, invokeApi]);
+
+  useEffect(() => {
+    if (tab === 'history') loadHistory(histPeriod);
+  }, [tab, histPeriod, loadHistory]);
+
+  const handleSetStatus = async (status) => {
+    haptic('medium');
+    setBusy(true);
+    try {
+      await invokeApi('set_status', { status });
+      setDriver(prev => (prev ? { ...prev, status } : prev));
+      toast.success(`Estado actualizado: ${STATUS_META[status]?.label || status}`);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const getCurrentCoords = () =>
+    new Promise((resolve) => {
+      if (!navigator.geolocation) return resolve(null);
+      navigator.geolocation.getCurrentPosition(
+        pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+
+  const handleSendGps = async () => {
+    haptic('medium');
+    setBusy(true);
+    try {
+      const coords = await getCurrentCoords();
+      if (!coords) {
+        toast.error('No se pudo obtener tu GPS. Activa la ubicación en tu teléfono.');
+        return;
+      }
+      await invokeApi('update_location', coords);
+      toast.success('Ubicación GPS enviada en vivo a la agencia.');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompleteTrip = async () => {
+    if (!activeTrip?.order_id) return;
+    haptic('heavy');
+    setBusy(true);
+    try {
+      await invokeApi('complete_trip', { orderId: activeTrip.order_id });
+      toast.success(`Pedido #${activeTrip.order_id} marcado como entregado.`);
+      await loadBootstrap();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReportIncident = async (e) => {
+    e.preventDefault();
+    haptic('heavy');
+    setBusy(true);
+    try {
+      const coords = includeGps ? await getCurrentCoords() : null;
+      await invokeApi('report_incident', {
+        reason: incidentReason,
+        note: incidentNote,
+        lat: coords?.lat,
+        lng: coords?.lng
+      });
+      setDriver(prev => (prev ? { ...prev, status: 'accidentado' } : prev));
+      setIncidentOpen(false);
+      setIncidentNote('');
+      toast.success('Alerta enviada a los directores y grupo.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    haptic('light');
+    setBusy(true);
+    try {
+      const res = await invokeApi('update_profile', profileForm);
+      if (res.driver) setDriver(res.driver);
+      toast.success('Perfil actualizado.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleContactSupervisor = async () => {
+    haptic('medium');
+    setBusy(true);
+    try {
+      await invokeApi('contact_supervisor', { note: helpNote || 'Solicito apoyo desde la App.' });
+      setHelpNote('');
+      toast.success('Aviso enviado a tu supervisor.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyId = () => {
+    const id = driver?.id || tgUser?.id || '';
+    if (!id) return;
+    navigator.clipboard.writeText(String(id));
+    setCopiedId(true);
+    haptic('light');
+    toast.success('Telegram ID copiado');
+    setTimeout(() => setCopiedId(false), 1800);
+  };
+
+  const fmtBs = (n) => `Bs. ${(Number(n) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const currentMeta = STATUS_META[driver?.status || 'descansando'] || STATUS_META.descansando;
+
+  if (loading) {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center gap-3 p-6 ${bg}`}>
+        <Loader2 size={32} className="animate-spin text-blue-500" />
+        <p className={`text-xs font-bold uppercase tracking-wider ${muted}`}>Cargando tu panel...</p>
+      </div>
+    );
+  }
+
+  if (errorMsg) {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center ${bg}`}>
+        <div className={`border rounded-2xl p-6 max-w-sm space-y-3 ${card}`}>
+          <div className="w-12 h-12 rounded-2xl bg-blue-500/15 text-blue-500 flex items-center justify-center mx-auto">
+            <Bike size={26} />
+          </div>
+          <h1 className="font-black text-lg">App de Repartidor</h1>
+          <p className={`text-xs leading-relaxed ${muted}`}>{errorMsg}</p>
+          {initData && (
+            <button onClick={loadBootstrap} className="w-full py-2.5 rounded-xl bg-[#2F81F7] text-white text-xs font-bold">
+              Reintentar
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`min-h-screen pb-24 ${bg} font-sans`}>
+      {/* Header fijo */}
+      <header className={`sticky top-0 z-20 border-b px-4 py-3 flex items-center justify-between gap-2 backdrop-blur-md ${card}`}>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${currentMeta.dot}`} />
+            <h1 className="font-black text-sm truncate">
+              {driver?.name || tgUser?.first_name || 'Repartidor'}
+            </h1>
+          </div>
+          <p className={`text-[11px] truncate ${muted}`}>
+            {agency?.name || 'AxonMarket Delivery'} · {driver?.driver_code || `ID ${tgUser?.id}`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadBootstrap}
+          className={`p-2 rounded-xl border cursor-pointer shrink-0 ${sub}`}
+          title="Actualizar"
+        >
+          <RefreshCw size={15} className={busy ? 'animate-spin' : ''} />
+        </button>
+      </header>
+
+      <main className="p-4 space-y-4 max-w-lg mx-auto">
+        {!registered && (
+          <div className="border border-amber-500/40 bg-amber-500/10 rounded-2xl p-4 text-xs space-y-1.5">
+            <p className="font-black text-amber-500">Aún no estás registrado en la flota</p>
+            <p className={muted}>
+              Copia tu ID (<b>{tgUser?.id}</b>) en la pestaña <b>Perfil</b> o escribe <b>/registrar</b> en el bot para activarte.
+            </p>
+          </div>
+        )}
+
+        {/* TAB 1: INICIO */}
+        {tab === 'home' && (
+          <>
+            {/* Estado táctil grande */}
+            <div className={`border rounded-2xl p-4 space-y-3 ${card}`}>
+              <div className="flex items-center justify-between">
+                <span className={`text-[10px] font-black uppercase tracking-wider ${muted}`}>Tu Estado Actual</span>
+                <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${currentMeta.ring}`}>
+                  {currentMeta.label}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'disponible', label: 'Disponible', icon: Radio, activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                  { id: 'ocupado', label: 'Ocupado', icon: Bike, activeCls: 'bg-amber-600 text-white border-amber-600' },
+                  { id: 'descansando', label: 'Descanso', icon: Moon, activeCls: 'bg-slate-700 text-white border-slate-600' }
+                ].map(({ id, label, icon: Icon, activeCls }) => {
+                  const active = driver?.status === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={busy || !registered}
+                      onClick={() => handleSetStatus(id)}
+                      className={`py-3 px-2 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-bold cursor-pointer disabled:opacity-45 transition-all active:scale-95 ${
+                        active ? activeCls : sub
+                      }`}
+                    >
+                      <Icon size={18} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Viaje activo */}
+            {activeTrip ? (
+              <div className="border border-blue-500/40 bg-blue-500/10 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-blue-500 uppercase tracking-wider">
+                    📦 Viaje Activo #{activeTrip.order_id}
+                  </span>
+                  <span className="font-mono font-black text-sm">${Number(activeTrip.fee_usd || 0).toFixed(2)}</span>
+                </div>
+                <div className="text-xs space-y-1">
+                  <p><b>Retiro:</b> {activeTrip.pickup_store_name}</p>
+                  <p><b>Cliente:</b> {activeTrip.customer_name}</p>
+                  {activeTrip.address && <p className={muted}>{activeTrip.address}</p>}
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSendGps}
+                    className="py-2.5 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center gap-1.5 active:scale-95"
+                  >
+                    <MapPin size={14} /> Enviar GPS
+                  </button>
+                  <a
+                    href={`https://maps.google.com/?q=${encodeURIComponent(activeTrip.address || activeTrip.pickup_store_name)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`py-2.5 rounded-xl border font-bold flex items-center justify-center gap-1.5 ${card}`}
+                  >
+                    <Navigation size={14} /> Ver Mapa
+                  </a>
+                  {activeTrip.customer_phone && (
+                    <a
+                      href={`tel:${activeTrip.customer_phone}`}
+                      className={`py-2.5 rounded-xl border font-bold flex items-center justify-center gap-1.5 ${card}`}
+                    >
+                      <Phone size={14} /> Llamar
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleCompleteTrip}
+                    className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 active:scale-95"
+                  >
+                    <CheckCircle2 size={14} /> Entregado
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className={`border border-dashed rounded-2xl p-4 text-center text-xs ${card} ${muted}`}>
+                Sin viaje activo ahora mismo. Cuando aceptes una carrera en el grupo aparecerá aquí.
+              </div>
+            )}
+
+            {/* Resumen del día */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className={`border rounded-2xl p-3.5 ${card}`}>
+                <span className={`text-[10px] font-bold uppercase ${muted}`}>Carreras Hoy</span>
+                <p className="text-2xl font-black mt-0.5 tabular-nums">{todayStats.delivered}</p>
+              </div>
+              <div className={`border rounded-2xl p-3.5 ${card}`}>
+                <span className={`text-[10px] font-bold uppercase ${muted}`}>Fletes Hoy</span>
+                <p className="text-2xl font-black font-mono text-emerald-500 mt-0.5">${Number(todayStats.freightUsd || 0).toFixed(2)}</p>
+                {todayStats.freightBs > 0 && <p className={`text-[10px] font-mono ${muted}`}>{fmtBs(todayStats.freightBs)}</p>}
+              </div>
+            </div>
+
+            {/* Botón de emergencia Falla / Accidente */}
+            <button
+              type="button"
+              onClick={() => { haptic('heavy'); setIncidentOpen(true); }}
+              className="w-full py-3.5 rounded-2xl border border-orange-500/40 bg-orange-500/15 text-orange-500 font-black text-sm flex items-center justify-center gap-2 active:scale-98 cursor-pointer"
+            >
+              <ShieldAlert size={18} />
+              <span>Reportar Falla / Accidente</span>
+            </button>
+          </>
+        )}
+
+        {/* TAB 2: HISTORIAL */}
+        {tab === 'history' && (
+          <div className="space-y-3">
+            <div className={`border rounded-2xl p-1.5 grid grid-cols-3 gap-1 ${card}`}>
+              {[
+                { id: 'today', label: 'Hoy' },
+                { id: '7d', label: '7 Días' },
+                { id: 'month', label: 'Este Mes' }
+              ].map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setHistPeriod(p.id)}
+                  className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${histPeriod === p.id ? 'bg-[#2F81F7] text-white' : muted}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className={`border rounded-2xl p-3.5 flex items-center justify-between text-xs ${card}`}>
+              <span className={muted}><b>{histItems.length}</b> entregas completadas</span>
+              <span className="font-mono font-black text-emerald-500 text-sm">${histTotalUsd.toFixed(2)} USD</span>
+            </div>
+
+            {histLoading ? (
+              <div className="py-10 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
+            ) : histItems.length === 0 ? (
+              <div className={`border rounded-2xl p-8 text-center text-xs ${card} ${muted}`}>
+                Sin carreras completadas en este período.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {histItems.map(it => (
+                  <div key={it.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs ${card}`}>
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">#{it.id} · {it.store}</p>
+                      <p className={`text-[11px] truncate ${muted}`}>
+                        {new Date(it.date).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                        {it.address ? ` · ${it.address}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      <div className="font-black text-emerald-500">${it.feeUsd.toFixed(2)}</div>
+                      {it.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(it.feeBs)}</div>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: PERFIL & MI ID */}
+        {tab === 'profile' && (
+          <div className="space-y-4">
+            <div className={`border rounded-2xl p-4 space-y-2 ${card}`}>
+              <span className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>🆔 Mi Telegram User ID</span>
+              <div className="flex items-center justify-between gap-2">
+                <code className="text-lg font-black font-mono text-blue-500">{driver?.id || tgUser?.id}</code>
+                <button
+                  type="button"
+                  onClick={copyId}
+                  className="px-3 py-1.5 rounded-xl bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedId ? 'Copiado' : 'Copiar ID'}</span>
+                </button>
+              </div>
+            </div>
+
+            {driver && (
+              <form onSubmit={handleSaveProfile} className={`border rounded-2xl p-4 space-y-3 text-xs ${card}`}>
+                <h2 className="font-black text-sm">Mis Datos</h2>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className={`block text-[10px] uppercase ${muted}`}>Código</span>
+                    <p className="font-mono font-bold">{driver.driver_code || '—'}</p>
+                  </div>
+                  <div>
+                    <span className={`block text-[10px] uppercase ${muted}`}>Cédula</span>
+                    <p className="font-mono font-bold">{driver.cedula || '—'}</p>
+                  </div>
+                </div>
+                <label className="block">
+                  <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Teléfono / WhatsApp</span>
+                  <input type="text" value={profileForm.telefono} onChange={e => setProfileForm(p => ({ ...p, telefono: e.target.value }))} className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`} />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Vehículo</span>
+                    <input type="text" value={profileForm.moto} onChange={e => setProfileForm(p => ({ ...p, moto: e.target.value }))} className={`w-full px-3 py-2 rounded-xl border ${input}`} />
+                  </label>
+                  <label className="block">
+                    <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Placa</span>
+                    <input type="text" value={profileForm.placa} onChange={e => setProfileForm(p => ({ ...p, placa: e.target.value }))} className={`w-full px-3 py-2 rounded-xl border font-mono uppercase ${input}`} />
+                  </label>
+                </div>
+                <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-50">
+                  Guardar mis datos
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: AYUDA */}
+        {tab === 'help' && (
+          <div className="space-y-4">
+            <div className={`border rounded-2xl p-4 space-y-2.5 text-xs ${card}`}>
+              <h2 className="font-black text-sm">Guía Rápida</h2>
+              <p className={muted}><b>1. Ponte Disponible:</b> pulsa el botón verde en <b>Inicio</b> para recibir carreras del grupo.</p>
+              <p className={muted}><b>2. Durante el viaje:</b> comparte tu <b>GPS</b>, llama al cliente o abre la ruta en Google Maps.</p>
+              <p className={muted}><b>3. Cierra o reporta:</b> pulsa <b>Entregado</b> al finalizar o <b>Falla / Accidente</b> si ocurre un imprevisto.</p>
+            </div>
+
+            <div className={`border rounded-2xl p-4 space-y-2.5 text-xs ${card}`}>
+              <h2 className="font-black text-sm">Contactar a mi Supervisor</h2>
+              <textarea
+                rows={3}
+                placeholder="Escribe brevemente en qué necesitas ayuda..."
+                value={helpNote}
+                onChange={e => setHelpNote(e.target.value)}
+                className={`w-full px-3 py-2 rounded-xl border ${input}`}
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleContactSupervisor}
+                className="w-full py-2.5 rounded-xl bg-[#2F81F7] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Send size={14} /> Enviar aviso a Supervisores
+              </button>
+            </div>
+
+            {tg && (
+              <button
+                type="button"
+                onClick={() => tg.close()}
+                className={`w-full py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
+              >
+                Cerrar Panel
+              </button>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Modal Falla / Accidente */}
+      {incidentOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <form onSubmit={handleReportIncident} className={`w-full max-w-md border rounded-2xl p-5 space-y-3 ${card}`}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-orange-500 flex items-center gap-2">
+                <AlertTriangle size={18} /> Reportar Falla / Accidente
+              </h3>
+              <button type="button" onClick={() => setIncidentOpen(false)} className={`p-1 rounded-lg ${muted}`}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-xs">
+              {INCIDENT_REASONS.map(r => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setIncidentReason(r)}
+                  className={`py-2 px-2.5 rounded-xl border font-bold text-left cursor-pointer ${incidentReason === r ? 'bg-orange-600 text-white border-orange-600' : sub}`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={2}
+              placeholder="Detalle adicional (opcional)..."
+              value={incidentNote}
+              onChange={e => setIncidentNote(e.target.value)}
+              className={`w-full px-3 py-2 rounded-xl border text-xs ${input}`}
+            />
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input type="checkbox" checked={includeGps} onChange={e => setIncludeGps(e.target.checked)} className="accent-orange-600 w-4 h-4" />
+              <span>Adjuntar mi ubicación GPS actual</span>
+            </label>
+            <button type="submit" disabled={busy} className="w-full py-3 rounded-xl bg-orange-600 text-white text-xs font-black uppercase cursor-pointer disabled:opacity-50">
+              {busy ? 'Enviando alerta...' : 'Enviar Alerta Urgente'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Bottom Navigation */}
+      <nav className={`fixed bottom-0 left-0 right-0 z-30 border-t px-2 py-2 grid grid-cols-4 gap-1 backdrop-blur-md ${card}`}>
+        {[
+          { id: 'home', label: 'Inicio', icon: Bike },
+          { id: 'history', label: 'Historial', icon: Calendar },
+          { id: 'profile', label: 'Perfil', icon: User },
+          { id: 'help', label: 'Ayuda', icon: HelpCircle }
+        ].map(({ id, label, icon: Icon }) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => { haptic('light'); setTab(id); }}
+              className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+                active ? 'text-[#2F81F7]' : muted
+              }`}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
