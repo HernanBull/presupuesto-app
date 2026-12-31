@@ -4,7 +4,7 @@ import {
   Calculator, Megaphone, Receipt, Plus, Trash2, Download,
   Loader2, TrendingUp, AlertTriangle, Shirt, Briefcase, HeartPulse,
   Wrench, FileWarning, Sparkles, DollarSign, Save, Search, Fuel, ShieldAlert, Building2, Gift,
-  Send, Copy, Check, Bot, Users, MessageSquare, Clock
+  Bot
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -19,9 +19,7 @@ import {
   getVzlaDateKey,
   extractDeliveryFee,
   saveAgencyWorkingHoursPatch,
-  exportReportToCsv,
-  sendAgencyTelegramMessage,
-  triggerAutoFinanceReport
+  exportReportToCsv
 } from '../services/agencyService';
 
 const EXPENSE_GROUPS = [
@@ -115,30 +113,6 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const [driverFilter, setDriverFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expSearch, setExpSearch] = useState('');
-
-  // Estado del Canal de Comunicación (mensajes + reporte financiero automático)
-  const [tgTarget, setTgTarget] = useState('group'); // 'group' | 'directors' | 'driver' | 'all_drivers'
-  const [tgDriverId, setTgDriverId] = useState('');
-  const [tgMessage, setTgMessage] = useState('');
-  const [tgSending, setTgSending] = useState(false);
-  const [tgCopied, setTgCopied] = useState(false);
-
-  const [autoReport, setAutoReport] = useState(() => {
-    const saved = agency?.working_hours?.auto_finance_report || {};
-    return {
-      enabled: Boolean(saved.enabled),
-      frequency: saved.frequency || 'daily',
-      time: saved.time || '21:00',
-      target: saved.target || 'directors',
-      include_expenses: saved.include_expenses !== false,
-      include_marketing: saved.include_marketing !== false,
-      include_breakeven: saved.include_breakeven !== false,
-      include_rates: saved.include_rates !== false,
-      last_sent_at: saved.last_sent_at || null
-    };
-  });
-  const [savingAutoReport, setSavingAutoReport] = useState(false);
-  const [sendingTestReport, setSendingTestReport] = useState(false);
   const [expDraft, setExpDraft] = useState({
     date: todayKey,
     category: 'uniformes',
@@ -475,137 +449,6 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     else toast.error('No hay gastos ni campañas este mes para exportar.');
   };
 
-  const applyTelegramTemplate = (tplId) => {
-    const agencyName = agency?.name || 'Agencia Delivery';
-    const rateLine = usdRate > 0 || eurRate > 0
-      ? `💱 BCV: ${usdRate > 0 ? `Bs. ${usdRate.toFixed(2)}` : '—'} · EUR: ${eurRate > 0 ? `Bs. ${eurRate.toFixed(2)}` : '—'}`
-      : '';
-    if (tplId === 'closure') {
-      setTgMessage(
-        `📊 <b>CIERRE FINANCIERO — ${agencyName}</b>\n` +
-        `📅 Período: <code>${selectedMonth}</code>\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `✅ Carreras entregadas: <b>${deliveredOrders.length}</b>\n` +
-        `💰 Ingreso agencia (${agencyPct}%): <b>$${financeTotals.agencyFreightIncomeUsd.toFixed(2)}</b>\n` +
-        `🧾 Gastos + Imprevistos: <b>$${(financeTotals.fleetOpsExpensesUsd + financeTotals.incidentExpensesUsd).toFixed(2)}</b>\n` +
-        `📣 Publicidad: <b>$${financeTotals.marketingTotalUsd.toFixed(2)}</b>\n` +
-        `━━━━━━━━━━━━━━━━━━\n` +
-        `📈 <b>Utilidad Neta Real: $${financeTotals.netProfitUsd.toFixed(2)} USD</b>${usdRate > 0 ? ` (${fmtBs(financeTotals.netProfitUsd * usdRate)})` : ''}\n` +
-        `🎯 Punto de equilibrio: <b>${financeTotals.breakEvenTrips}</b> carreras\n` +
-        (rateLine ? `${rateLine}\n` : '')
-      );
-    } else if (tplId === 'goal') {
-      const missing = Math.max(0, financeTotals.breakEvenTrips - deliveredOrders.length);
-      setTgMessage(
-        `🎯 <b>META DE LA AGENCIA — ${agencyName}</b>\n\n` +
-        `Llevamos <b>${deliveredOrders.length}</b> de <b>${financeTotals.breakEvenTrips}</b> carreras para cubrir los gastos de <code>${selectedMonth}</code>.\n` +
-        (missing > 0
-          ? `💪 ¡Nos faltan solo <b>${missing} carreras</b> para alcanzar el punto de equilibrio! Todo el equipo atento en las horas pico.`
-          : `🏆 ¡Meta alcanzada! Ya cubrimos todos los gastos del mes. ¡A seguir sumando ganancias!`)
-      );
-    } else if (tplId === 'rates') {
-      setTgMessage(
-        `💵 <b>TASAS OFICIALES DEL DÍA — ${agencyName}</b>\n` +
-        `📅 Fecha: <code>${todayKey}</code>\n\n` +
-        `• Dólar BCV: <b>${usdRate > 0 ? `Bs. ${usdRate.toFixed(2)}` : 'Sin fijar'}</b>\n` +
-        `• Euro BCV: <b>${eurRate > 0 ? `Bs. ${eurRate.toFixed(2)}` : 'Sin fijar'}</b>\n\n` +
-        `Por favor cobrar exactamente a esta tasa de referencia.`
-      );
-    } else if (tplId === 'promo') {
-      const latest = monthCampaigns[0];
-      setTgMessage(
-        `📣 <b>¡CAMPAÑA ACTIVA EN ${agencyName}!</b>\n\n` +
-        (latest
-          ? `Hoy tenemos activa la promoción <b>"${latest.name}"</b> (${latest.channel}, del ${latest.start_date} al ${latest.end_date}).\n`
-          : `Hoy estamos impulsando publicidad para generar más carreras.\n`) +
-        `🛵 Mantengan disponibilidad y respuesta rápida en el grupo.`
-      );
-    } else {
-      setTgMessage('');
-    }
-  };
-
-  const handleSendTelegram = async () => {
-    if (!tgMessage.trim()) return toast.error('Escribe o elige un mensaje antes de enviar.');
-    if (tgTarget === 'driver' && !tgDriverId) return toast.error('Selecciona un motorizado.');
-    setTgSending(true);
-    try {
-      const res = await sendAgencyTelegramMessage({
-        agencyId: agency.id,
-        target: tgTarget,
-        driverId: tgTarget === 'driver' ? tgDriverId : null,
-        message: tgMessage
-      });
-      if (res?.success) {
-        toast.success(`Mensaje enviado por Telegram (${res.sent}/${res.total || res.sent}).`);
-      } else {
-        toast.error(res?.error || 'No se pudo enviar. Verifica que desplegaste telegram-bot.');
-      }
-    } catch (e) {
-      toast.error('Error conectando con telegram-bot. ¿Ya ejecutaste el deploy de la función?');
-    } finally {
-      setTgSending(false);
-    }
-  };
-
-  const handleCopyTgMsg = () => {
-    if (!tgMessage.trim()) return;
-    const plain = tgMessage.replace(/<[^>]+>/g, '');
-    navigator.clipboard.writeText(plain);
-    setTgCopied(true);
-    toast.success('Mensaje copiado sin etiquetas HTML.');
-    setTimeout(() => setTgCopied(false), 2000);
-  };
-
-  const handleSaveAutoReport = async () => {
-    if (!agency?.id) return;
-    setSavingAutoReport(true);
-    try {
-      const prevCfg = agency?.working_hours?.auto_finance_report || {};
-      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
-        auto_finance_report: {
-          ...prevCfg,
-          ...autoReport,
-          driver_pct: defaultDriverPct
-        }
-      });
-      if (onAgencyUpdated) onAgencyUpdated(updated);
-      toast.success(
-        autoReport.enabled
-          ? `Reporte automático programado (${autoReport.frequency === 'daily' ? 'diario' : autoReport.frequency === 'weekly' ? 'semanal' : 'mensual'} · ${autoReport.time}).`
-          : 'Reporte automático desactivado.'
-      );
-    } catch {
-      toast.error('No se pudo guardar la programación.');
-    } finally {
-      setSavingAutoReport(false);
-    }
-  };
-
-  const handleSendTestAutoReport = async () => {
-    if (!agency?.id) return;
-    setSendingTestReport(true);
-    try {
-      // Asegurar que la última configuración quede guardada antes de disparar
-      const prevCfg = agency?.working_hours?.auto_finance_report || {};
-      await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
-        auto_finance_report: { ...prevCfg, ...autoReport, driver_pct: defaultDriverPct }
-      });
-      const res = await triggerAutoFinanceReport({ agencyId: agency.id, force: true });
-      const info = res?.results?.[0];
-      if (res?.success && info?.sent > 0) {
-        setAutoReport(p => ({ ...p, last_sent_at: new Date().toISOString() }));
-        toast.success(`Reporte financiero enviado (${info.sent}/${info.total}).`);
-      } else {
-        toast.error('Sin destinatarios configurados (verifica directores o grupo de la agencia).');
-      }
-    } catch {
-      toast.error('No se pudo enviar el reporte. Asegúrate de desplegar telegram-bot.');
-    } finally {
-      setSendingTestReport(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -641,8 +484,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
         {[
           { id: 'formula', label: 'Fórmula & Equilibrio', icon: Calculator },
           { id: 'marketing', label: 'Publicidad & ROI', icon: Megaphone },
-          { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt },
-          { id: 'telegram', label: 'Canal de Comunicación', icon: MessageSquare }
+          { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt }
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -1046,247 +888,6 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                 })}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: CANAL DE COMUNICACIÓN Y REPORTE FINANCIERO AUTOMÁTICO */}
-      {tab === 'telegram' && (
-        <div className="space-y-4">
-          {/* Tarjeta: Reporte Financiero Automático */}
-          <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-                  <Clock size={16} className="text-emerald-500" /> Reporte Financiero Automático
-                </h2>
-                <p className={`text-xs mt-0.5 ${muted}`}>
-                  Recibe automáticamente el cierre financiero (carreras, gastos, publicidad, utilidad neta y tasas BCV/EUR) en Telegram.
-                </p>
-              </div>
-              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer self-start sm:self-auto ${autoReport.enabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400' : sub}`}>
-                <input
-                  type="checkbox"
-                  checked={autoReport.enabled}
-                  onChange={e => setAutoReport(p => ({ ...p, enabled: e.target.checked }))}
-                  className="accent-emerald-600 w-4 h-4"
-                />
-                <span>{autoReport.enabled ? 'Automático Activo' : 'Activación apagada'}</span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <label>
-                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Frecuencia</span>
-                <select
-                  value={autoReport.frequency}
-                  onChange={e => setAutoReport(p => ({ ...p, frequency: e.target.value }))}
-                  className={`w-full px-3 py-2 rounded-xl border ${input}`}
-                >
-                  <option value="daily">Diario (cada noche)</option>
-                  <option value="weekly">Semanal (cada lunes)</option>
-                  <option value="monthly">Mensual (día 1)</option>
-                </select>
-              </label>
-              <label>
-                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Hora Venezuela (UTC-4)</span>
-                <input
-                  type="time"
-                  value={autoReport.time}
-                  onChange={e => setAutoReport(p => ({ ...p, time: e.target.value }))}
-                  className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
-                />
-              </label>
-              <label>
-                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Enviar a</span>
-                <select
-                  value={autoReport.target}
-                  onChange={e => setAutoReport(p => ({ ...p, target: e.target.value }))}
-                  className={`w-full px-3 py-2 rounded-xl border ${input}`}
-                >
-                  <option value="directors">Solo Directores (privado)</option>
-                  <option value="group">Grupo de la Agencia</option>
-                  <option value="both">Directores y Grupo</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-3 text-xs">
-              {[
-                { key: 'include_expenses', label: 'Gastos e imprevistos' },
-                { key: 'include_marketing', label: 'Publicidad' },
-                { key: 'include_breakeven', label: 'Punto de equilibrio' },
-                { key: 'include_rates', label: 'Tasas BCV / Euro' }
-              ].map(opt => (
-                <label key={opt.key} className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${sub}`}>
-                  <input
-                    type="checkbox"
-                    checked={autoReport[opt.key]}
-                    onChange={e => setAutoReport(p => ({ ...p, [opt.key]: e.target.checked }))}
-                    className="accent-blue-500 w-3.5 h-3.5"
-                  />
-                  <span>{opt.label}</span>
-                </label>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className={`text-[11px] ${muted}`}>
-                {autoReport.last_sent_at
-                  ? `Último envío: ${new Date(autoReport.last_sent_at).toLocaleString('es-VE', { timeZone: 'America/Caracas' })}`
-                  : 'Aún no se ha enviado ningún reporte automático.'}
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleSendTestAutoReport}
-                  disabled={sendingTestReport}
-                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${sub}`}
-                >
-                  {sendingTestReport ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                  <span>Enviar reporte ahora</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveAutoReport}
-                  disabled={savingAutoReport}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {savingAutoReport ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                  <span>Guardar programación</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Redactor y envío */}
-          <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 lg:col-span-2 ${card}`}>
-            <div>
-              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-                <MessageSquare size={17} className="text-blue-500" /> Canal de Comunicación (Grupo / Empleados)
-              </h2>
-              <p className={`text-xs mt-0.5 ${muted}`}>
-                Envía comunicados, metas o cierres puntuales al grupo, directores o motorizados en segundos.
-              </p>
-            </div>
-
-            {/* Selector de destino */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              {[
-                { id: 'group', label: 'Grupo Agencia' },
-                { id: 'directors', label: 'Directores' },
-                { id: 'driver', label: 'Un Motorizado' },
-                { id: 'all_drivers', label: 'Toda la Flota' }
-              ].map(t => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTgTarget(t.id)}
-                  className={`px-3 py-2 rounded-xl border font-bold cursor-pointer transition-colors ${
-                    tgTarget === t.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {tgTarget === 'driver' && (
-              <select
-                value={tgDriverId}
-                onChange={e => setTgDriverId(e.target.value)}
-                className={`w-full px-3 py-2 rounded-xl border text-xs ${input}`}
-              >
-                <option value="">Selecciona el empleado / motorizado...</option>
-                {drivers.map(d => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.driver_code || d.id})
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {/* Plantillas inteligentes de 1 clic */}
-            <div className="space-y-1.5">
-              <span className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>Plantillas rápidas con datos reales</span>
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                {[
-                  { id: 'closure', label: '📊 Cierre Financiero' },
-                  { id: 'goal', label: '🎯 Meta Equilibrio' },
-                  { id: 'rates', label: '💵 Tasa BCV / Euro' },
-                  { id: 'promo', label: '📣 Campaña Activa' },
-                  { id: 'blank', label: '✉️ Limpiar / Libre' }
-                ].map(tpl => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => applyTelegramTemplate(tpl.id)}
-                    className={`px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${sub}`}
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <textarea
-              rows={7}
-              placeholder="Escribe tu mensaje aquí o pulsa una plantilla rápida arriba... (admite <b>negritas</b> y <code>código</code>)"
-              value={tgMessage}
-              onChange={e => setTgMessage(e.target.value)}
-              className={`w-full px-3 py-2.5 rounded-xl border text-xs font-mono leading-relaxed ${input}`}
-            />
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={handleCopyTgMsg}
-                disabled={!tgMessage.trim()}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${sub}`}
-              >
-                {tgCopied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
-                <span>{tgCopied ? 'Copiado' : 'Copiar texto'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSendTelegram}
-                disabled={tgSending || !tgMessage.trim()}
-                className="px-5 py-2 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {tgSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-                <span>Enviar por Telegram</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Guía de comandos bidireccionales */}
-          <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
-            <h3 className="font-black text-xs uppercase tracking-wider flex items-center gap-2">
-              <Users size={15} className="text-emerald-500" /> Comandos para Directores
-            </h3>
-            <p className={`text-xs ${muted}`}>
-              Los superusuarios vinculados pueden escribirle directo al bot y se sincroniza con este panel:
-            </p>
-            <div className="space-y-2 text-[11px]">
-              <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
-                <code className="font-bold text-blue-500">/gasto 15 usd gasolina moto 2</code>
-                <p className={muted}>Detecta automáticamente la categoría (23 tipos), convierte a Bs. y lo guarda aquí.</p>
-              </div>
-              <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
-                <code className="font-bold text-blue-500">/gasto 8500 bs multa transito</code>
-                <p className={muted}>Soporta <b>usd</b>, <b>eur</b> o <b>bs</b> con la tasa BCV/EUR fijada.</p>
-              </div>
-              <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
-                <code className="font-bold text-emerald-500">/formula</code>
-                <p className={muted}>Devuelve ingreso agencia, gastos, publicidad, utilidad neta y punto de equilibrio.</p>
-              </div>
-              <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
-                <code className="font-bold text-amber-500">/cierre</code>
-                <p className={muted}>Ahora incluye los gastos registrados hoy y las tasas BCV/EUR en el cierre nocturno.</p>
-              </div>
-            </div>
-          </div>
           </div>
         </div>
       )}
