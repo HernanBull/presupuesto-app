@@ -16,6 +16,7 @@ import {
   BASE_COLORS,
   STORE_PRIORITY_META,
   HOT_ZONE_META,
+  TIME_BANDS,
   extractAgencyBases,
   findNearestBase,
   hasGoogleMapsKey,
@@ -24,6 +25,7 @@ import {
   computeRouteDistance,
   computePolygonMetrics,
   computeHotZones,
+  computeHotZoneSummary,
   quoteDeliveryFromConfig,
   fetchLiveAgencyTracking,
   fetchAgencyAlliedStoresWithMetrics,
@@ -81,10 +83,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [loadingStores, setLoadingStores] = useState(false);
   const [focusCenter, setFocusCenter] = useState(null);
 
-  // Capa de Zonas Calientes automáticas (estilo Yummy)
+  // Capa de Zonas Calientes Pro (clustering real + inteligencia horaria)
   const [showHotZones, setShowHotZones] = useState(false);
-  const [hotZoneCellKm, setHotZoneCellKm] = useState(1.5); // 0.8 | 1.5 | 2.5
-  const [hotZoneStyle, setHotZoneStyle] = useState('both'); // 'squares' | 'halos' | 'both'
+  const [hotZoneCellKm, setHotZoneCellKm] = useState(1.0); // radio de proximidad: 0.6 | 1.0 | 1.8 km
+  const [hotZoneStyle, setHotZoneStyle] = useState('both'); // 'halos' | 'hull' | 'both'
+  const [hotZoneTimeBand, setHotZoneTimeBand] = useState('all'); // 'all' | 'morning' | 'lunch' | 'evening'
   const [hotZoneIncludeIdle, setHotZoneIncludeIdle] = useState(false);
 
   // Capa de Medidas / Ejes de referencia por zona
@@ -170,11 +173,42 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
   const hotZones = showHotZones
     ? computeHotZones(alliedStores, {
-        cellSizeKm: hotZoneCellKm,
+        clusterRadiusKm: hotZoneCellKm,
         includeIdle: hotZoneIncludeIdle,
+        timeBand: hotZoneTimeBand,
+        days: storeDays,
         bases
       })
     : [];
+
+  const hotZoneSummary = showHotZones ? computeHotZoneSummary(hotZones) : null;
+
+  const handleConvertHotZoneToPolygon = (zone) => {
+    if (!zone?.hullPoints || zone.hullPoints.length < 3) return;
+    const baseName = `Zona ${zone.sectorName || `Caliente ${polygons.length + 1}`}`;
+    const newPoly = {
+      id: `poly-${Date.now()}`,
+      name: baseName,
+      moto_price: 2.5,
+      moto_km_incl: 3,
+      moto_extra_per_km: 0.5,
+      car_price: 5,
+      car_km_incl: 3,
+      car_extra_per_km: 1,
+      rain_usd: Number(agency?.surcharges?.rain_usd ?? 0.5),
+      night_usd: Number(agency?.surcharges?.night_usd ?? 0.5),
+      contingency_usd: Number(agency?.surcharges?.contingency_usd ?? 1),
+      estimated_min: 25,
+      color: zone.level === 'peak' ? '#EA580C' : zone.level === 'hot' ? '#F59E0B' : '#2563EB',
+      active: true,
+      points: zone.hullPoints
+    };
+    setPolygons(prev => [...prev, newPoly]);
+    setSelectedPolygonId(newPoly.id);
+    setShowMeasures(true);
+    setFocusCenter({ lat: zone.centroid.lat, lng: zone.centroid.lng });
+    toast.success(`"${baseName}" creada en Zonas Dibujadas. Ajusta su tarifa y pulsa Guardar Cobertura.`);
+  };
 
   const handleCreateBaseFromHotZone = (zone) => {
     if (!zone?.centroid) return;
@@ -516,9 +550,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
       {/* Panel principal del mapa */}
       <div className={`border rounded-2xl p-3.5 sm:p-4 space-y-3 ${card}`}>
-        {/* Row 1: Buscador + Modos */}
+        {/* Row 1: Buscador amplio + Modos principales */}
         <div className="flex flex-col lg:flex-row gap-2.5">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-[240px]">
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Search size={15} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
@@ -531,7 +565,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   className={`w-full pl-9 pr-3 py-2 rounded-xl border text-sm focus:outline-none ${input}`}
                 />
               </div>
-              <button type="button" onClick={handleSearch} disabled={searching} className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}>
+              <button type="button" onClick={handleSearch} disabled={searching} className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer shrink-0 ${sub}`}>
                 {searching ? <Loader2 size={14} className="animate-spin" /> : 'Buscar'}
               </button>
             </div>
@@ -551,7 +585,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 shrink-0">
             {[
               { id: 'explore', label: 'Explorar', icon: Lock },
               { id: 'quote', label: 'Cotizar', icon: Navigation },
@@ -564,7 +598,6 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   key={id}
                   type="button"
                   onClick={() => {
-                    // Toggle: si pulsa la herramienta ya activa (excepto explore), vuelve a Explorar (bloqueado)
                     const nextMode = (active && id !== 'explore') ? 'explore' : id;
                     setMapMode(nextMode);
                     if (nextMode === 'quote') { setQuoteMode('hub'); setPickupPoint(null); }
@@ -581,188 +614,194 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Row 2: Capas del mapa + Recargos rápidos */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowMeasures(v => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 showMeasures ? 'bg-indigo-600 text-white border-indigo-600' : sub
               }`}
-              title="Mostrar ejes N–S, E–O, diagonal máxima y distancia desde Km 0 en las zonas"
+              title="Mostrar ejes Largo/Ancho y distancia desde tu base"
             >
-              <Ruler size={14} />
+              <Ruler size={13} />
               <span>Medidas</span>
             </button>
             <button
               type="button"
               onClick={() => setShowHotZones(v => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 showHotZones ? 'bg-orange-600 text-white border-orange-600' : sub
               }`}
-              title="Sombrear zonas calientes automáticas (estilo Yummy) según concentración y rotación de pedidos"
+              title="Detectar zonas calientes por proximidad real y rotación de pedidos"
             >
-              <Flame size={14} />
+              <Flame size={13} />
               <span>Zonas Calientes</span>
             </button>
             <button
               type="button"
               onClick={() => setShowStores(v => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 showStores ? 'bg-blue-600 text-white border-blue-600' : sub
               }`}
             >
-              <Store size={14} />
+              <Store size={13} />
               <span>Tiendas</span>
             </button>
             <button
               type="button"
               onClick={() => setShowLive(v => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 showLive ? 'bg-emerald-600 text-white border-emerald-600' : sub
               }`}
             >
-              <Radio size={14} className={showLive ? 'animate-pulse' : ''} />
+              <Radio size={13} className={showLive ? 'animate-pulse' : ''} />
               <span>En Vivo</span>
             </button>
           </div>
-        </div>
 
-        {/* Row 2: Recargos rápidos + motor vial */}
-        <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
-          {[
-            { key: 'rain', icon: CloudRain, label: 'Lluvia' },
-            { key: 'night', icon: Moon, label: 'Nocturno' },
-            { key: 'wait', icon: Clock, label: 'Espera' },
-            { key: 'contingency', icon: AlertTriangle, label: 'Contingencia' }
-          ].map(({ key, icon: Icon, label }) => {
-            const on = activeConditions[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setActiveConditions(prev => ({ ...prev, [key]: !prev[key] }))}
-                className={`px-2.5 py-1.5 rounded-lg border font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                  on ? 'bg-blue-500/15 text-blue-500 border-blue-500/40' : `${sub} ${muted}`
-                }`}
-              >
-                <Icon size={12} /> <span>{label}</span>
-              </button>
-            );
-          })}
-          <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border ${sub} ${muted}`}>
-            {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
-          </span>
-        </div>
-
-        {/* Barra de controles de Zonas Calientes (estilo Yummy) */}
-        {showHotZones && (
-          <div className={`border border-orange-500/35 bg-orange-500/5 rounded-xl px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold flex items-center gap-1.5 text-orange-600 dark:text-orange-400 mr-1">
-                <Flame size={14} />
-                {loadingStores ? 'Analizando...' : `${hotZones.length} zona(s) caliente(s)`}
-              </span>
-              {[
-                { d: 1, label: 'Hoy' },
-                { d: 7, label: '7d' },
-                { d: 30, label: '30d' }
-              ].map(p => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { key: 'rain', icon: CloudRain, label: 'Lluvia' },
+              { key: 'night', icon: Moon, label: 'Nocturno' },
+              { key: 'wait', icon: Clock, label: 'Espera' },
+              { key: 'contingency', icon: AlertTriangle, label: 'Contingencia' }
+            ].map(({ key, icon: Icon, label }) => {
+              const on = activeConditions[key];
+              return (
                 <button
-                  key={p.d}
+                  key={key}
                   type="button"
-                  onClick={() => setStoreDays(p.d)}
-                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${storeDays === p.d ? 'bg-orange-600 text-white border-orange-600' : `${card} ${muted}`}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-              <label className={`ml-1 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${card}`}>
-                <input
-                  type="checkbox"
-                  checked={hotZoneIncludeIdle}
-                  onChange={e => setHotZoneIncludeIdle(e.target.checked)}
-                  className="accent-orange-600 w-3.5 h-3.5"
-                />
-                <span className="font-semibold">Incluir tiendas sin pedidos</span>
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`text-[10px] font-bold uppercase ${muted}`}>Cuadro:</span>
-              {[
-                { k: 0.8, label: '0.8 km' },
-                { k: 1.5, label: '1.5 km' },
-                { k: 2.5, label: '2.5 km' }
-              ].map(sz => (
-                <button
-                  key={sz.k}
-                  type="button"
-                  onClick={() => setHotZoneCellKm(sz.k)}
-                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneCellKm === sz.k ? 'bg-slate-800 text-white border-slate-700' : `${card} ${muted}`}`}
-                >
-                  {sz.label}
-                </button>
-              ))}
-              <span className={`text-[10px] font-bold uppercase ml-1 ${muted}`}>Vista:</span>
-              {[
-                { id: 'squares', label: 'Cuadros' },
-                { id: 'halos', label: 'Halos' },
-                { id: 'both', label: 'Ambos' }
-              ].map(st => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setHotZoneStyle(st.id)}
-                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneStyle === st.id ? 'bg-amber-600 text-white border-amber-600' : `${card} ${muted}`}`}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Barra de filtros de Tiendas Aliadas */}
-        {showStores && (
-          <div className={`border rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${sub}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold flex items-center gap-1.5 mr-1">
-                <Store size={14} className="text-orange-500" />
-                {loadingStores ? 'Cargando...' : `${storesWithGpsCount} en mapa${storesNoGpsCount > 0 ? ` · ${storesNoGpsCount} sin GPS` : ''}`}
-              </span>
-              {[
-                { d: 1, label: 'Hoy' },
-                { d: 7, label: '7d' },
-                { d: 30, label: '30d' }
-              ].map(p => (
-                <button
-                  key={p.d}
-                  type="button"
-                  onClick={() => setStoreDays(p.d)}
-                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${storeDays === p.d ? 'bg-[#2F81F7] text-white' : card}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-1">
-              {[
-                { id: 'all', label: 'Todas' },
-                { id: 'high', label: 'Alta' },
-                { id: 'medium', label: 'Media' },
-                { id: 'low', label: 'Baja' }
-              ].map(f => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setStorePriorityFilter(f.id)}
-                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${
-                    storePriorityFilter === f.id ? 'bg-orange-600 text-white border-orange-600' : `${card} ${muted}`
+                  onClick={() => setActiveConditions(prev => ({ ...prev, [key]: !prev[key] }))}
+                  className={`px-2.5 py-1.5 rounded-lg border font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                    on ? 'bg-blue-500/15 text-blue-500 border-blue-500/40' : `${sub} ${muted}`
                   }`}
                 >
-                  {f.label}
+                  <Icon size={12} /> <span>{label}</span>
                 </button>
-              ))}
+              );
+            })}
+            <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border ${sub} ${muted}`}>
+              {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
+            </span>
+          </div>
+        </div>
+
+        {/* Row 3 UNIFICADA: filtros compartidos para Zonas Calientes y Tiendas (cero barras duplicadas) */}
+        {(showHotZones || showStores) && (
+          <div className={`border rounded-xl px-3.5 py-2.5 space-y-2 text-xs ${showHotZones ? 'border-orange-500/35 bg-orange-500/5' : sub}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-bold flex items-center gap-1.5 mr-1 text-orange-600 dark:text-orange-400">
+                  {showHotZones ? <Flame size={13} /> : <Store size={13} />}
+                  {loadingStores
+                    ? 'Analizando...'
+                    : `${showHotZones ? `${hotZones.length} zona(s)` : ''}${showHotZones && showStores ? ' · ' : ''}${showStores ? `${storesWithGpsCount} tienda(s)` : ''}`}
+                </span>
+                {[
+                  { d: 1, label: 'Hoy' },
+                  { d: 7, label: '7d' },
+                  { d: 30, label: '30d' }
+                ].map(p => (
+                  <button
+                    key={p.d}
+                    type="button"
+                    onClick={() => setStoreDays(p.d)}
+                    className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${storeDays === p.d ? 'bg-orange-600 text-white border-orange-600' : `${card} ${muted}`}`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                {showHotZones && (
+                  <label className={`ml-1 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${card}`}>
+                    <input
+                      type="checkbox"
+                      checked={hotZoneIncludeIdle}
+                      onChange={e => setHotZoneIncludeIdle(e.target.checked)}
+                      className="accent-orange-600 w-3.5 h-3.5"
+                    />
+                    <span className="font-semibold">Incluir sin pedidos</span>
+                  </label>
+                )}
+              </div>
+
+              {showStores && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { id: 'all', label: 'Todas' },
+                    { id: 'high', label: 'Alta' },
+                    { id: 'medium', label: 'Media' },
+                    { id: 'low', label: 'Baja' }
+                  ].map(f => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStorePriorityFilter(f.id)}
+                      className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${
+                        storePriorityFilter === f.id ? 'bg-blue-600 text-white border-blue-600' : `${card} ${muted}`
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
+
+            {showHotZones && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-orange-500/20">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className={`text-[10px] font-bold uppercase mr-1 ${muted}`}>Franja:</span>
+                  {TIME_BANDS.map(tb => (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() => setHotZoneTimeBand(tb.id)}
+                      className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneTimeBand === tb.id ? 'bg-indigo-600 text-white border-indigo-600' : `${card} ${muted}`}`}
+                      title={tb.sub || '24 horas'}
+                    >
+                      {tb.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className={`text-[10px] font-bold uppercase ${muted}`}>Radio:</span>
+                  {[
+                    { k: 0.6, label: '0.6 km' },
+                    { k: 1.0, label: '1.0 km' },
+                    { k: 1.8, label: '1.8 km' }
+                  ].map(sz => (
+                    <button
+                      key={sz.k}
+                      type="button"
+                      onClick={() => setHotZoneCellKm(sz.k)}
+                      className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneCellKm === sz.k ? 'bg-slate-800 text-white border-slate-700' : `${card} ${muted}`}`}
+                    >
+                      {sz.label}
+                    </button>
+                  ))}
+                  <span className={`text-[10px] font-bold uppercase ml-1 ${muted}`}>Vista:</span>
+                  {[
+                    { id: 'halos', label: 'Calor' },
+                    { id: 'hull', label: 'Envolvente' },
+                    { id: 'both', label: 'Ambos' }
+                  ].map(st => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setHotZoneStyle(st.id)}
+                      className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneStyle === st.id ? 'bg-amber-600 text-white border-amber-600' : `${card} ${muted}`}`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -989,6 +1028,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           onMapClick={handleMapClick}
           onQuoteFromStore={handleQuoteFromStore}
           onCreateBaseFromHotZone={handleCreateBaseFromHotZone}
+          onConvertHotZoneToPolygon={handleConvertHotZoneToPolygon}
           onPolygonSelect={(id) => { setSelectedPolygonId(id); setShowMeasures(true); }}
           onCloseMeasures={() => setShowMeasures(false)}
           draftKmIncl={zoneDraft.moto_km_incl}
@@ -1090,27 +1130,52 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         )}
       </div>
 
-      {/* Ranking de Zonas Calientes (estilo Yummy) */}
+      {/* Ranking de Zonas Calientes Pro (estilo Yummy / Uber) */}
       {showHotZones && (
         <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
               <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
                 <Flame size={16} className="text-orange-500" />
-                <span>Ranking de Zonas Calientes ({hotZones.length})</span>
+                <span>Inteligencia de Zonas Calientes ({hotZones.length})</span>
               </h2>
               <p className={`text-xs mt-0.5 ${muted}`}>
-                Sectores con mayor concentración de comercios y rotación ({storeDays === 1 ? 'Hoy' : `últimos ${storeDays} días`}) en cuadros de {hotZoneCellKm} km.
+                Agrupación real por proximidad ({hotZoneCellKm} km) · {storeDays === 1 ? 'Hoy' : `últimos ${storeDays} días`}
+                {hotZoneTimeBand !== 'all' ? ` · ${TIME_BANDS.find(b => b.id === hotZoneTimeBand)?.label || ''}` : ''}.
               </p>
             </div>
+            {hotZoneSummary && hotZones.length > 0 && (
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                {hotZoneSummary.coveredOrdersPct !== null && (
+                  <span className={`px-2.5 py-1 rounded-lg border font-bold ${hotZoneSummary.coveredOrdersPct >= 70 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'}`}>
+                    Cobertura de flota: {hotZoneSummary.coveredOrdersPct}%
+                  </span>
+                )}
+                {hotZoneSummary.uncoveredCount > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg border font-bold bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30">
+                    {hotZoneSummary.uncoveredCount} sin base cerca
+                  </span>
+                )}
+                {hotZoneSummary.globalPeakWindow && (
+                  <span className={`px-2.5 py-1 rounded-lg border font-bold ${sub}`}>
+                    ⏰ Pico: {hotZoneSummary.globalPeakWindow}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {loadingStores ? (
             <div className="py-6 text-center"><Loader2 size={22} className="animate-spin mx-auto text-orange-500" /></div>
           ) : hotZones.length === 0 ? (
             <div className={`border border-dashed rounded-xl py-6 px-4 text-center text-xs space-y-2 ${sub} ${muted}`}>
-              <p>Aún no hay pedidos con ubicación GPS para sombrear zonas calientes en este período.</p>
+              <p>Aún no hay pedidos con ubicación GPS para sombrear zonas calientes en este período/franja.</p>
               <div className="flex flex-wrap justify-center gap-2">
+                {hotZoneTimeBand !== 'all' && (
+                  <button type="button" onClick={() => setHotZoneTimeBand('all')} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer">
+                    Ver todo el día
+                  </button>
+                )}
                 {storeDays < 30 && (
                   <button type="button" onClick={() => setStoreDays(30)} className="px-3 py-1.5 rounded-lg bg-orange-600 text-white font-bold cursor-pointer">
                     Ver últimos 30 días
@@ -1118,7 +1183,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                 )}
                 {!hotZoneIncludeIdle && (
                   <button type="button" onClick={() => setHotZoneIncludeIdle(true)} className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${card}`}>
-                    Incluir tiendas sin pedidos
+                    Incluir sin pedidos
                   </button>
                 )}
               </div>
@@ -1132,16 +1197,28 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="font-bold text-sm truncate">🔥 {z.sectorName}</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}>
-                          {meta.label}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {z.trendPct !== null && (
+                            <span className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded ${z.trendPct >= 0 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-slate-500/15 text-slate-500'}`}>
+                              {z.trendPct >= 0 ? `▲ +${z.trendPct}%` : `▼ ${z.trendPct}%`}
+                            </span>
+                          )}
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </div>
                       </div>
                       <p className={`text-[11px] ${muted}`}>
-                        <b>{z.ordersTotal}</b> pedido(s) · <b>{z.storesCount}</b> comercio(s) en este cuadro
+                        <b>{z.ordersTotal}</b> pedido(s) · <b>{z.storesCount}</b> comercio(s) · 🛵 Sug. <b>{z.recommendedDrivers} moto(s)</b>
                       </p>
+                      {z.peakWindow && (
+                        <p className={`text-[11px] ${muted}`}>
+                          ⏰ Hora pico estimada: <b>{z.peakWindow}</b> (UTC-4)
+                        </p>
+                      )}
                       {z.topStores?.length > 0 && (
                         <p className={`text-[11px] truncate ${muted}`}>
-                          Top: {z.topStores.map(s => `${s.name} (${s.ordersPeriod})`).join(', ')}
+                          Top: {z.topStores.map(s => `${s.name} (${s.bandOrders ?? s.ordersPeriod})`).join(', ')}
                         </p>
                       )}
                       {z.nearestBase ? (
@@ -1168,6 +1245,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                         className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold cursor-pointer"
                       >
                         + Fijar base aquí
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleConvertHotZoneToPolygon(z)}
+                        className="px-2.5 py-1 rounded-lg bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Crear zona tarifada
                       </button>
                     </div>
                   </div>

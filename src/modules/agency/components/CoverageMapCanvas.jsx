@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  MapContainer, TileLayer, Marker, Circle, Polygon, Polyline, Rectangle,
+  MapContainer, TileLayer, Marker, Circle, Polygon, Polyline,
   Tooltip, Popup, useMapEvents, useMap
 } from 'react-leaflet';
 import L from 'leaflet';
@@ -280,7 +280,8 @@ function GoogleCoverageMap({
   onQuoteDrag,
   onQuoteFromStore,
   onPolygonSelect,
-  onCreateBaseFromHotZone
+  onCreateBaseFromHotZone,
+  onConvertHotZoneToPolygon
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -369,68 +370,78 @@ function GoogleCoverageMap({
       });
     }
 
-    // Zonas Calientes automáticas (estilo Yummy: cuadros / halos) en Google Maps
+    // Zonas Calientes Pro (estilo Yummy/Uber: gradiente térmico 3 capas + envolvente convexa real)
     if (showHotZones && Array.isArray(hotZones) && hotZones.length > 0) {
       const hzIw = new gmaps.InfoWindow();
       const esc = (v) => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const attachInfo = (shape, z, meta) => {
         if (mapMode !== 'explore') return;
         shape.addListener('click', () => {
-          const btnId = `axon-hz-${String(z.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
-          const topHtml = (z.topStores || []).map(s => `<div>• ${esc(s.name)} (${s.ordersPeriod})</div>`).join('');
+          const safeId = String(z.id).replace(/[^a-zA-Z0-9_-]/g, '');
+          const baseBtnId = `axon-hz-b-${safeId}`;
+          const polyBtnId = `axon-hz-p-${safeId}`;
+          const trendTxt = z.trendPct !== null ? ` · <b style="color:${z.trendPct >= 0 ? '#059669' : '#64748B'}">${z.trendPct >= 0 ? `▲ +${z.trendPct}%` : `▼ ${z.trendPct}%`}</b>` : '';
+          const topHtml = (z.topStores || []).map(s => `<div>• ${esc(s.name)} (${s.bandOrders ?? s.ordersPeriod})</div>`).join('');
           const baseHtml = z.nearestBase
             ? `<div style="font-size:11px;margin:4px 0;color:${z.needsBase ? '#EA580C' : '#475569'}">Base cercana: <b>${esc(z.nearestBase.base.name)}</b> (${z.nearestBase.distanceKm} km)${z.needsBase ? ' — <b>Sin base cerca</b>' : ''}</div>`
             : `<div style="font-size:11px;margin:4px 0;color:#EA580C;font-weight:700">⚠ Sin base operativa registrada</div>`;
           hzIw.setContent(
-            `<div style="font-size:12px;min-width:190px;line-height:1.45;color:#1F2328">` +
+            `<div style="font-size:12px;min-width:210px;line-height:1.45;color:#1F2328">` +
             `<div style="font-weight:900;color:${meta.color}">🔥 ${meta.label} · ${esc(z.sectorName)}</div>` +
-            `<div style="font-size:11px;margin-top:2px"><b>${z.ordersTotal}</b> ped. · <b>${z.storesCount}</b> comercio(s)</div>` +
+            `<div style="font-size:11px;margin-top:2px"><b>${z.ordersTotal}</b> ped. · <b>${z.storesCount}</b> comercio(s)${trendTxt}</div>` +
+            (z.peakWindow ? `<div style="font-size:11px;color:#475569">⏰ Hora pico: <b>${z.peakWindow}</b> · Sug. <b>${z.recommendedDrivers} moto(s)</b></div>` : `<div style="font-size:11px;color:#475569">🛵 Sug. <b>${z.recommendedDrivers} moto(s)</b></div>`) +
             (topHtml ? `<div style="font-size:11px;color:#475569;margin-top:4px">${topHtml}</div>` : '') +
             baseHtml +
-            (onCreateBaseFromHotZone ? `<button id="${btnId}" type="button" style="width:100%;margin-top:4px;padding:5px 8px;border-radius:8px;background:#EA580C;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer">+ Fijar base aquí</button>` : '') +
-            `</div>`
+            `<div style="display:flex;gap:6px;margin-top:6px">` +
+            (onCreateBaseFromHotZone ? `<button id="${baseBtnId}" type="button" style="flex:1;padding:5px 7px;border-radius:8px;background:#EA580C;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer">+ Base aquí</button>` : '') +
+            (onConvertHotZoneToPolygon ? `<button id="${polyBtnId}" type="button" style="flex:1;padding:5px 7px;border-radius:8px;background:#2563EB;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer">Zona tarifa</button>` : '') +
+            `</div></div>`
           );
           hzIw.setPosition(z.centroid);
           hzIw.open(map);
-          if (onCreateBaseFromHotZone) {
-            gmaps.event.addListenerOnce(hzIw, 'domready', () => {
-              const btn = document.getElementById(btnId);
-              if (btn) btn.onclick = () => { hzIw.close(); onCreateBaseFromHotZone(z); };
-            });
-          }
+          gmaps.event.addListenerOnce(hzIw, 'domready', () => {
+            const b1 = document.getElementById(baseBtnId);
+            if (b1 && onCreateBaseFromHotZone) b1.onclick = () => { hzIw.close(); onCreateBaseFromHotZone(z); };
+            const b2 = document.getElementById(polyBtnId);
+            if (b2 && onConvertHotZoneToPolygon) b2.onclick = () => { hzIw.close(); onConvertHotZoneToPolygon(z); };
+          });
         });
       };
 
       hotZones.forEach(z => {
         const meta = HOT_ZONE_META[z.level] || HOT_ZONE_META.warm;
         if (hotZoneStyle === 'halos' || hotZoneStyle === 'both') {
-          const c = new gmaps.Circle({
-            map,
-            center: z.centroid,
-            radius: z.radiusMeters,
-            strokeColor: meta.color,
-            strokeOpacity: 0.45,
-            strokeWeight: 1,
-            fillColor: meta.color,
-            fillOpacity: meta.haloOpacity,
-            clickable: mapMode === 'explore' && hotZoneStyle === 'halos'
+          [
+            { mult: 1.4, color: meta.midColor, opacity: meta.outerOpacity },
+            { mult: 0.95, color: meta.midColor, opacity: meta.midOpacity },
+            { mult: 0.55, color: meta.color, opacity: meta.coreOpacity }
+          ].forEach((layer, li) => {
+            const c = new gmaps.Circle({
+              map,
+              center: z.centroid,
+              radius: Math.round(z.radiusMeters * layer.mult),
+              strokeOpacity: 0,
+              fillColor: layer.color,
+              fillOpacity: layer.opacity,
+              clickable: mapMode === 'explore' && hotZoneStyle === 'halos' && li === 2
+            });
+            if (hotZoneStyle === 'halos' && li === 2) attachInfo(c, z, meta);
+            overlaysRef.current.push(c);
           });
-          if (hotZoneStyle === 'halos') attachInfo(c, z, meta);
-          overlaysRef.current.push(c);
         }
-        if (hotZoneStyle === 'squares' || hotZoneStyle === 'both') {
-          const rect = new gmaps.Rectangle({
+        if ((hotZoneStyle === 'hull' || hotZoneStyle === 'both') && Array.isArray(z.hullPoints) && z.hullPoints.length >= 3) {
+          const poly = new gmaps.Polygon({
             map,
-            bounds: z.rectBounds,
+            paths: z.hullPoints,
             strokeColor: meta.color,
             strokeOpacity: 0.85,
             strokeWeight: z.level === 'peak' ? 2.5 : 1.5,
             fillColor: meta.color,
-            fillOpacity: meta.fillOpacity,
+            fillOpacity: hotZoneStyle === 'hull' ? meta.coreOpacity : 0.08,
             clickable: mapMode === 'explore'
           });
-          attachInfo(rect, z, meta);
-          overlaysRef.current.push(rect);
+          attachInfo(poly, z, meta);
+          overlaysRef.current.push(poly);
         }
       });
     }
@@ -681,6 +692,7 @@ export default function CoverageMapCanvas(props) {
     onPolygonSelect,
     onCloseMeasures,
     onCreateBaseFromHotZone,
+    onConvertHotZoneToPolygon,
     draftKmIncl = null
   } = props;
 
@@ -782,23 +794,32 @@ export default function CoverageMapCanvas(props) {
               />
             ))}
 
-        {/* Zonas Calientes automáticas (estilo Yummy: cuadros / halos sombreados) */}
+        {/* Zonas Calientes Pro (estilo Yummy / Uber: gradiente térmico 3 capas + envolvente convexa) */}
         {showHotZones && (hotZones || []).map(z => {
           const meta = HOT_ZONE_META[z.level] || HOT_ZONE_META.warm;
           const canInteract = mapMode === 'explore';
           const renderPopup = () => (
             <Popup>
-              <div style={{ fontSize: '12px', minWidth: '190px', lineHeight: 1.45 }}>
+              <div style={{ fontSize: '12px', minWidth: '215px', lineHeight: 1.45 }}>
                 <div style={{ fontWeight: 900, color: meta.color, marginBottom: '2px' }}>
                   🔥 {meta.label} · {z.sectorName}
                 </div>
-                <div style={{ fontSize: '11px', marginBottom: '4px' }}>
-                  <b>{z.ordersTotal}</b> pedido(s) · <b>{z.storesCount}</b> comercio(s)
+                <div style={{ fontSize: '11px', marginBottom: '3px' }}>
+                  <b>{z.ordersTotal}</b> ped. · <b>{z.storesCount}</b> comercio(s)
+                  {z.trendPct !== null && (
+                    <span style={{ marginLeft: '5px', fontWeight: 800, color: z.trendPct >= 0 ? '#059669' : '#64748B' }}>
+                      {z.trendPct >= 0 ? `▲ +${z.trendPct}%` : `▼ ${z.trendPct}%`}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginBottom: '4px' }}>
+                  {z.peakWindow ? <>⏰ Pico: <b>{z.peakWindow}</b> · </> : null}
+                  🛵 Sug. <b>{z.recommendedDrivers} moto(s)</b>
                 </div>
                 {z.topStores?.length > 0 && (
                   <div style={{ fontSize: '11px', color: '#475569', marginBottom: '4px' }}>
                     {z.topStores.map(s => (
-                      <div key={s.id}>• {s.name} ({s.ordersPeriod})</div>
+                      <div key={s.id}>• {s.name} ({s.bandOrders ?? s.ordersPeriod})</div>
                     ))}
                   </div>
                 )}
@@ -812,56 +833,78 @@ export default function CoverageMapCanvas(props) {
                     ⚠ Sin base operativa registrada
                   </div>
                 )}
-                {onCreateBaseFromHotZone && (
-                  <button
-                    type="button"
-                    onClick={() => onCreateBaseFromHotZone(z)}
-                    style={{ width: '100%', padding: '5px 8px', borderRadius: '8px', background: '#EA580C', color: '#fff', fontSize: '11px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
-                  >
-                    + Fijar base aquí
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {onCreateBaseFromHotZone && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateBaseFromHotZone(z)}
+                      style={{ flex: 1, padding: '5px 7px', borderRadius: '8px', background: '#EA580C', color: '#fff', fontSize: '11px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                    >
+                      + Base aquí
+                    </button>
+                  )}
+                  {onConvertHotZoneToPolygon && (
+                    <button
+                      type="button"
+                      onClick={() => onConvertHotZoneToPolygon(z)}
+                      style={{ flex: 1, padding: '5px 7px', borderRadius: '8px', background: '#2563EB', color: '#fff', fontSize: '11px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                    >
+                      Zona tarifa
+                    </button>
+                  )}
+                </div>
               </div>
             </Popup>
           );
           return (
             <React.Fragment key={z.id}>
+              {/* Gradiente térmico suave de 3 capas sin bordes duros */}
               {(hotZoneStyle === 'halos' || hotZoneStyle === 'both') && (
-                <Circle
-                  center={[z.centroid.lat, z.centroid.lng]}
-                  radius={z.radiusMeters}
-                  interactive={canInteract && hotZoneStyle === 'halos'}
-                  pathOptions={{
-                    color: meta.color,
-                    weight: 1,
-                    opacity: 0.45,
-                    fillColor: meta.color,
-                    fillOpacity: meta.haloOpacity
-                  }}
-                >
-                  {canInteract && hotZoneStyle === 'halos' && (
-                    <>
-                      <Tooltip sticky>
-                        <span style={{ fontSize: '11px', fontWeight: 800 }}>
-                          🔥 {meta.label} · {z.ordersTotal} ped. / {z.storesCount} tiendas
-                        </span>
-                      </Tooltip>
-                      {renderPopup()}
-                    </>
-                  )}
-                </Circle>
+                <>
+                  <Circle
+                    center={[z.centroid.lat, z.centroid.lng]}
+                    radius={Math.round(z.radiusMeters * 1.4)}
+                    interactive={false}
+                    pathOptions={{ stroke: false, fillColor: meta.midColor, fillOpacity: meta.outerOpacity }}
+                  />
+                  <Circle
+                    center={[z.centroid.lat, z.centroid.lng]}
+                    radius={Math.round(z.radiusMeters * 0.95)}
+                    interactive={false}
+                    pathOptions={{ stroke: false, fillColor: meta.midColor, fillOpacity: meta.midOpacity }}
+                  />
+                  <Circle
+                    center={[z.centroid.lat, z.centroid.lng]}
+                    radius={Math.round(z.radiusMeters * 0.55)}
+                    interactive={canInteract && hotZoneStyle === 'halos'}
+                    pathOptions={{ stroke: false, fillColor: meta.color, fillOpacity: meta.coreOpacity }}
+                  >
+                    {canInteract && hotZoneStyle === 'halos' && (
+                      <>
+                        <Tooltip sticky>
+                          <span style={{ fontSize: '11px', fontWeight: 800 }}>
+                            🔥 {meta.label} · {z.ordersTotal} ped. / {z.storesCount} tiendas
+                          </span>
+                        </Tooltip>
+                        {renderPopup()}
+                      </>
+                    )}
+                  </Circle>
+                </>
               )}
-              {(hotZoneStyle === 'squares' || hotZoneStyle === 'both') && (
-                <Rectangle
-                  bounds={z.bounds}
+
+              {/* Envolvente convexa orgánica alrededor de las tiendas del grupo */}
+              {(hotZoneStyle === 'hull' || hotZoneStyle === 'both') && Array.isArray(z.hullPoints) && z.hullPoints.length >= 3 && (
+                <Polygon
+                  positions={z.hullPoints.map(pt => [pt.lat, pt.lng])}
                   interactive={canInteract}
                   pathOptions={{
                     color: meta.color,
-                    weight: z.level === 'peak' ? 2.5 : 1.5,
-                    dashArray: z.level === 'warm' ? '4 4' : undefined,
-                    opacity: 0.85,
+                    weight: z.level === 'peak' ? 2.2 : 1.5,
+                    dashArray: z.level === 'warm' ? '5 5' : undefined,
+                    opacity: 0.8,
                     fillColor: meta.color,
-                    fillOpacity: meta.fillOpacity
+                    fillOpacity: hotZoneStyle === 'hull' ? meta.coreOpacity : 0.08
                   }}
                 >
                   {canInteract && (
@@ -869,13 +912,24 @@ export default function CoverageMapCanvas(props) {
                       <Tooltip sticky>
                         <div style={{ fontSize: '11px', fontWeight: 800, lineHeight: 1.35 }}>
                           <div>🔥 {meta.label} · {z.sectorName}</div>
-                          <div style={{ fontFamily: 'monospace' }}>{z.ordersTotal} ped. · {z.storesCount} tiendas</div>
+                          <div style={{ fontFamily: 'monospace' }}>
+                            {z.ordersTotal} ped. · {z.storesCount} tiendas{z.peakWindow ? ` · Pico ${z.peakWindow}` : ''}
+                          </div>
                         </div>
                       </Tooltip>
                       {renderPopup()}
                     </>
                   )}
-                </Rectangle>
+                </Polygon>
+              )}
+
+              {/* Mini-badge limpio en el borde norte (no tapa los íconos 🏪) */}
+              {z.northPoint && (
+                <Marker
+                  position={[z.northPoint.lat, z.northPoint.lng]}
+                  interactive={false}
+                  icon={makeMeasureBadge(`🔥 ${z.ordersTotal} ped · ${z.storesCount} t.`, meta.color, 'translate(-50%,-125%)')}
+                />
               )}
             </React.Fragment>
           );

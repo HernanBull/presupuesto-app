@@ -699,13 +699,18 @@ export async function fetchAgencyAlliedStoresWithMetrics(agencyId, days = 30) {
 
   const periodCounts = {};
   const todayCounts = {};
+  const orderDatesMap = {};
   const orderWsIds = new Set();
   orders.forEach(o => {
     if (!o.workspace_id) return;
     orderWsIds.add(o.workspace_id);
     periodCounts[o.workspace_id] = (periodCounts[o.workspace_id] || 0) + 1;
-    if (o.date && new Date(o.date) >= todayStart) {
-      todayCounts[o.workspace_id] = (todayCounts[o.workspace_id] || 0) + 1;
+    if (o.date) {
+      if (!orderDatesMap[o.workspace_id]) orderDatesMap[o.workspace_id] = [];
+      orderDatesMap[o.workspace_id].push(o.date);
+      if (new Date(o.date) >= todayStart) {
+        todayCounts[o.workspace_id] = (todayCounts[o.workspace_id] || 0) + 1;
+      }
     }
   });
 
@@ -747,6 +752,7 @@ export async function fetchAgencyAlliedStoresWithMetrics(agencyId, days = 30) {
         lng: info.lng,
         ordersPeriod,
         ordersToday,
+        orderDates: orderDatesMap[ws.id] || [],
         priority
       };
     })
@@ -884,99 +890,276 @@ export function computePolygonMetrics(points, referenceBase = null) {
 }
 
 // ==============================================================================
-// ZONAS CALIENTES AUTOMÁTICAS (ESTILO YUMMY) POR CONCENTRACIÓN Y ROTACIÓN
+// ZONAS CALIENTES PRO (ESTILO YUMMY / UBER): CLUSTERING REAL + INTELIGENCIA HORARIA
 // ==============================================================================
 export const HOT_ZONE_META = {
   peak: {
     id: 'peak',
     label: 'Muy Caliente',
     color: '#EA580C',
-    fillOpacity: 0.34,
-    haloOpacity: 0.24,
+    midColor: '#F97316',
+    coreOpacity: 0.34,
+    midOpacity: 0.2,
+    outerOpacity: 0.1,
     badgeClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/35'
   },
   hot: {
     id: 'hot',
     label: 'Caliente',
     color: '#F59E0B',
-    fillOpacity: 0.24,
-    haloOpacity: 0.18,
+    midColor: '#FBBF24',
+    coreOpacity: 0.26,
+    midOpacity: 0.15,
+    outerOpacity: 0.08,
     badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35'
   },
   warm: {
     id: 'warm',
     label: 'Activa',
     color: '#EAB308',
-    fillOpacity: 0.16,
-    haloOpacity: 0.13,
+    midColor: '#FACC15',
+    coreOpacity: 0.19,
+    midOpacity: 0.11,
+    outerOpacity: 0.06,
     badgeClass: 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/35'
   }
 };
 
-export function computeHotZones(stores = [], { cellSizeKm = 1.5, includeIdle = false, bases = [] } = {}) {
-  const withGps = (stores || []).filter(s => {
-    const lat = Number(s?.lat);
-    const lng = Number(s?.lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return false;
-    return includeIdle || (Number(s?.ordersPeriod) || 0) > 0;
+export const TIME_BANDS = [
+  { id: 'all', label: 'Todo el día', start: 0, end: 24 },
+  { id: 'morning', label: 'Mañana', sub: '7–12h', start: 7, end: 12 },
+  { id: 'lunch', label: 'Almuerzo', sub: '12–16h', start: 12, end: 16 },
+  { id: 'evening', label: 'Noche', sub: '16–22h', start: 16, end: 22 }
+];
+
+const getVzHour = (dateStr) => {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  // Venezuela UTC-4 fijo
+  return (d.getUTCHours() + 20) % 24;
+};
+
+const matchesTimeBand = (dateStr, bandId) => {
+  if (!bandId || bandId === 'all') return true;
+  const band = TIME_BANDS.find(b => b.id === bandId);
+  if (!band) return true;
+  const h = getVzHour(dateStr);
+  if (h === null) return false;
+  return h >= band.start && h < band.end;
+};
+
+const computePeakWindow = (dates = []) => {
+  if (!Array.isArray(dates) || dates.length === 0) return null;
+  const buckets = new Array(12).fill(0); // bloques de 2 horas: 0-2, 2-4, ...
+  dates.forEach(ds => {
+    const h = getVzHour(ds);
+    if (h !== null) buckets[Math.floor(h / 2)] += 1;
   });
-  if (withGps.length === 0) return [];
+  let bestIdx = 0;
+  let bestVal = 0;
+  buckets.forEach((v, i) => {
+    if (v > bestVal) { bestVal = v; bestIdx = i; }
+  });
+  if (bestVal === 0) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(bestIdx * 2)}:00–${pad((bestIdx + 1) * 2)}:00`;
+};
 
-  const sizeKm = Math.max(0.4, Math.min(5, Number(cellSizeKm) || 1.5));
-  const avgLat = withGps.reduce((acc, s) => acc + Number(s.lat), 0) / withGps.length;
-  const latStep = sizeKm / 111.32;
-  const lngStep = sizeKm / (111.32 * Math.max(0.2, Math.cos((avgLat * Math.PI) / 180)));
+const computeTrendPct = (dates = [], days = 30) => {
+  if (!Array.isArray(dates) || dates.length < 2 || days <= 1) return null;
+  const nowMs = Date.now();
+  const halfMs = (Math.max(2, days) * 86400000) / 2;
+  let recent = 0;
+  let prev = 0;
+  dates.forEach(ds => {
+    const t = new Date(ds).getTime();
+    if (Number.isNaN(t)) return;
+    if (nowMs - t <= halfMs) recent += 1;
+    else prev += 1;
+  });
+  if (prev === 0) return recent > 0 ? 100 : null;
+  return Math.round(((recent - prev) / prev) * 100);
+};
 
-  const cells = new Map();
-  withGps.forEach(s => {
-    const lat = Number(s.lat);
-    const lng = Number(s.lng);
-    const row = Math.floor(lat / latStep);
-    const col = Math.floor(lng / lngStep);
-    const key = `${row}_${col}`;
-    if (!cells.has(key)) {
-      cells.set(key, {
-        key,
-        row,
-        col,
-        stores: [],
-        ordersTotal: 0,
-        ordersToday: 0
-      });
+// Envolvente convexa (Andrew's monotone chain) para abrazar comercios reales sin cuadrícula rígida
+function computeConvexHull(rawPts = []) {
+  const pts = rawPts.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }));
+  if (pts.length <= 2) return pts;
+  const sorted = [...pts].sort((a, b) => a.lng - b.lng || a.lat - b.lat);
+  const cross = (o, a, b) => (a.lng - o.lng) * (b.lat - o.lat) - (a.lat - o.lat) * (b.lng - o.lng);
+  const lower = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+// Expande un polígono convexo desde su centro en km (crea un margen suave alrededor de las tiendas)
+function expandPolygonKm(pts = [], paddingKm = 0.32) {
+  if (!pts || pts.length === 0) return [];
+  const cLat = pts.reduce((a, p) => a + p.lat, 0) / pts.length;
+  const cLng = pts.reduce((a, p) => a + p.lng, 0) / pts.length;
+  const cosLat = Math.max(0.2, Math.cos((cLat * Math.PI) / 180));
+  const dLatPad = paddingKm / 111.32;
+  const dLngPad = paddingKm / (111.32 * cosLat);
+
+  if (pts.length === 1) {
+    const p = pts[0];
+    return [
+      { lat: p.lat + dLatPad, lng: p.lng - dLngPad },
+      { lat: p.lat + dLatPad, lng: p.lng + dLngPad },
+      { lat: p.lat - dLatPad, lng: p.lng + dLngPad },
+      { lat: p.lat - dLatPad, lng: p.lng - dLngPad }
+    ];
+  }
+
+  if (pts.length === 2) {
+    const lats = pts.map(p => p.lat);
+    const lngs = pts.map(p => p.lng);
+    return [
+      { lat: Math.max(...lats) + dLatPad, lng: Math.min(...lngs) - dLngPad },
+      { lat: Math.max(...lats) + dLatPad, lng: Math.max(...lngs) + dLngPad },
+      { lat: Math.min(...lats) - dLatPad, lng: Math.max(...lngs) + dLngPad },
+      { lat: Math.min(...lats) - dLatPad, lng: Math.min(...lngs) - dLngPad }
+    ];
+  }
+
+  return pts.map(p => {
+    const vx = p.lng - cLng;
+    const vy = p.lat - cLat;
+    const distKm = Math.hypot(vx * 111.32 * cosLat, vy * 111.32) || 0.001;
+    const scale = (distKm + paddingKm) / distKm;
+    return {
+      lat: cLat + vy * scale,
+      lng: cLng + vx * scale
+    };
+  });
+}
+
+export function computeHotZones(
+  stores = [],
+  { clusterRadiusKm = 1.0, cellSizeKm = null, includeIdle = false, timeBand = 'all', days = 30, bases = [] } = {}
+) {
+  const radiusKm = Math.max(0.35, Math.min(4, Number(clusterRadiusKm ?? cellSizeKm) || 1.0));
+  const nowMs = Date.now();
+
+  // Preparar tiendas con filtro de franja horaria si aplica
+  const prepared = (stores || [])
+    .map(s => {
+      const lat = Number(s?.lat);
+      const lng = Number(s?.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
+      const rawDates = Array.isArray(s.orderDates) ? s.orderDates : [];
+      const filteredDates = timeBand === 'all' ? rawDates : rawDates.filter(ds => matchesTimeBand(ds, timeBand));
+      const bandOrders = (timeBand === 'all' && rawDates.length === 0)
+        ? (Number(s?.ordersPeriod) || 0)
+        : filteredDates.length;
+      const recent24h = filteredDates.filter(ds => (nowMs - new Date(ds).getTime()) <= 86400000).length;
+      return {
+        ...s,
+        lat,
+        lng,
+        bandOrders,
+        recent24h,
+        filteredDates
+      };
+    })
+    .filter(s => s && (includeIdle || s.bandOrders > 0));
+
+  if (prepared.length === 0) return [];
+
+  // Clustering real por proximidad (componentes conexos con radio <= radiusKm)
+  const n = prepared.length;
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x) => (parent[x] === x ? x : (parent[x] = find(parent[x])));
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (haversineKm(prepared[i], prepared[j]) <= radiusKm) {
+        union(i, j);
+      }
     }
-    const cell = cells.get(key);
-    cell.stores.push(s);
-    cell.ordersTotal += Number(s.ordersPeriod) || 0;
-    cell.ordersToday += Number(s.ordersToday) || 0;
-  });
+  }
 
-  const rawZones = Array.from(cells.values()).map(cell => {
-    const south = cell.row * latStep;
-    const north = (cell.row + 1) * latStep;
-    const west = cell.col * lngStep;
-    const east = (cell.col + 1) * lngStep;
+  const groups = new Map();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(prepared[i]);
+  }
 
-    // Centro ponderado hacia las tiendas de mayor volumen
-    const weightSum = cell.stores.reduce((acc, s) => acc + Math.max(1, Number(s.ordersPeriod) || 0), 0);
-    const centroidLat = cell.stores.reduce((acc, s) => acc + Number(s.lat) * Math.max(1, Number(s.ordersPeriod) || 0), 0) / weightSum;
-    const centroidLng = cell.stores.reduce((acc, s) => acc + Number(s.lng) * Math.max(1, Number(s.ordersPeriod) || 0), 0) / weightSum;
+  const rawZones = Array.from(groups.values()).map((cluster, idx) => {
+    const ordersTotal = cluster.reduce((a, s) => a + s.bandOrders, 0);
+    const ordersToday = cluster.reduce((a, s) => a + (Number(s.ordersToday) || 0), 0);
+    const recentTotal = cluster.reduce((a, s) => a + s.recent24h, 0);
+    const allDates = cluster.flatMap(s => s.filteredDates || []);
 
-    const storesCount = cell.stores.length;
-    const sortedStores = [...cell.stores].sort((a, b) => (Number(b.ordersPeriod) || 0) - (Number(a.ordersPeriod) || 0) || a.name.localeCompare(b.name));
-    const heatScore = cell.ordersTotal > 0
-      ? Number((cell.ordersTotal + (storesCount >= 2 ? storesCount * 1.5 : 0)).toFixed(2))
+    const weightSum = cluster.reduce((a, s) => a + Math.max(1, s.bandOrders), 0);
+    const centroid = {
+      lat: cluster.reduce((a, s) => a + s.lat * Math.max(1, s.bandOrders), 0) / weightSum,
+      lng: cluster.reduce((a, s) => a + s.lng * Math.max(1, s.bandOrders), 0) / weightSum
+    };
+
+    const maxDistFromCentroidKm = cluster.reduce((mx, s) => Math.max(mx, haversineKm(centroid, s)), 0);
+    const radiusMeters = Math.round(Math.max(420, Math.min(1800, (maxDistFromCentroidKm + 0.28) * 1000)));
+
+    const padKm = Math.max(0.24, Math.min(0.45, radiusKm * 0.3));
+    const hullRaw = computeConvexHull(cluster);
+    const hullPoints = expandPolygonKm(hullRaw, padKm);
+    const lats = hullPoints.map(p => p.lat);
+    const lngs = hullPoints.map(p => p.lng);
+    const northLat = Math.max(...lats);
+    const southLat = Math.min(...lats);
+    const eastLng = Math.max(...lngs);
+    const westLng = Math.min(...lngs);
+
+    const storesCount = cluster.length;
+    const sortedStores = [...cluster].sort((a, b) => b.bandOrders - a.bandOrders || a.name.localeCompare(b.name));
+
+    // Score ponderado: volumen + rotación reciente (últimas 24h pesa +50%) + bonus por concentración
+    const concentrationBonus = storesCount >= 2 ? storesCount * 1.8 : 0;
+    const heatScore = ordersTotal > 0
+      ? Number((ordersTotal + recentTotal * 0.5 + concentrationBonus).toFixed(2))
       : storesCount;
 
+    const peakWindow = computePeakWindow(allDates);
+    const trendPct = computeTrendPct(allDates, days);
+    const avgPerDay = days > 0 ? Number((ordersTotal / Math.max(1, days)).toFixed(1)) : ordersTotal;
+    const recommendedDrivers = ordersTotal > 0
+      ? Math.max(1, Math.min(8, Math.ceil(avgPerDay / 5) + (storesCount >= 4 ? 1 : 0)))
+      : (storesCount >= 3 ? 2 : 1);
+
     return {
-      id: `hot-${cell.key}`,
-      bounds: [[south, west], [north, east]],
-      rectBounds: { south, west, north, east },
-      centroid: { lat: centroidLat, lng: centroidLng },
-      radiusMeters: Math.round((sizeKm * 1000) * 0.62),
-      ordersTotal: cell.ordersTotal,
-      ordersToday: cell.ordersToday,
+      id: `hz-${idx}-${centroid.lat.toFixed(4)}`,
+      hullPoints,
+      bounds: [[southLat, westLng], [northLat, eastLng]],
+      rectBounds: { south: southLat, west: westLng, north: northLat, east: eastLng },
+      centroid,
+      northPoint: { lat: northLat, lng: (westLng + eastLng) / 2 },
+      radiusMeters,
+      ordersTotal,
+      ordersToday,
+      allDates,
       storesCount,
       heatScore,
+      peakWindow,
+      trendPct,
+      avgPerDay,
+      recommendedDrivers,
       stores: sortedStores,
       topStores: sortedStores.slice(0, 3)
     };
@@ -1010,4 +1193,19 @@ export function computeHotZones(stores = [], { cellSizeKm = 1.5, includeIdle = f
       };
     })
     .sort((a, b) => b.heatScore - a.heatScore || b.ordersTotal - a.ordersTotal || b.storesCount - a.storesCount);
+}
+
+export function computeHotZoneSummary(zones = []) {
+  const totalOrders = zones.reduce((a, z) => a + (Number(z.ordersTotal) || 0), 0);
+  const coveredOrders = zones
+    .filter(z => z.nearestBase && z.nearestBase.distanceKm <= 1.5)
+    .reduce((a, z) => a + (Number(z.ordersTotal) || 0), 0);
+  const uncoveredCount = zones.filter(z => z.needsBase).length;
+  const allDates = zones.flatMap(z => z.allDates || []);
+  return {
+    totalOrders,
+    coveredOrdersPct: totalOrders > 0 ? Math.round((coveredOrders / totalOrders) * 100) : null,
+    uncoveredCount,
+    globalPeakWindow: computePeakWindow(allDates)
+  };
 }
