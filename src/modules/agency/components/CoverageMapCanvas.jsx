@@ -139,6 +139,7 @@ function GoogleCoverageMap({
   quotePoint,
   routePath,
   quoteMode,
+  mapMode = 'explore',
   liveTrips,
   showLive,
   pricingMode,
@@ -277,7 +278,7 @@ function GoogleCoverageMap({
       const bMarker = new gmaps.Marker({
         map,
         position: { lat: Number(b.lat), lng: Number(b.lng) },
-        draggable: true,
+        draggable: mapMode === 'add_base',
         title: `${b.name} (${(b.driver_ids || []).length} asignados)`,
         icon: {
           path: 'M12 0C5.37 0 0 5.37 0 12c0 8.5 12 18 12 18s12-9.5 12-18C24 5.37 18.63 0 12 0z',
@@ -300,7 +301,7 @@ function GoogleCoverageMap({
       const aMarker = new gmaps.Marker({
         map,
         position: pickupPoint,
-        draggable: true,
+        draggable: mapMode === 'quote',
         title: 'Recogida (A)',
         label: { text: 'A', color: '#FFFFFF', fontWeight: 'bold' }
       });
@@ -314,7 +315,7 @@ function GoogleCoverageMap({
       const qMarker = new gmaps.Marker({
         map,
         position: quotePoint,
-        draggable: true,
+        draggable: mapMode === 'quote',
         title: 'Destino ($)',
         label: { text: '$', color: '#FFFFFF', fontWeight: 'bold' }
       });
@@ -334,7 +335,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, liveTrips, showLive, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, pricingMode]);
 
   useEffect(() => {
     if (mapRef.current && hub?.lat && hub?.lng) {
@@ -359,6 +360,7 @@ export default function CoverageMapCanvas(props) {
     quotePoint = null,
     routePath = [],
     quoteMode = 'hub',
+    mapMode = 'explore',
     liveTrips = [],
     showLive = false,
     pricingMode = 'polygons',
@@ -483,7 +485,7 @@ export default function CoverageMapCanvas(props) {
               key={b.id}
               position={[Number(b.lat), Number(b.lng)]}
               icon={makeBasePointer(b.color || '#2563EB', isSelected, assignedDrivers.length)}
-              draggable={true}
+              draggable={mapMode === 'add_base'}
               eventHandlers={{
                 click: () => { if (onBaseSelect) onBaseSelect(b.id); },
                 dragend: (e) => {
@@ -526,7 +528,7 @@ export default function CoverageMapCanvas(props) {
           <Marker
             position={[pickupPoint.lat, pickupPoint.lng]}
             icon={pickupIcon}
-            draggable={true}
+            draggable={mapMode === 'quote'}
             eventHandlers={{
               dragend: (e) => {
                 const p = e.target.getLatLng();
@@ -543,7 +545,7 @@ export default function CoverageMapCanvas(props) {
           <Marker
             position={[quotePoint.lat, quotePoint.lng]}
             icon={destIcon}
-            draggable={true}
+            draggable={mapMode === 'quote'}
             eventHandlers={{
               dragend: (e) => {
                 const p = e.target.getLatLng();

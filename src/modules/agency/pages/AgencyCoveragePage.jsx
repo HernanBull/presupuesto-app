@@ -4,7 +4,7 @@ import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
   Navigation, CheckCircle2, AlertTriangle, Undo2,
   Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles,
-  Users, MessageCircle
+  Users, MessageCircle, Lock, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
@@ -50,8 +50,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [drivers, setDrivers] = useState([]);
   const [baseDraft, setBaseDraft] = useState({ name: '', color: BASE_COLORS[0].hex });
 
-  // Modos: 'quote' | 'add_base' | 'draw'
-  const [mapMode, setMapMode] = useState('quote');
+  // Modos seguros y explícitos: 'explore' (solo lectura, por defecto) | 'quote' | 'add_base' | 'draw'
+  const [mapMode, setMapMode] = useState('explore');
   const [quoteMode, setQuoteMode] = useState('hub'); // 'hub' | 'a2b'
   const [pickupPoint, setPickupPoint] = useState(null);
   const [quotePoint, setQuotePoint] = useState(null);
@@ -177,6 +177,10 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   };
 
   const handleMapClick = async (point) => {
+    // En modo Explorar (por defecto) el mapa está bloqueado: no cotiza ni crea puntos por accidente
+    if (mapMode === 'explore') {
+      return;
+    }
     if (mapMode === 'add_base') {
       const nextName = baseDraft.name.trim() || `Base ${bases.length + 1}`;
       const newBase = {
@@ -190,14 +194,15 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       setBases(prev => [...prev, newBase]);
       setSelectedBaseId(newBase.id);
       setBaseDraft({ name: '', color: BASE_COLORS[(bases.length + 1) % BASE_COLORS.length].hex });
-      setMapMode('quote');
-      toast.success(`Base "${newBase.name}" fijada. Asigna sus motorizados abajo y pulsa Guardar Cobertura.`);
+      setMapMode('explore');
+      toast.success(`Base "${newBase.name}" fijada. Mapa bloqueado en Explorar.`);
       return;
     }
     if (mapMode === 'draw') {
       setDrawingPoints(prev => [...prev, point]);
       return;
     }
+    if (mapMode !== 'quote') return;
 
     if (quoteMode === 'a2b') {
       if (!pickupPoint || (pickupPoint && quotePoint)) {
@@ -215,6 +220,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
     setQuotePoint(point);
     await runRouteQuote(activeOrigin, point);
+  };
+
+  const handleClearQuote = () => {
+    setPickupPoint(null);
+    setQuotePoint(null);
+    setRouteInfo(null);
+    setRoutePath([]);
   };
 
   const handleToggleDriverInBase = (baseId, driverId) => {
@@ -254,8 +266,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setPolygons(prev => [...prev, newPoly]);
     setDrawingPoints([]);
     setZoneDraft({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: RING_COLORS[(polygons.length + 1) % RING_COLORS.length] });
-    setMapMode('quote');
-    toast.success(`Zona "${newPoly.name}" creada.`);
+    setMapMode('explore');
+    toast.success(`Zona "${newPoly.name}" creada. Mapa bloqueado en Explorar.`);
   };
 
   const handleUpdatePolygonField = (id, field, val) => {
@@ -393,25 +405,33 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
           <div className="flex flex-wrap gap-1.5">
             {[
+              { id: 'explore', label: 'Explorar', icon: Lock },
               { id: 'quote', label: 'Cotizar', icon: Navigation },
               { id: 'add_base', label: '+ Base', icon: MapPin },
               { id: 'draw', label: 'Dibujar Zona', icon: Pentagon }
-            ].map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setMapMode(id);
-                  if (id !== 'draw') setDrawingPoints([]);
-                  if (id === 'add_base') toast('Elige nombre y color, luego toca el mapa para colocar el puntero.');
-                }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                  mapMode === id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
-                }`}
-              >
-                <Icon size={14} /> <span>{label}</span>
-              </button>
-            ))}
+            ].map(({ id, label, icon: Icon }) => {
+              const active = mapMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    // Toggle: si pulsa la herramienta ya activa (excepto explore), vuelve a Explorar (bloqueado)
+                    const nextMode = (active && id !== 'explore') ? 'explore' : id;
+                    setMapMode(nextMode);
+                    if (nextMode !== 'draw') setDrawingPoints([]);
+                    if (nextMode === 'add_base') toast('Elige nombre y color, luego toca el mapa para fijar el puntero.');
+                  }}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                    active
+                      ? (id === 'explore' ? 'bg-slate-800 text-white border-slate-700' : 'bg-[#2F81F7] text-white border-[#2F81F7]')
+                      : sub
+                  }`}
+                >
+                  <Icon size={14} /> <span>{label}</span>
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => setShowLive(v => !v)}
@@ -482,6 +502,39 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
 
+        {/* Indicador explícito de herramienta activa + botón rápido Terminar/Bloquear */}
+        {mapMode !== 'explore' ? (
+          <div className="border border-blue-500/40 bg-blue-500/10 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-blue-600 dark:text-blue-400">
+              {mapMode === 'quote' && 'Modo activo: Cotizar — toca el mapa para calcular la ruta.'}
+              {mapMode === 'add_base' && 'Modo activo: Colocar / mover Bases — toca el mapa o arrastra un puntero.'}
+              {mapMode === 'draw' && 'Modo activo: Dibujar Zona — marca los vértices en el mapa.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => { setMapMode('explore'); setDrawingPoints([]); }}
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Lock size={12} /> Terminar y Bloquear
+            </button>
+          </div>
+        ) : (
+          <div className={`border rounded-xl px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${sub} ${muted}`}>
+            <span className="flex items-center gap-1.5">
+              <Lock size={12} /> Mapa protegido en modo <b>Explorar</b> (no cotiza ni mueve bases por accidente).
+            </span>
+            {(quotePoint || routePath.length > 0) && (
+              <button
+                type="button"
+                onClick={handleClearQuote}
+                className="font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <X size={12} /> Limpiar ruta
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Barra contextual para crear nueva Base / Punto de Reunión */}
         {mapMode === 'add_base' && (
           <div className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-3 ${sub}`}>
@@ -543,6 +596,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           liveTrips={liveTrips}
           showLive={showLive}
           pricingMode={pricingMode}
+          mapMode={mapMode}
           isDark={isDark}
           onMapClick={handleMapClick}
           onBaseSelect={(id) => setSelectedBaseId(id)}
