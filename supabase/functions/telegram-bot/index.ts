@@ -16,15 +16,12 @@ const ACTIVE_TRIP_KEYBOARD = {
   is_persistent: true
 };
 
-const MENU_KEYBOARD = {
-  keyboard: [
-    [{ text: "🟢 Disponible" }, { text: "🔴 Ocupado" }],
-    [{ text: "💤 Descansando" }, { text: "🚑 Falla/Accidente" }],
-    [{ text: "👤 Mi Perfil" }, { text: "🆔 Mi ID" }],
-    [{ text: "🛠️ Ayuda" }, { text: "📅 Historial" }]
-  ],
-  resize_keyboard: true,
-  is_persistent: true
+const MENU_KEYBOARD = { remove_keyboard: true };
+
+const MINI_APP_INLINE_KB = {
+  inline_keyboard: [[
+    { text: '📱 Abrir App de Repartidor', web_app: { url: 'https://axonmarket.vip/tg-repartidor' } }
+  ]]
 };
 
 const SUPERUSER_KEYBOARD = {
@@ -692,16 +689,18 @@ async function handleTelegramUpdate(update, supabase) {
     return new Response("OK", { headers: corsHeaders });
   }
 
-  // --- MAPEO DEL TECLADO INTERACTIVO ---
-  if (text === "🟢 Disponible") text = "/estado disponible";
-  if (text === "🔴 Ocupado") text = "/estado ocupado";
-  if (text === "💤 Descansando") text = "/estado descansando";
-  if (text === "🚑 Falla/Accidente") text = "/estado accidentado";
-  if (text === "👤 Mi Perfil") text = "/perfil";
-  if (text === "🛠️ Ayuda") text = "/ayuda";
-  if (text === "📅 Historial") text = "/historial";
-  if (text === "⬅️ Volver al Menú") {
-    await sendMessageToChat(chatId, "📋 <b>Menú Principal de Repartidor</b>\nSelecciona una opción:", MENU_KEYBOARD);
+  // --- BOTONES ANTIGUOS ELIMINADOS: redirigir a la Mini App protegida con PIN/huella ---
+  const legacyDriverButtons = new Set([
+    "🟢 Disponible", "🔴 Ocupado", "💤 Descansando", "🚑 Falla/Accidente",
+    "👤 Mi Perfil", "🛠️ Ayuda", "📅 Historial", "⬅️ Volver al Menú"
+  ]);
+  if (legacyDriverButtons.has(text)) {
+    await sendMessageToChat(
+      chatId,
+      `📱 Los botones rápidos del chat fueron reemplazados por la <b>App de Repartidor</b> (protegida con tu PIN / huella).`,
+      { remove_keyboard: true }
+    );
+    await sendMessageToChat(chatId, `Pulsa abajo para abrir tu panel:`, MINI_APP_INLINE_KB);
     return new Response("OK", { headers: corsHeaders });
   }
 
@@ -1135,7 +1134,8 @@ async function handleTelegramUpdate(update, supabase) {
       }
       
       await supabase.from('platform_settings').delete().eq('key', botStateKey); // Clear state
-      await sendMessageToChat(chatId, `✅ <b>¡Registro Completo!</b>\n\nTu ID único de repartidor es: <b>${driverCode}</b>\n\n⚠️ <b>ATENCIÓN:</b> Actualmente tu estado es <b>INACTIVO</b> (Neutral).\nPara empezar a trabajar y poder aceptar pedidos, debes presionar el botón <b>🟢 Disponible</b> en tu teclado interactivo. 👇`, MENU_KEYBOARD);
+      await sendMessageToChat(chatId, `✅ <b>¡Registro Completo!</b>\n\nTu ID único de repartidor es: <b>${driverCode}</b>\n\n⚠️ Actualmente tu estado es <b>INACTIVO</b>.\nAbre tu <b>App de Repartidor</b> para crear tu PIN y ponerte Disponible.`, MENU_KEYBOARD);
+      await sendMessageToChat(chatId, `👇 Ingresa desde aquí:`, MINI_APP_INLINE_KB);
     }
     return new Response("OK", { headers: corsHeaders });
   }
@@ -1147,17 +1147,13 @@ async function handleTelegramUpdate(update, supabase) {
     const hasActiveTrip = Boolean(currentTrips && currentTrips.length > 0);
     await sendMessageToChat(
       chatId,
-      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, asegúrate de presionar el botón 'Aceptar Viaje' en el grupo de notificaciones.\n📝 Si eres nuevo, escribe /registrar para comenzar.${hasActiveTrip ? `\n\n📦 <b>Tienes un viaje activo (#${currentTrips![0].order_id}).</b> Usa el panel interactivo o los botones de abajo.` : '\n\n👇 Pulsa el botón de abajo para abrir tu panel interactivo:'}`,
-      {
-        inline_keyboard: [[
-          { text: '📱 Abrir App de Repartidor', web_app: { url: 'https://axonmarket.vip/tg-repartidor' } }
-        ]]
-      }
+      `👋 ¡Hola, <b>${driverName}</b>! Bienvenido al bot de Delivery.\n\n🆔 <b>Tu Telegram ID:</b> 👉 <code>${targetId}</code> 👈\n<i>(Toca el número para copiarlo si el Administrador te lo solicita para darte de alta)</i>\n\n🛵 Si deseas tomar un viaje, presiona 'Aceptar Viaje' en el grupo de notificaciones.\n📝 Si eres nuevo, escribe /registrar para comenzar.${hasActiveTrip ? `\n\n📦 <b>Tienes un viaje activo (#${currentTrips![0].order_id}).</b>` : ''}`,
+      { remove_keyboard: true }
     );
     await sendMessageToChat(
       chatId,
-      `También puedes usar los botones rápidos:`,
-      hasActiveTrip ? ACTIVE_TRIP_KEYBOARD : MENU_KEYBOARD
+      `👇 Pulsa el botón de abajo para abrir tu panel:`,
+      MINI_APP_INLINE_KB
     );
     return new Response("OK", { headers: corsHeaders });
   } else if (text.startsWith('/start accept_')) {
@@ -4393,12 +4389,6 @@ async function handleWebAppAction(body: any, supabase: any) {
           reason: 'Múltiples intentos fallidos',
           platform
         }, supabase);
-        await notifySecurityAlert(
-          `🔐 <b>ALERTA DE SEGURIDAD — MINI APP</b>\n` +
-          `🛵 <b>Repartidor:</b> ${escHtml(driver.name)} (<code>${driverId}</code>)\n` +
-          `⚠️ <b>${nextFails} intentos fallidos</b> de PIN desde <code>${escHtml(platform)}</code>.\n` +
-          `⏳ Acceso bloqueado por <b>1 hora</b>.`
-        );
       } else if (nextFails === MAX_FAILS) {
         lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
       }
@@ -4455,7 +4445,7 @@ async function handleWebAppAction(body: any, supabase: any) {
     return jsonRes({ success: true, sessionToken });
   }
 
-  // A5. SOLICITAR RESTABLECIMIENTO DE PIN AL SUPERVISOR
+  // A5. SOLICITAR RESTABLECIMIENTO DE PIN (solo en Bandeja de Flota, sin Telegram grupo/privado)
   if (action === 'request_pin_reset') {
     if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
     await recordDriverMessage({
@@ -4468,16 +4458,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       reason: 'Olvidó su PIN',
       platform
     }, supabase);
-    const notified = await notifySecurityAlert(
-      `🔑 <b>SOLICITUD DE RESETEO DE PIN</b>\n` +
-      `━━━━━━━━━━━━━━━━━━\n` +
-      `🛵 <b>Repartidor:</b> ${escHtml(driver.name)}\n` +
-      `🆔 ID: <code>${driverId}</code>\n` +
-      (driver.telefono ? `📞 Tel: ${escHtml(driver.telefono)}\n` : '') +
-      `📱 Plataforma: <code>${escHtml(platform)}</code>\n\n` +
-      `<i>Atiéndelo en el portal de Agencia → Bandeja Flota o en Flota → "Reset PIN".</i>`
-    );
-    return jsonRes({ success: true, notified });
+    return jsonRes({ success: true, notified: 1 });
   }
 
   // ============================================================================
@@ -4670,12 +4651,8 @@ async function handleWebAppAction(body: any, supabase: any) {
       lng: hasGps ? lng : null
     }, supabase);
 
-    const targets = await collectAgencyAlertTargets(true);
-
-    for (const cid of Array.from(targets)) {
-      await sendMessageToChat(cid, alertMsg);
-    }
-    return new Response(JSON.stringify({ success: true, notified: targets.size }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    // Las alertas van exclusivamente a Bandeja de Flota (/agencia/mensajes), sin spam en Telegram.
+    return new Response(JSON.stringify({ success: true, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   // 4. ACTUALIZAR UBICACIÓN GPS EN VIVO
@@ -4805,7 +4782,7 @@ async function handleWebAppAction(body: any, supabase: any) {
     return new Response(JSON.stringify({ success: true, driver: upd || driver }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
-  // 8. AVISO RÁPIDO A SUPERVISOR
+  // 8. AVISO RÁPIDO A SUPERVISOR (solo en Bandeja de Flota, sin Telegram grupo/privado)
   if (action === 'contact_supervisor') {
     const note = String(payload.note || 'Solicita asistencia desde la App de Repartidor.').trim();
     await recordDriverMessage({
@@ -4818,13 +4795,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       reason: 'Ayuda desde la App',
       platform
     }, supabase);
-    const targets = await collectAgencyAlertTargets(false);
-
-    const msg = `🆘 <b>SOLICITUD DE AYUDA</b>\n🛵 <b>Repartidor:</b> ${escHtml(driver?.name || tgUser.first_name)}\n🆔 ID: <code>${driverId}</code>\n${driver?.telefono ? `📞 ${escHtml(driver.telefono)}\n` : ''}💬 ${escHtml(note)}`;
-    for (const cid of Array.from(targets)) {
-      await sendMessageToChat(cid, msg);
-    }
-    return new Response(JSON.stringify({ success: true, notified: targets.size }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   return new Response(JSON.stringify({ success: false, error: 'Acción no soportada.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });

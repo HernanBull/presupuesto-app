@@ -34,7 +34,7 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
       try {
         const res = await fetchDriverInboxMessages(agency.id, agency.working_hours);
         if (!active) return;
-        const c = (res.items || []).filter(m => m.status === 'pending').length;
+        const c = (res.items || []).filter(m => m.status !== 'resolved').length;
         setPendingInboxCount(c);
       } catch {}
     };

@@ -50,7 +50,7 @@ export default function AgencyDriverInboxPage() {
   const [source, setSource] = useState('table');
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState('all'); // all | help | pin_reset | incident | security_alert
-  const [statusFilter, setStatusFilter] = useState('pending'); // all | pending | in_progress | resolved
+  const [statusFilter, setStatusFilter] = useState('active'); // active | pending | in_progress | resolved | all
   const [search, setSearch] = useState('');
 
   const [replyOpenId, setReplyOpenId] = useState(null);
@@ -65,7 +65,7 @@ export default function AgencyDriverInboxPage() {
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
 
   const emitPendingCount = (list) => {
-    const count = (list || []).filter(m => m.status === 'pending').length;
+    const count = (list || []).filter(m => m.status !== 'resolved').length;
     try {
       window.dispatchEvent(new CustomEvent('axon:driver-inbox-count', { detail: count }));
     } catch {}
@@ -107,18 +107,19 @@ export default function AgencyDriverInboxPage() {
 
   const todayKey = getVzlaDateKey();
   const stats = useMemo(() => {
-    const pending = messages.filter(m => m.status === 'pending').length;
+    const active = messages.filter(m => m.status !== 'resolved').length;
     const pinResets = messages.filter(m => m.status !== 'resolved' && m.type === 'pin_reset').length;
     const incidents = messages.filter(m => m.status !== 'resolved' && (m.type === 'incident' || m.type === 'security_alert')).length;
     const resolvedToday = messages.filter(m => m.status === 'resolved' && m.resolved_at && getVzlaDateKey(new Date(m.resolved_at)) === todayKey).length;
-    return { pending, pinResets, incidents, resolvedToday };
+    return { active, pinResets, incidents, resolvedToday };
   }, [messages, todayKey]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return messages.filter(m => {
       if (typeFilter !== 'all' && m.type !== typeFilter) return false;
-      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (statusFilter === 'active' && m.status === 'resolved') return false;
+      if (statusFilter !== 'all' && statusFilter !== 'active' && m.status !== statusFilter) return false;
       if (!q) return true;
       return (
         String(m.driver_name || '').toLowerCase().includes(q) ||
@@ -248,8 +249,8 @@ export default function AgencyDriverInboxPage() {
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={`border rounded-2xl p-4 ${card}`}>
-          <span className={`text-[10px] font-bold uppercase ${muted}`}>Pendientes</span>
-          <p className="text-2xl font-black text-amber-500 tabular-nums mt-0.5">{stats.pending}</p>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Activos (Sin resolver)</span>
+          <p className="text-2xl font-black text-amber-500 tabular-nums mt-0.5">{stats.active}</p>
         </div>
         <div className={`border rounded-2xl p-4 ${card}`}>
           <span className={`text-[10px] font-bold uppercase ${muted}`}>Reset PIN Activos</span>
@@ -280,6 +281,7 @@ export default function AgencyDriverInboxPage() {
           </div>
           <div className="flex flex-wrap gap-1.5">
             {[
+              { id: 'active', label: 'Activos' },
               { id: 'pending', label: 'Pendientes' },
               { id: 'in_progress', label: 'En atención' },
               { id: 'resolved', label: 'Resueltos' },
