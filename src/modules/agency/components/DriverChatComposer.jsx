@@ -81,15 +81,9 @@ export default function DriverChatComposer({
   onSendText,
   onSendMedia,
   allowResolveButton = false,
-  onSendTextAndResolve,
-  usedImages = 0,
-  usedAudios = 0,
-  maxImages = 5,
-  maxAudios = 5
+  onSendTextAndResolve
 }) {
-  const imageLimitReached = usedImages >= maxImages;
-  const audioLimitReached = usedAudios >= maxAudios;
-  const MAX_AUDIO_SEC = 45;
+  const MAX_AUDIO_SEC = 60;
   const [text, setText] = useState('');
   const [photoPreview, setPhotoPreview] = useState(null); // { url, blob, mime }
   const [recording, setRecording] = useState(false);
@@ -154,10 +148,6 @@ export default function DriverChatComposer({
 
   const startRecording = async () => {
     if (busy || disabled || recording) return;
-    if (audioLimitReached) {
-      toast.error(`Límite alcanzado: máximo ${maxAudios} notas de voz por conversación.`);
-      return;
-    }
     if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
       toast.error('Tu navegador no soporta grabación de audio. Usa texto o foto.');
       return;
@@ -307,7 +297,7 @@ export default function DriverChatComposer({
           <div className="flex items-center gap-2 font-mono text-sm font-bold flex-1 justify-center">
             <span className="w-2.5 h-2.5 rounded-full bg-orange-500 animate-pulse" />
             <span>{fmtAudioDuration(recSeconds)}</span>
-            <span className={`text-[11px] font-normal ${muted}`}>/ 0:{MAX_AUDIO_SEC}</span>
+            <span className={`text-[11px] font-normal ${muted}`}>/ 1:00</span>
           </div>
           <button
             type="button"
@@ -329,18 +319,12 @@ export default function DriverChatComposer({
           />
           <button
             type="button"
-            disabled={busy || disabled || imageLimitReached}
-            onClick={() => {
-              if (imageLimitReached) {
-                toast.error(`Límite alcanzado: máximo ${maxImages} fotos por conversación.`);
-                return;
-              }
-              fileInputRef.current?.click();
-            }}
+            disabled={busy || disabled}
+            onClick={() => fileInputRef.current?.click()}
             className={`p-2.5 rounded-xl border shrink-0 cursor-pointer disabled:opacity-35 ${inputCls}`}
-            title={imageLimitReached ? `Límite de ${maxImages} fotos alcanzado` : `Adjuntar foto (${usedImages}/${maxImages})`}
+            title="Adjuntar foto o cámara"
           >
-            <Camera size={18} className={imageLimitReached ? muted : 'text-blue-500'} />
+            <Camera size={18} className="text-blue-500" />
           </button>
 
           <textarea
@@ -384,10 +368,10 @@ export default function DriverChatComposer({
           ) : (
             <button
               type="button"
-              disabled={busy || disabled || audioLimitReached}
+              disabled={busy || disabled}
               onClick={startRecording}
               className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shrink-0 cursor-pointer disabled:opacity-35"
-              title={audioLimitReached ? `Límite de ${maxAudios} audios alcanzado` : `Grabar nota de voz (${usedAudios}/${maxAudios})`}
+              title="Grabar nota de voz (máx. 1 min)"
             >
               {busy ? <Loader2 size={18} className="animate-spin" /> : <Mic size={18} />}
             </button>
@@ -395,10 +379,10 @@ export default function DriverChatComposer({
         </div>
       )}
 
-      {/* Indicador discreto de cuota de adjuntos por conversación */}
-      <div className={`flex items-center justify-between text-[10px] font-mono px-1 ${muted}`}>
-        <span>Fotos: {usedImages}/{maxImages} · Audios: {usedAudios}/{maxAudios}</span>
-        <span>Máx. {MAX_AUDIO_SEC} s por audio</span>
+      {/* Aviso discreto */}
+      <div className={`flex items-center justify-between text-[10px] px-1 ${muted}`}>
+        <span>Fotos y audios ilimitados · se borran al cerrar</span>
+        <span className="font-mono">Audio máx. 1:00</span>
       </div>
     </div>
   );

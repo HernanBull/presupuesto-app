@@ -154,11 +154,7 @@ export default function AgencyDriverInboxPage() {
 
   const handleStatusChange = async (msg, nextStatus) => {
     if (nextStatus === 'resolved') {
-      const loadedReplies = threadMap[msg.id] || [];
-      const activeMediaCount = loadedReplies.filter(r => r.media_path && !r.media_deleted).length;
-      const confirmText = activeMediaCount > 0
-        ? `¿Marcar este caso como resuelto?\n\nSe guardará un resumen en texto y se eliminarán automáticamente ${activeMediaCount} archivo(s) (fotos/audios) para ahorrar espacio en Supabase.`
-        : '¿Marcar este caso como resuelto?\n\nSe guardará automáticamente un resumen de texto y cualquier foto o audio del hilo será eliminado para ahorrar espacio.';
+      const confirmText = '¿Cerrar este ticket como resuelto?\n\nSe guardará únicamente el resumen de auditoría y se borrarán TODOS los mensajes, fotos y audios de este chat para ahorrar espacio en Supabase.';
       if (!window.confirm(confirmText)) return;
     }
     setBusyId(msg.id);
@@ -178,18 +174,14 @@ export default function AgencyDriverInboxPage() {
         emitPendingCount(next);
         return next;
       });
-      if (nextStatus === 'resolved' && threadMap[msg.id]) {
-        setThreadMap(prev => ({
-          ...prev,
-          [msg.id]: (prev[msg.id] || []).map(r => (r.media_path ? { ...r, media_path: null, media_url: null, media_deleted: true } : r))
-        }));
+      if (nextStatus === 'resolved') {
+        setThreadMap(prev => ({ ...prev, [msg.id]: [] }));
+        setOpenChatId(cur => (cur === msg.id ? null : cur));
       }
       toast.success(
         nextStatus === 'resolved'
-          ? (patch.media_deleted_count > 0
-              ? `Resuelto · resumen guardado y ${patch.media_deleted_count} archivo(s) liberado(s).`
-              : 'Caso resuelto y resumen guardado.')
-          : 'Aviso reabierto.'
+          ? 'Ticket cerrado · chat y archivos borrados (resumen de auditoría guardado).'
+          : 'Ticket reabierto.'
       );
     } catch (e) {
       toast.error(e.message);
@@ -239,16 +231,11 @@ export default function AgencyDriverInboxPage() {
   };
 
   const applyReplyToState = (msg, res, previewText, nextStatus) => {
-    if (res.reply) {
-      setThreadMap(prev => {
-        const cur = [...(prev[msg.id] || []), res.reply];
-        return {
-          ...prev,
-          [msg.id]: nextStatus === 'resolved'
-            ? cur.map(r => (r.media_path ? { ...r, media_path: null, media_url: null, media_deleted: true } : r))
-            : cur
-        };
-      });
+    if (nextStatus === 'resolved') {
+      setThreadMap(prev => ({ ...prev, [msg.id]: [] }));
+      setOpenChatId(cur => (cur === msg.id ? null : cur));
+    } else if (res.reply) {
+      setThreadMap(prev => ({ ...prev, [msg.id]: [...(prev[msg.id] || []), res.reply] }));
     }
     setMessages(prev => {
       const next = prev.map(x => (x.id === msg.id ? {
@@ -461,9 +448,6 @@ export default function AgencyDriverInboxPage() {
             const waUrl = formatWhatsAppUrl(msg.driver_phone, `Hola ${msg.driver_name}, te escribo desde la central de ${agency?.name} sobre tu solicitud: ${msg.title || tm.label}.`);
             const isBusy = busyId === msg.id;
             const isChatOpen = openChatId === msg.id;
-            const threadReplies = threadMap[msg.id] || [];
-            const usedImages = threadReplies.filter(r => r.media_type === 'image' && !r.media_deleted).length;
-            const usedAudios = threadReplies.filter(r => r.media_type === 'audio' && !r.media_deleted).length;
 
             return (
               <div key={msg.id} className={`border rounded-2xl p-4 space-y-3 ${card}`}>
@@ -564,19 +548,21 @@ export default function AgencyDriverInboxPage() {
                         initialMessage={msg}
                       />
                     )}
-                    <DriverChatComposer
-                      isDark={isDark}
-                      busy={isBusy}
-                      placeholder={`Responder a ${msg.driver_name} dentro de la App...`}
-                      allowResolveButton={msg.status !== 'resolved'}
-                      usedImages={usedImages}
-                      usedAudios={usedAudios}
-                      maxImages={5}
-                      maxAudios={5}
-                      onSendText={(txt) => handleSendTextReply(msg, txt, false)}
-                      onSendTextAndResolve={(txt) => handleSendTextReply(msg, txt, true)}
-                      onSendMedia={(m) => handleSendMediaReply(msg, m)}
-                    />
+                    {msg.status === 'resolved' ? (
+                      <p className={`text-[11px] text-center py-2 ${muted}`}>
+                        Ticket cerrado · se conservaron únicamente los datos del resumen de auditoría.
+                      </p>
+                    ) : (
+                      <DriverChatComposer
+                        isDark={isDark}
+                        busy={isBusy}
+                        placeholder={`Responder a ${msg.driver_name} dentro de la App...`}
+                        allowResolveButton
+                        onSendText={(txt) => handleSendTextReply(msg, txt, false)}
+                        onSendTextAndResolve={(txt) => handleSendTextReply(msg, txt, true)}
+                        onSendMedia={(m) => handleSendMediaReply(msg, m)}
+                      />
+                    )}
                   </div>
                 )}
 

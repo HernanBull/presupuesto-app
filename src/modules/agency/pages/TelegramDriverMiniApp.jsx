@@ -1151,8 +1151,6 @@ export default function TelegramDriverMiniApp() {
           const presenceText = pAssignedName
             ? (pAssignedOnline ? `En línea · Te atiende ${pAssignedName}` : `Te atiende ${pAssignedName} · ausente ahora`)
             : (pAnyOnline ? `Central en línea · ${supportPresence?.onlineName || 'Supervisión'} disponible` : 'Sin supervisión en línea · deja tu mensaje');
-          const usedImages = threadReplies.filter(r => r.media_type === 'image' && !r.media_deleted).length;
-          const usedAudios = threadReplies.filter(r => r.media_type === 'audio' && !r.media_deleted).length;
 
           return (
           <div className="space-y-3">
@@ -1209,17 +1207,19 @@ export default function TelegramDriverMiniApp() {
                   />
                 </div>
 
-                <DriverChatComposer
-                  isDark={isDark}
-                  busy={threadBusy}
-                  placeholder="Escribe a tu supervisor..."
-                  usedImages={usedImages}
-                  usedAudios={usedAudios}
-                  maxImages={5}
-                  maxAudios={5}
-                  onSendText={handleSendDriverText}
-                  onSendMedia={handleSendDriverMedia}
-                />
+                {activeThreadMsg.status === 'resolved' ? (
+                  <div className={`border rounded-2xl p-3 text-center text-[11px] ${sub} ${muted}`}>
+                    Este ticket fue cerrado y su chat/archivos se eliminaron para ahorrar espacio. Solo queda el resumen de auditoría.
+                  </div>
+                ) : (
+                  <DriverChatComposer
+                    isDark={isDark}
+                    busy={threadBusy}
+                    placeholder="Escribe a tu supervisor..."
+                    onSendText={handleSendDriverText}
+                    onSendMedia={handleSendDriverMedia}
+                  />
+                )}
               </div>
             ) : (
               <>

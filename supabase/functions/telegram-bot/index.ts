@@ -4874,18 +4874,17 @@ async function handleWebAppAction(body: any, supabase: any) {
       message: mergedParent,
       replies: thread.replies,
       storageMode: thread.mode,
-      supportPresence,
-      limits: { maxImages: MAX_IMAGES_PER_THREAD, maxAudios: MAX_AUDIOS_PER_THREAD }
+      supportPresence
     });
   }
 
-  // 11. FIRMAR SUBIDA DE FOTO O AUDIO (bucket privado driver-chat-media + límites)
+  // 11. FIRMAR SUBIDA DE FOTO O AUDIO (bucket privado driver-chat-media, sin límite de cantidad)
   if (action === 'create_media_upload') {
     const agencyId = agency?.id || driver?.agency_id;
     const messageId = String(payload.messageId || 'new').trim();
     const mime = String(payload.mime || '').toLowerCase();
     if (!agencyId) return jsonRes({ success: false, error: 'No tienes agencia asignada.' }, 400);
-    const upload = await createSignedChatUpload(agencyId, messageId, mime, agency, supabase);
+    const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
     if (!upload.ok) return jsonRes({ success: false, error: upload.error });
     return jsonRes({ success: true, ...upload });
   }
@@ -5310,8 +5309,6 @@ async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase
 // CHAT INTERNO CON HILOS, FOTOS Y NOTAS DE VOZ (100% EN LA APP, SIN TELEGRAM)
 // ==============================================================================
 const CHAT_MEDIA_BUCKET = 'driver-chat-media';
-const MAX_IMAGES_PER_THREAD = 5;
-const MAX_AUDIOS_PER_THREAD = 5;
 const ALLOWED_CHAT_MIMES: Record<string, { type: 'image' | 'audio'; ext: string }> = {
   'image/jpeg': { type: 'image', ext: 'jpg' },
   'image/png': { type: 'image', ext: 'png' },
@@ -5331,24 +5328,11 @@ function isMissingRepliesTableError(err: any): boolean {
   return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_message_replies');
 }
 
-async function createSignedChatUpload(agencyId: string, messageId: string, rawMime: string, agency: any, supabase: any) {
+async function createSignedChatUpload(agencyId: string, messageId: string, rawMime: string, supabase: any) {
   const cleanMime = String(rawMime || '').split(';')[0].trim().toLowerCase();
   const meta = ALLOWED_CHAT_MIMES[cleanMime];
   if (!meta) {
     return { ok: false, error: `Formato de archivo no permitido (${cleanMime || 'desconocido'}).` };
-  }
-
-  // Verificar límites por conversación (máx. 5 fotos y 5 audios) cuando ya existe un hilo
-  if (messageId && messageId !== 'new' && messageId !== 'incident') {
-    const existing = await readThreadReplies(agencyId, messageId, agency, supabase);
-    const imgCount = existing.replies.filter((r: any) => r.media_type === 'image' && !r.media_deleted).length;
-    const audCount = existing.replies.filter((r: any) => r.media_type === 'audio' && !r.media_deleted).length;
-    if (meta.type === 'image' && imgCount >= MAX_IMAGES_PER_THREAD) {
-      return { ok: false, error: `Límite alcanzado: máximo ${MAX_IMAGES_PER_THREAD} fotos por conversación.` };
-    }
-    if (meta.type === 'audio' && audCount >= MAX_AUDIOS_PER_THREAD) {
-      return { ok: false, error: `Límite alcanzado: máximo ${MAX_AUDIOS_PER_THREAD} notas de voz por conversación.` };
-    }
   }
 
   const safeMsg = messageId.replace(/[^a-zA-Z0-9_-]/g, '') || 'new';
@@ -5625,8 +5609,7 @@ async function handleAgencyCreateMediaUpload(req: Request, body: any, supabase: 
   const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
   if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
 
-  const { data: agency } = await supabase.from('delivery_agencies').select('id, working_hours').eq('id', agencyId).maybeSingle();
-  const upload = await createSignedChatUpload(agencyId, messageId, mime, agency, supabase);
+  const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
   if (!upload.ok) return jsonRes({ success: false, error: upload.error });
   return jsonRes({ success: true, ...upload });
 }
@@ -5761,37 +5744,27 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
     } catch (e) {
       console.error('Error limpiando Storage:', e);
     }
+  }
 
-    // Marcar replies como limpiados (media_path = null, media_deleted = true)
-    const { error: repUpdErr } = await supabase
+  // Borrar por completo TODOS los mensajes del hilo al cerrar el caso (solo se conserva el resumen de auditoría)
+  try {
+    await supabase
       .from('delivery_driver_message_replies')
-      .update({ media_path: null, media_deleted: true })
+      .delete()
       .eq('message_id', messageId)
-      .eq('agency_id', agencyId)
-      .not('media_path', 'is', null);
+      .eq('agency_id', agencyId);
+  } catch (e) {
+    console.error('Error borrando respuestas del hilo:', e);
+  }
 
-    if (repUpdErr && String(repUpdErr.code || '') === '42703') {
-      await supabase
-        .from('delivery_driver_message_replies')
-        .update({ media_path: null })
-        .eq('message_id', messageId)
-        .eq('agency_id', agencyId)
-        .not('media_path', 'is', null);
-    }
-
-    // Limpiar también en respaldo working_hours.driver_inbox[].thread si existiera
-    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
-    if (Array.isArray(wh.driver_inbox)) {
-      const nextList = wh.driver_inbox.map((m: any) => {
-        if (String(m.id) !== String(messageId) || !Array.isArray(m.thread)) return m;
-        return {
-          ...m,
-          thread: m.thread.map((r: any) => (r.media_path ? { ...r, media_path: null, media_deleted: true } : r))
-        };
-      });
-      await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
-    }
+  // Vaciar también thread[] en el respaldo working_hours.driver_inbox si existiera
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  if (Array.isArray(wh.driver_inbox)) {
+    const nextList = wh.driver_inbox.map((m: any) =>
+      String(m.id) === String(messageId) ? { ...m, thread: [] } : m
+    );
+    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
   }
 
   const createdMs = parent?.created_at ? new Date(parent.created_at).getTime() : Date.now();
@@ -5808,17 +5781,17 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
   };
 
   const lines = [
-    `Resumen de cierre (${vzClose})`,
+    `Resumen de auditoría (${vzClose})`,
     `• Caso: ${parent?.title || parent?.type || 'Soporte'} — ${parent?.driver_name || 'Repartidor'}${parent?.driver_code ? ` (${parent.driver_code})` : ''}`,
     `• Atendido por: ${actor} · Tiempo: ${durationMin} min`,
-    `• Intercambio: ${replies.length} mensaje(s)${(totalImgs || totalAuds) ? ` (${totalImgs} foto(s), ${totalAuds} audio(s) — ${deletedCount} archivo(s) liberado(s))` : ''}`,
+    `• Intercambio borrado al cerrar: ${replies.length} mensaje(s)${(totalImgs || totalAuds) ? ` (${totalImgs} foto(s), ${totalAuds} audio(s) — ${deletedCount} archivo(s) liberado(s))` : ''}`,
     parent?.message ? `• Inicio: "${clip(parent.message)}"` : null,
     lastSup?.body ? `• Cierre: "${clip(lastSup.body)}"` : null
   ].filter(Boolean);
 
   return {
     summary: lines.join('\n'),
-    cleanedAt: deletedCount > 0 ? new Date().toISOString() : null,
+    cleanedAt: new Date().toISOString(),
     deletedCount
   };
 }
