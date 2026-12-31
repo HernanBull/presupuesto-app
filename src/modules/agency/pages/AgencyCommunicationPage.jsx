@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   MessageSquare, Send, Copy, Check, Loader2, Users,
-  Clock, Save, Radio, DollarSign
+  Clock, Save, Radio, DollarSign, ShieldCheck, UserPlus, Trash2, MessageCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -13,8 +13,17 @@ import {
   extractDeliveryFee,
   saveAgencyWorkingHoursPatch,
   sendAgencyTelegramMessage,
-  triggerAutoFinanceReport
+  triggerAutoFinanceReport,
+  formatWhatsAppUrl
 } from '../services/agencyService';
+
+const CONTACT_ROLES = [
+  'Socio / Dueño',
+  'Administración / Contabilidad',
+  'Supervisor / Coordinador',
+  'Motorizado de confianza',
+  'Otro autorizado'
+];
 
 export default function AgencyCommunicationPage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
@@ -50,6 +59,25 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
   });
   const [savingAutoReport, setSavingAutoReport] = useState(false);
   const [sendingTestReport, setSendingTestReport] = useState(false);
+
+  // Lista Selecta de personas autorizadas para información confidencial
+  const [contacts, setContacts] = useState(() =>
+    Array.isArray(agency?.working_hours?.communication_contacts)
+      ? agency.working_hours.communication_contacts
+      : []
+  );
+  const [contactDraft, setContactDraft] = useState({
+    name: '',
+    role: CONTACT_ROLES[0],
+    telegram_user_id: '',
+    phone: '',
+    receives_finance: true,
+    receives_broadcast: true
+  });
+  const [savingContacts, setSavingContacts] = useState(false);
+
+  const selectedBroadcastCount = contacts.filter(c => c.active !== false && c.receives_broadcast !== false && c.telegram_user_id).length;
+  const selectedFinanceCount = contacts.filter(c => c.active !== false && c.receives_finance !== false && c.telegram_user_id).length;
 
   const rates = useMemo(() => getAgencyRatesConfig(agency), [agency?.working_hours?.exchange_rates]);
   const usdRate = rates.bcv_usd || 0;
@@ -206,6 +234,78 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
     setTimeout(() => setCopiedCmd(null), 1800);
   };
 
+  const persistContacts = async (nextList, msg = null) => {
+    if (!agency?.id) return;
+    setSavingContacts(true);
+    try {
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        communication_contacts: nextList
+      });
+      if (onAgencyUpdated) onAgencyUpdated(updated);
+      if (msg) toast.success(msg);
+    } catch {
+      toast.error('No se pudo guardar la Lista Selecta.');
+    } finally {
+      setSavingContacts(false);
+    }
+  };
+
+  const handleAddContact = async (e) => {
+    e.preventDefault();
+    const cleanId = String(contactDraft.telegram_user_id || '').replace(/[^\d-]/g, '').trim();
+    if (!contactDraft.name.trim()) return toast.error('Escribe el nombre de la persona.');
+    if (!cleanId) return toast.error('Ingresa el Telegram User ID (pídele escribir /mi_id al bot).');
+    if (contacts.some(c => String(c.telegram_user_id) === cleanId)) {
+      return toast.error('Ese Telegram ID ya está en tu Lista Selecta.');
+    }
+    const row = {
+      id: `cnt-${Date.now()}`,
+      name: contactDraft.name.trim(),
+      role: contactDraft.role,
+      telegram_user_id: cleanId,
+      phone: contactDraft.phone.trim(),
+      receives_finance: contactDraft.receives_finance,
+      receives_broadcast: contactDraft.receives_broadcast,
+      active: true
+    };
+    const next = [row, ...contacts];
+    setContacts(next);
+    setContactDraft({
+      name: '',
+      role: CONTACT_ROLES[0],
+      telegram_user_id: '',
+      phone: '',
+      receives_finance: true,
+      receives_broadcast: true
+    });
+    await persistContacts(next, `"${row.name}" agregado a tu Lista Selecta.`);
+  };
+
+  const handleToggleContactFlag = async (id, field) => {
+    const next = contacts.map(c => (c.id === id ? { ...c, [field]: c[field] === false ? true : !c[field] } : c));
+    setContacts(next);
+    await persistContacts(next);
+  };
+
+  const handleDeleteContact = async (id) => {
+    const next = contacts.filter(c => c.id !== id);
+    setContacts(next);
+    await persistContacts(next, 'Contacto eliminado de la Lista Selecta.');
+  };
+
+  const handleImportDriverToDraft = (driverId) => {
+    const d = drivers.find(x => String(x.id) === String(driverId));
+    if (!d) return;
+    setContactDraft(prev => ({
+      ...prev,
+      name: d.name || prev.name,
+      role: 'Motorizado de confianza',
+      telegram_user_id: String(d.id || ''),
+      phone: d.telefono || prev.phone
+    }));
+    toast.success(`Datos de "${d.name}" cargados. Pulsa Agregar.`);
+  };
+
   const handleSaveAutoReport = async () => {
     if (!agency?.id) return;
     setSavingAutoReport(true);
@@ -345,7 +445,9 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
               onChange={e => setAutoReport(p => ({ ...p, target: e.target.value }))}
               className={`w-full px-3 py-2 rounded-xl border ${input}`}
             >
-              <option value="directors">Solo Directores (privado)</option>
+              <option value="selected">Solo Lista Selecta ({selectedFinanceCount}) — Privado</option>
+              <option value="selected_and_directors">Lista Selecta + Directores</option>
+              <option value="directors">Solo Directores (Superadmin)</option>
               <option value="group">Grupo de la Agencia</option>
               <option value="both">Directores y Grupo</option>
             </select>
@@ -400,6 +502,150 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
         </div>
       </div>
 
+      {/* Tarjeta: Lista Selecta de Contactos Autorizados */}
+      <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+              <ShieldCheck size={17} className="text-blue-500" /> Lista Selecta / Contactos Autorizados ({contacts.length})
+            </h2>
+            <p className={`text-xs mt-0.5 ${muted}`}>
+              Guarda solo a las personas de confianza (socios, contadora, supervisores) para no enviar datos financieros a todo el grupo.
+            </p>
+          </div>
+          {drivers.length > 0 && (
+            <select
+              defaultValue=""
+              onChange={e => { if (e.target.value) { handleImportDriverToDraft(e.target.value); e.target.value = ''; } }}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold ${input}`}
+            >
+              <option value="">+ Importar desde Flota...</option>
+              {drivers.map(d => (
+                <option key={d.id} value={d.id}>{d.name} (ID: {d.id})</option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <form onSubmit={handleAddContact} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 text-xs items-end">
+          <div className="lg:col-span-3">
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Nombre</label>
+            <input
+              type="text"
+              placeholder="Ej. Socio Carlos"
+              value={contactDraft.name}
+              onChange={e => setContactDraft(p => ({ ...p, name: e.target.value }))}
+              className={`w-full px-3 py-2 rounded-xl border ${input}`}
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Cargo / Rol</label>
+            <select
+              value={contactDraft.role}
+              onChange={e => setContactDraft(p => ({ ...p, role: e.target.value }))}
+              className={`w-full px-3 py-2 rounded-xl border ${input}`}
+            >
+              {CONTACT_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+          <div className="lg:col-span-2">
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Telegram ID</label>
+            <input
+              type="text"
+              placeholder="Ej. 123456789"
+              value={contactDraft.telegram_user_id}
+              onChange={e => setContactDraft(p => ({ ...p, telegram_user_id: e.target.value }))}
+              className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>WhatsApp (opc.)</label>
+            <input
+              type="text"
+              placeholder="0414-..."
+              value={contactDraft.phone}
+              onChange={e => setContactDraft(p => ({ ...p, phone: e.target.value }))}
+              className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingContacts}
+            className="lg:col-span-2 px-3 py-2 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {savingContacts ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={14} />}
+            <span>Agregar</span>
+          </button>
+        </form>
+
+        <p className={`text-[11px] ${muted}`}>
+          💡 ¿No sabes el Telegram ID? Pídele a la persona que le escriba <code className="font-bold text-blue-500">/mi_id</code> al bot de AxonMarket en Telegram.
+        </p>
+
+        {contacts.length === 0 ? (
+          <div className={`border border-dashed rounded-xl py-5 px-4 text-center text-xs ${sub} ${muted}`}>
+            Aún no has agregado personas a la Lista Selecta. Puedes escribirlas arriba o importarlas desde tu Flota.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {contacts.map(c => {
+              const waUrl = formatWhatsAppUrl(c.phone, `Hola ${c.name}, te incluí en la Lista Selecta de ${agency?.name}.`);
+              const isActive = c.active !== false;
+              return (
+                <div key={c.id} className={`border rounded-xl p-3 flex flex-col justify-between gap-2 ${sub} ${!isActive ? 'opacity-60' : ''}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-xs truncate">{c.name}</span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${card} ${muted}`}>
+                          {c.role}
+                        </span>
+                      </div>
+                      <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
+                        ID: {c.telegram_user_id}{c.phone ? ` · ${c.phone}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {waUrl && (
+                        <a href={waUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg text-emerald-500 hover:bg-emerald-500/15" title="WhatsApp">
+                          <MessageCircle size={13} />
+                        </a>
+                      )}
+                      <button type="button" onClick={() => handleDeleteContact(c.id)} className="p-1.5 rounded-lg text-orange-500 hover:bg-orange-500/15 cursor-pointer" title="Eliminar">
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleContactFlag(c.id, 'receives_finance')}
+                      className={`px-2 py-0.5 rounded-full border cursor-pointer ${c.receives_finance !== false ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' : `${card} ${muted}`}`}
+                    >
+                      {c.receives_finance !== false ? '✓ Finanzas' : 'Sin finanzas'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleContactFlag(c.id, 'receives_broadcast')}
+                      className={`px-2 py-0.5 rounded-full border cursor-pointer ${c.receives_broadcast !== false ? 'bg-blue-500/15 text-blue-500 border-blue-500/30' : `${card} ${muted}`}`}
+                    >
+                      {c.receives_broadcast !== false ? '✓ Comunicados' : 'Sin comunicados'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleContactFlag(c.id, 'active')}
+                      className={`px-2 py-0.5 rounded-full border cursor-pointer ${isActive ? 'bg-slate-800 text-white border-slate-700' : `${card} ${muted}`}`}
+                    >
+                      {isActive ? 'Activo' : 'Pausado'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Redactor + Comandos rápidos */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 lg:col-span-2 ${card}`}>
@@ -412,8 +658,9 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
             {[
+              { id: 'selected', label: `Lista Selecta (${selectedBroadcastCount})` },
               { id: 'group', label: 'Grupo Agencia' },
               { id: 'directors', label: 'Directores' },
               { id: 'driver', label: 'Un Motorizado' },
@@ -533,3 +780,4 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
     </div>
   );
 }
+

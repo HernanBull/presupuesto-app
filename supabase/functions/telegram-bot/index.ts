@@ -3770,6 +3770,13 @@ async function handleAgencyBroadcast(body: any, supabase: any) {
       .forEach((u: any) => { if (u.telegram_user_id) chatIds.add(String(u.telegram_user_id)); });
   } else if (target === 'driver') {
     if (driverId) chatIds.add(String(driverId));
+  } else if (target === 'selected') {
+    const selectedList = Array.isArray(agency.working_hours?.communication_contacts)
+      ? agency.working_hours.communication_contacts
+      : [];
+    selectedList
+      .filter((c: any) => c.active !== false && c.receives_broadcast !== false && c.telegram_user_id)
+      .forEach((c: any) => chatIds.add(String(c.telegram_user_id).trim()));
   } else if (target === 'all_drivers') {
     const { data: drvs } = await supabase
       .from('delivery_drivers')
@@ -4084,10 +4091,16 @@ async function handleRunAutoFinanceReports(body: any, supabase: any) {
     if ((targetMode === 'group' || targetMode === 'both') && agency.telegram_group_id) {
       recipients.add(String(agency.telegram_group_id));
     }
-    if (targetMode === 'directors' || targetMode === 'both') {
+    if (targetMode === 'directors' || targetMode === 'both' || targetMode === 'selected_and_directors') {
       allSuperusers
         .filter((u: any) => !u.agency_id || String(u.agency_id) === String(agency.id))
         .forEach((u: any) => { if (u.telegram_user_id) recipients.add(String(u.telegram_user_id)); });
+    }
+    if (targetMode === 'selected' || targetMode === 'selected_and_directors') {
+      const selectedList = Array.isArray(wh.communication_contacts) ? wh.communication_contacts : [];
+      selectedList
+        .filter((c: any) => c.active !== false && c.receives_finance !== false && c.telegram_user_id)
+        .forEach((c: any) => recipients.add(String(c.telegram_user_id).trim()));
     }
 
     let sent = 0;
