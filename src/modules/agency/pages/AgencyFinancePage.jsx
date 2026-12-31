@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import {
   Calculator, Megaphone, Receipt, Plus, Trash2, Download,
   Loader2, TrendingUp, AlertTriangle, Shirt, Briefcase, HeartPulse,
-  Wrench, FileWarning, Sparkles, DollarSign, Save
+  Wrench, FileWarning, Sparkles, DollarSign, Save, Search, Fuel, ShieldAlert, Building2, Gift
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -21,15 +21,57 @@ import {
   exportReportToCsv
 } from '../services/agencyService';
 
-const EXPENSE_CATEGORIES = [
-  { id: 'uniformes', label: 'Uniformes / Ropa / Gorras', color: '#2563EB', icon: Shirt },
-  { id: 'equipos', label: 'Bolsos Térmicos / Cajas', color: '#0EA5E9', icon: Briefcase },
-  { id: 'salud', label: 'Medicina / Accidentes', color: '#EA580C', icon: HeartPulse },
-  { id: 'multas', label: 'Multas / Tránsito / Permisos', color: '#D97706', icon: FileWarning },
-  { id: 'mantenimiento', label: 'Combustible / Auxilio / Taller', color: '#10B981', icon: Wrench },
-  { id: 'publicidad', label: 'Publicidad / Diseño / Imprenta', color: '#8B5CF6', icon: Megaphone },
-  { id: 'otros', label: 'Otros Imprevistos', color: '#64748B', icon: Receipt }
+const EXPENSE_GROUPS = [
+  { id: 'flota', label: 'Flota y Dotación' },
+  { id: 'mantenimiento', label: 'Combustible y Taller' },
+  { id: 'salud_legal', label: 'Salud, Accidentes y Legal' },
+  { id: 'marketing', label: 'Publicidad y Mercadeo' },
+  { id: 'admin', label: 'Administración e Imprevistos' }
 ];
+
+const EXPENSE_CATEGORIES = [
+  // Flota y Dotación
+  { id: 'uniformes', group: 'flota', label: 'Uniformes (franelas / camisas / pantalones)', color: '#2563EB', icon: Shirt },
+  { id: 'gorras_impermeables', group: 'flota', label: 'Gorras, impermeables y botas', color: '#3B82F6', icon: Shirt },
+  { id: 'bolsos_termicos', group: 'flota', label: 'Bolsos térmicos / mochilas', color: '#0EA5E9', icon: Briefcase },
+  { id: 'cajas_canastas', group: 'flota', label: 'Cajas, parrillas y sujetadores', color: '#0284C7', icon: Briefcase },
+  { id: 'cascos_seguridad', group: 'flota', label: 'Cascos, chalecos y guantes', color: '#1D4ED8', icon: ShieldAlert },
+  // Combustible y Taller
+  { id: 'gasolina', group: 'mantenimiento', label: 'Gasolina / combustible', color: '#10B981', icon: Fuel },
+  { id: 'aceite_lubricantes', group: 'mantenimiento', label: 'Aceite, filtros y lubricantes', color: '#059669', icon: Wrench },
+  { id: 'cauchos_frenos', group: 'mantenimiento', label: 'Cauchos, tripas y frenos', color: '#047857', icon: Wrench },
+  { id: 'taller_repuestos', group: 'mantenimiento', label: 'Taller mecánico y repuestos', color: '#0D9488', icon: Wrench },
+  { id: 'auxilio_grua', group: 'mantenimiento', label: 'Auxilio vial / remolque / grúa', color: '#0F766E', icon: AlertTriangle },
+  // Salud, Accidentes y Legal
+  { id: 'medicina', group: 'salud_legal', label: 'Medicina y farmacia', color: '#EA580C', icon: HeartPulse },
+  { id: 'accidentes', group: 'salud_legal', label: 'Accidentes / clínicas / emergencias', color: '#C2410C', icon: HeartPulse },
+  { id: 'multas', group: 'salud_legal', label: 'Multas de tránsito / sanciones', color: '#D97706', icon: FileWarning },
+  { id: 'rcv_permisos', group: 'salud_legal', label: 'RCV, seguros y permisos legales', color: '#B45309', icon: FileWarning },
+  { id: 'robos_perdidas', group: 'salud_legal', label: 'Robos, pérdidas o daños de paquete', color: '#9A3412', icon: ShieldAlert },
+  // Publicidad y Mercadeo
+  { id: 'publicidad_digital', group: 'marketing', label: 'Publicidad digital (IG / TikTok / Ads)', color: '#8B5CF6', icon: Megaphone },
+  { id: 'imprenta_volantes', group: 'marketing', label: 'Volantes, flyers y pendones', color: '#7C3AED', icon: Megaphone },
+  { id: 'diseno_contenido', group: 'marketing', label: 'Diseño gráfico, fotos y videos', color: '#6D28D9', icon: Sparkles },
+  { id: 'promos_alianzas', group: 'marketing', label: 'Promociones, influencers y envíos gratis', color: '#9333EA', icon: Gift },
+  // Administración e Imprevistos
+  { id: 'sueldos_bonos', group: 'admin', label: 'Bonos, incentivos y adelantos', color: '#475569', icon: DollarSign },
+  { id: 'sede_servicios', group: 'admin', label: 'Alquiler, internet, teléfono y servicios', color: '#334155', icon: Building2 },
+  { id: 'comisiones_banco', group: 'admin', label: 'Comisiones bancarias / Pago Móvil', color: '#64748B', icon: Receipt },
+  { id: 'otros', group: 'admin', label: 'Otros gastos imprevistos', color: '#64748B', icon: Receipt }
+];
+
+// Compatibilidad con registros anteriores
+const LEGACY_CATEGORY_MAP = {
+  equipos: EXPENSE_CATEGORIES.find(c => c.id === 'bolsos_termicos'),
+  salud: EXPENSE_CATEGORIES.find(c => c.id === 'medicina'),
+  mantenimiento: EXPENSE_CATEGORIES.find(c => c.id === 'taller_repuestos'),
+  publicidad: EXPENSE_CATEGORIES.find(c => c.id === 'publicidad_digital')
+};
+
+const getCategoryMeta = (catId) =>
+  EXPENSE_CATEGORIES.find(c => c.id === catId) ||
+  LEGACY_CATEGORY_MAP[catId] ||
+  EXPENSE_CATEGORIES[EXPENSE_CATEGORIES.length - 1];
 
 const AD_CHANNELS = [
   'Instagram / Reels',
@@ -64,8 +106,12 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     Array.isArray(agency?.working_hours?.finance?.campaigns) ? agency.working_hours.finance.campaigns : []
   );
 
-  // Filtro y formularios
+  // Filtros avanzados del historial de gastos
+  const [groupFilter, setGroupFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('all');
+  const [driverFilter, setDriverFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [expSearch, setExpSearch] = useState('');
   const [expDraft, setExpDraft] = useState({
     date: todayKey,
     category: 'uniformes',
@@ -253,10 +299,26 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     () => expenses.filter(x => String(x.date || '').startsWith(selectedMonth)),
     [expenses, selectedMonth]
   );
-  const filteredExpenses = useMemo(
-    () => monthExpenses.filter(x => catFilter === 'all' || x.category === catFilter),
-    [monthExpenses, catFilter]
-  );
+  const filteredExpenses = useMemo(() => {
+    const q = expSearch.trim().toLowerCase();
+    return monthExpenses.filter(x => {
+      const meta = getCategoryMeta(x.category);
+      if (groupFilter !== 'all' && meta.group !== groupFilter) return false;
+      if (catFilter !== 'all' && x.category !== catFilter && meta.id !== catFilter) return false;
+      if (driverFilter !== 'all' && (x.driver_name || '') !== driverFilter) return false;
+      if (statusFilter !== 'all' && x.status !== statusFilter) return false;
+      if (q) {
+        const hay = `${x.description || ''} ${meta.label} ${x.driver_name || ''} ${x.notes || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [monthExpenses, groupFilter, catFilter, driverFilter, statusFilter, expSearch]);
+
+  const filteredExpensesTotals = useMemo(() => ({
+    usd: filteredExpenses.reduce((a, x) => a + (Number(x.amount_usd) || 0), 0),
+    bs: filteredExpenses.reduce((a, x) => a + (Number(x.amount_bs) || 0), 0)
+  }), [filteredExpenses]);
   const monthCampaigns = useMemo(
     () => campaigns.filter(c =>
       String(c.start_date || '').startsWith(selectedMonth) ||
@@ -270,13 +332,13 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     const grossFreightUsd = deliveredOrders.reduce((acc, o) => acc + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
     const agencyFreightIncomeUsd = grossFreightUsd * (agencyPct / 100);
     const fleetOpsExpensesUsd = monthExpenses
-      .filter(x => ['uniformes', 'equipos', 'mantenimiento'].includes(x.category))
+      .filter(x => ['flota', 'mantenimiento'].includes(getCategoryMeta(x.category).group))
       .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
     const incidentExpensesUsd = monthExpenses
-      .filter(x => ['salud', 'multas', 'otros'].includes(x.category))
+      .filter(x => ['salud_legal', 'admin'].includes(getCategoryMeta(x.category).group))
       .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
     const adExpenseFromListUsd = monthExpenses
-      .filter(x => x.category === 'publicidad')
+      .filter(x => getCategoryMeta(x.category).group === 'marketing')
       .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
     const campaignsBudgetUsd = monthCampaigns.reduce((a, c) => a + (Number(c.budget_usd) || 0), 0);
     const marketingTotalUsd = adExpenseFromListUsd + campaignsBudgetUsd;
@@ -327,16 +389,24 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     });
   }, [monthCampaigns, deliveredOrders, fallbackFee, agencyPct, baselineOrdersPerDay]);
 
-  // Datos para gráficos
+  // Datos para gráficos (agrupados por las 5 áreas para que el pastel siempre sea legible)
   const expensesByCatChart = useMemo(() => {
+    const groupColors = {
+      flota: '#2563EB',
+      mantenimiento: '#10B981',
+      salud_legal: '#EA580C',
+      marketing: '#8B5CF6',
+      admin: '#64748B'
+    };
     const totals = {};
     monthExpenses.forEach(x => {
-      totals[x.category] = (totals[x.category] || 0) + (Number(x.amount_usd) || 0);
+      const g = getCategoryMeta(x.category).group;
+      totals[g] = (totals[g] || 0) + (Number(x.amount_usd) || 0);
     });
     const campSum = monthCampaigns.reduce((a, c) => a + (Number(c.budget_usd) || 0), 0);
-    if (campSum > 0) totals.publicidad = (totals.publicidad || 0) + campSum;
-    return EXPENSE_CATEGORIES
-      .map(cat => ({ name: cat.label.split('/')[0].trim(), value: Number((totals[cat.id] || 0).toFixed(2)), color: cat.color }))
+    if (campSum > 0) totals.marketing = (totals.marketing || 0) + campSum;
+    return EXPENSE_GROUPS
+      .map(g => ({ name: g.label, value: Number((totals[g.id] || 0).toFixed(2)), color: groupColors[g.id] }))
       .filter(i => i.value > 0);
   }, [monthExpenses, monthCampaigns]);
 
@@ -351,7 +421,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       ...monthExpenses.map(x => ({
         Tipo: 'GASTO',
         Fecha: x.date,
-        Categoria: EXPENSE_CATEGORIES.find(c => c.id === x.category)?.label || x.category,
+        Categoria: getCategoryMeta(x.category).label,
         Detalle: x.description,
         Chofer_o_Canal: x.driver_name || '',
         Moneda_Orig: x.currency,
@@ -648,7 +718,13 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
               <input type="date" value={expDraft.date} onChange={e => setExpDraft(p => ({ ...p, date: e.target.value }))} className={`px-3 py-2 rounded-xl border ${input}`} />
               <select value={expDraft.category} onChange={e => setExpDraft(p => ({ ...p, category: e.target.value }))} className={`lg:col-span-2 px-3 py-2 rounded-xl border ${input}`}>
-                {EXPENSE_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                {EXPENSE_GROUPS.map(g => (
+                  <optgroup key={g.id} label={`— ${g.label} —`}>
+                    {EXPENSE_CATEGORIES.filter(c => c.group === g.id).map(c => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
               <input type="text" placeholder="Detalle (ej. 3 bolsos térmicos)" value={expDraft.description} onChange={e => setExpDraft(p => ({ ...p, description: e.target.value }))} className={`lg:col-span-2 px-3 py-2 rounded-xl border ${input}`} />
               <div className="flex gap-1.5">
@@ -679,25 +755,100 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
 
           <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-black text-sm uppercase tracking-wider">Historial de Gastos ({filteredExpenses.length})</h2>
-              <div className="flex flex-wrap gap-1 text-[11px]">
-                <button type="button" onClick={() => setCatFilter('all')} className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${catFilter === 'all' ? 'bg-slate-800 text-white border-slate-700' : `${sub} ${muted}`}`}>
-                  Todos
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-black text-sm uppercase tracking-wider">Historial de Gastos ({filteredExpenses.length})</h2>
+                {filteredExpenses.length > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-blue-500/15 text-blue-500 border border-blue-500/30">
+                    Total filtrado: ${filteredExpensesTotals.usd.toFixed(2)}{filteredExpensesTotals.bs > 0 ? ` · ${fmtBs(filteredExpensesTotals.bs)}` : ''}
+                  </span>
+                )}
+              </div>
+              {(groupFilter !== 'all' || catFilter !== 'all' || driverFilter !== 'all' || statusFilter !== 'all' || expSearch) && (
+                <button
+                  type="button"
+                  onClick={() => { setGroupFilter('all'); setCatFilter('all'); setDriverFilter('all'); setStatusFilter('all'); setExpSearch(''); }}
+                  className="text-[11px] font-bold text-blue-500 hover:underline cursor-pointer"
+                >
+                  Limpiar filtros
                 </button>
-                {EXPENSE_CATEGORIES.map(c => (
-                  <button key={c.id} type="button" onClick={() => setCatFilter(c.id)} className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${catFilter === c.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : `${sub} ${muted}`}`}>
-                    {c.label.split('/')[0].trim()}
-                  </button>
-                ))}
+              )}
+            </div>
+
+            {/* Filtros por grupo (pills limpios) */}
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => { setGroupFilter('all'); setCatFilter('all'); }}
+                className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${groupFilter === 'all' ? 'bg-slate-800 text-white border-slate-700' : `${sub} ${muted}`}`}
+              >
+                Todos los grupos
+              </button>
+              {EXPENSE_GROUPS.map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => { setGroupFilter(g.id); setCatFilter('all'); }}
+                  className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${groupFilter === g.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : `${sub} ${muted}`}`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Filtros específicos: Categoría + Motorizado + Estado + Buscador */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              <select
+                value={catFilter}
+                onChange={e => setCatFilter(e.target.value)}
+                className={`px-3 py-2 rounded-xl border ${input}`}
+              >
+                <option value="all">Todas las categorías ({EXPENSE_CATEGORIES.filter(c => groupFilter === 'all' || c.group === groupFilter).length})</option>
+                {EXPENSE_GROUPS
+                  .filter(g => groupFilter === 'all' || g.id === groupFilter)
+                  .map(g => (
+                    <optgroup key={g.id} label={`— ${g.label} —`}>
+                      {EXPENSE_CATEGORIES.filter(c => c.group === g.id).map(c => (
+                        <option key={c.id} value={c.id}>{c.label}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+              </select>
+              <select
+                value={driverFilter}
+                onChange={e => setDriverFilter(e.target.value)}
+                className={`px-3 py-2 rounded-xl border ${input}`}
+              >
+                <option value="all">Todos los motorizados</option>
+                {drivers.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
+              </select>
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                className={`px-3 py-2 rounded-xl border ${input}`}
+              >
+                <option value="all">Todos los estados</option>
+                <option value="pagado">Pagado</option>
+                <option value="pendiente">Pendiente</option>
+                <option value="reembolsable">Reembolsable</option>
+              </select>
+              <div className="relative">
+                <Search size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
+                <input
+                  type="text"
+                  placeholder="Buscar detalle o nota..."
+                  value={expSearch}
+                  onChange={e => setExpSearch(e.target.value)}
+                  className={`w-full pl-8 pr-3 py-2 rounded-xl border ${input}`}
+                />
               </div>
             </div>
 
             {filteredExpenses.length === 0 ? (
-              <p className={`text-xs py-6 text-center ${muted}`}>No hay gastos registrados en este mes/categoría.</p>
+              <p className={`text-xs py-6 text-center ${muted}`}>No hay gastos registrados con estos filtros.</p>
             ) : (
               <div className="space-y-2">
                 {filteredExpenses.map(x => {
-                  const meta = EXPENSE_CATEGORIES.find(c => c.id === x.category) || EXPENSE_CATEGORIES[EXPENSE_CATEGORIES.length - 1];
+                  const meta = getCategoryMeta(x.category);
                   const Icon = meta.icon;
                   return (
                     <div key={x.id} className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${sub}`}>
