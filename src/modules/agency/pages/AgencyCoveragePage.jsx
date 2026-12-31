@@ -33,11 +33,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     address: agency?.hub_address || DEFAULT_HUB.address
   }));
   const [maxRadiusKm, setMaxRadiusKm] = useState(Number(agency?.max_radius_km) || 10);
-  const [pricingMode, setPricingMode] = useState(agency?.pricing_mode || 'hybrid');
+  const [pricingMode, setPricingMode] = useState(agency?.pricing_mode || 'polygons');
   const [rings, setRings] = useState(() =>
-    Array.isArray(agency?.distance_rings) && agency.distance_rings.length > 0
-      ? agency.distance_rings
-      : DEFAULT_DISTANCE_RINGS
+    Array.isArray(agency?.distance_rings) ? agency.distance_rings : []
   );
   const [polygons, setPolygons] = useState(() =>
     Array.isArray(agency?.coverage_polygons) ? agency.coverage_polygons : []
@@ -197,6 +195,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const handleApplyTemplate = (tpl) => {
     setMaxRadiusKm(tpl.maxRadiusKm);
     setRings(tpl.rings.map(r => ({ ...r, id: `${r.id}-${Date.now()}` })));
+    if (pricingMode === 'polygons') setPricingMode('hybrid');
     toast.success(`Plantilla "${tpl.label}" aplicada. Pulsa Guardar Cobertura.`);
   };
 
@@ -598,12 +597,24 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
       {/* Anillos Concéntricos */}
       <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="font-black text-sm uppercase tracking-wider">Anillos por Distancia (km)</h2>
-          <button type="button" onClick={handleAddRing} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
-            <Plus size={14} /> Agregar Anillo
-          </button>
+          <div className="flex items-center gap-2">
+            {rings.length > 0 && (
+              <button type="button" onClick={() => setRings([])} className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}>
+                Limpiar Anillos
+              </button>
+            )}
+            <button type="button" onClick={handleAddRing} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
+              <Plus size={14} /> Agregar Anillo
+            </button>
+          </div>
         </div>
+        {rings.length === 0 ? (
+          <p className={`text-xs py-4 text-center ${muted}`}>
+            Sin anillos activos (mapa en blanco). Puedes <b>dibujar tus propias zonas</b> arriba, agregar un anillo manualmente o usar una plantilla.
+          </p>
+        ) : (
         <div className="space-y-2">
           {rings.map((r, idx) => (
             <div key={r.id || idx} className={`border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-12 gap-2 items-center ${sub}`}>
@@ -625,6 +636,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </div>
           ))}
         </div>
+        )}
       </div>
 
       {/* Zonas Dibujadas (edición inline de precios Moto/Carro) */}

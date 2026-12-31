@@ -168,17 +168,19 @@ function GoogleCoverageMap({
     overlaysRef.current.forEach(o => o.setMap(null));
     overlaysRef.current = [];
 
-    overlaysRef.current.push(new gmaps.Circle({
-      map,
-      center: { lat: hub.lat, lng: hub.lng },
-      radius: (Number(maxRadiusKm) || 10) * 1000,
-      strokeColor: '#64748B',
-      strokeOpacity: 0.65,
-      strokeWeight: 2,
-      fillColor: '#64748B',
-      fillOpacity: 0.03,
-      clickable: false
-    }));
+    if (pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) {
+      overlaysRef.current.push(new gmaps.Circle({
+        map,
+        center: { lat: hub.lat, lng: hub.lng },
+        radius: (Number(maxRadiusKm) || 10) * 1000,
+        strokeColor: '#64748B',
+        strokeOpacity: 0.65,
+        strokeWeight: 2,
+        fillColor: '#64748B',
+        fillOpacity: 0.03,
+        clickable: false
+      }));
+    }
 
     if (pricingMode === 'rings' || pricingMode === 'hybrid') {
       [...rings].sort((a, b) => Number(b.max_km) - Number(a.max_km)).forEach(r => {
@@ -336,12 +338,14 @@ export default function CoverageMapCanvas(props) {
         <LeafletClickHandler onMapClick={onMapClick} />
         <LeafletRecenter center={hub} />
 
-        {/* Radio máximo */}
-        <Circle
-          center={[hub.lat, hub.lng]}
-          radius={(Number(maxRadiusKm) || 10) * 1000}
-          pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.03 }}
-        />
+        {/* Radio máximo (solo visible cuando se usan anillos) */}
+        {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) && (
+          <Circle
+            center={[hub.lat, hub.lng]}
+            radius={(Number(maxRadiusKm) || 10) * 1000}
+            pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.03 }}
+          />
+        )}
 
         {/* Anillos concéntricos */}
         {(pricingMode === 'rings' || pricingMode === 'hybrid') &&
