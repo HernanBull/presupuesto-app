@@ -480,3 +480,90 @@ export async function triggerAutoFinanceReport({ agencyId, force = true }) {
   return data;
 }
 
+export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = null) {
+  if (!agencyId) return { items: [], source: 'none' };
+  const { data, error } = await supabase
+    .from('delivery_driver_messages')
+    .select('*')
+    .eq('agency_id', agencyId)
+    .order('created_at', { ascending: false })
+    .limit(150);
+
+  if (!error && Array.isArray(data)) {
+    return { items: data, source: 'table' };
+  }
+
+  // Fallback si todavía no se ha ejecutado supabase/fase_driver_inbox_messages.sql
+  let wh = agencyWorkingHours;
+  if (!wh) {
+    const { data: ag } = await supabase
+      .from('delivery_agencies')
+      .select('working_hours')
+      .eq('id', agencyId)
+      .maybeSingle();
+    wh = ag?.working_hours;
+  }
+  const items = Array.isArray(wh?.driver_inbox) ? wh.driver_inbox : [];
+  return { items, source: 'agency_fallback' };
+}
+
+export async function replyDriverInboxMessage({ agencyId, messageId, driverId, replyText, status = 'in_progress' }) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'reply_driver_message',
+      agencyId,
+      messageId,
+      driverId,
+      replyText,
+      status
+    }
+  });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) msg = ctx.error;
+    } catch {}
+    throw new Error(msg || 'No se pudo enviar la respuesta.');
+  }
+  if (data?.success === false) throw new Error(data.error || 'No se pudo enviar la respuesta.');
+  return data;
+}
+
+export async function updateDriverInboxStatus({ agencyId, messageId, status }) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'update_driver_message_status',
+      agencyId,
+      messageId,
+      status
+    }
+  });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) msg = ctx.error;
+    } catch {}
+    throw new Error(msg || 'No se pudo actualizar el estado.');
+  }
+  if (data?.success === false) throw new Error(data.error || 'No se pudo actualizar el estado.');
+  return data;
+}
+
+export async function resetDriverPinByAdmin(driverId) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: { type: 'reset_driver_pin', driverId }
+  });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) msg = ctx.error;
+    } catch {}
+    throw new Error(msg || 'No se pudo restablecer el PIN.');
+  }
+  if (data?.success === false) throw new Error(data.error || 'No se pudo restablecer el PIN.');
+  return data;
+}
+

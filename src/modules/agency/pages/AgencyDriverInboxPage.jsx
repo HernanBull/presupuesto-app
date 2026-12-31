@@ -1,0 +1,503 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import {
+  Inbox, RefreshCw, Loader2, Search, KeyRound, HelpCircle, AlertTriangle,
+  ShieldAlert, MapPin, MessageCircle, Send, CheckCircle2, RotateCcw, Clock
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { supabase } from '../../../supabaseClient';
+import {
+  fetchDriverInboxMessages,
+  replyDriverInboxMessage,
+  updateDriverInboxStatus,
+  resetDriverPinByAdmin,
+  formatWhatsAppUrl,
+  getVzlaDateKey
+} from '../services/agencyService';
+
+const TYPE_META = {
+  help: {
+    label: 'Ayuda',
+    icon: HelpCircle,
+    badge: 'bg-blue-500/15 text-blue-500 border-blue-500/30'
+  },
+  pin_reset: {
+    label: 'Reset PIN',
+    icon: KeyRound,
+    badge: 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+  },
+  incident: {
+    label: 'Falla / Accidente',
+    icon: AlertTriangle,
+    badge: 'bg-orange-500/15 text-orange-500 border-orange-500/30'
+  },
+  security_alert: {
+    label: 'Seguridad',
+    icon: ShieldAlert,
+    badge: 'bg-orange-500/15 text-orange-500 border-orange-500/30'
+  }
+};
+
+const STATUS_META = {
+  pending: { label: 'Pendiente', cls: 'bg-amber-500/15 text-amber-500 border-amber-500/30' },
+  in_progress: { label: 'En atención', cls: 'bg-blue-500/15 text-blue-500 border-blue-500/30' },
+  resolved: { label: 'Resuelto', cls: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' }
+};
+
+export default function AgencyDriverInboxPage() {
+  const { agency, isDark } = useOutletContext();
+  const [messages, setMessages] = useState([]);
+  const [source, setSource] = useState('table');
+  const [loading, setLoading] = useState(true);
+  const [typeFilter, setTypeFilter] = useState('all'); // all | help | pin_reset | incident | security_alert
+  const [statusFilter, setStatusFilter] = useState('pending'); // all | pending | in_progress | resolved
+  const [search, setSearch] = useState('');
+
+  const [replyOpenId, setReplyOpenId] = useState(null);
+  const [replyDraft, setReplyDraft] = useState('');
+  const [busyId, setBusyId] = useState('');
+
+  const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
+  const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
+  const input = isDark
+    ? 'bg-[#0D1117] border-[#30363D] text-[#E6EDF3] placeholder-[#768390] focus:border-[#2F81F7]'
+    : 'bg-[#F6F8FA] border-[#D0D7DE] text-[#1F2328] placeholder-[#6E7781] focus:border-[#0969DA]';
+  const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
+
+  const emitPendingCount = (list) => {
+    const count = (list || []).filter(m => m.status === 'pending').length;
+    try {
+      window.dispatchEvent(new CustomEvent('axon:driver-inbox-count', { detail: count }));
+    } catch {}
+  };
+
+  const load = useCallback(async () => {
+    if (!agency?.id) return;
+    setLoading(true);
+    try {
+      const res = await fetchDriverInboxMessages(agency.id);
+      setMessages(res.items || []);
+      setSource(res.source || 'table');
+      emitPendingCount(res.items || []);
+    } catch (e) {
+      console.error(e);
+      toast.error('No se pudieron cargar los mensajes.');
+    } finally {
+      setLoading(false);
+    }
+  }, [agency?.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Escucha en vivo si la tabla delivery_driver_messages ya está creada
+  useEffect(() => {
+    if (!agency?.id || source !== 'table') return;
+    const ch = supabase
+      .channel(`agency-driver-inbox-${agency.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'delivery_driver_messages', filter: `agency_id=eq.${agency.id}` },
+        () => { load(); }
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [agency?.id, source, load]);
+
+  const todayKey = getVzlaDateKey();
+  const stats = useMemo(() => {
+    const pending = messages.filter(m => m.status === 'pending').length;
+    const pinResets = messages.filter(m => m.status !== 'resolved' && m.type === 'pin_reset').length;
+    const incidents = messages.filter(m => m.status !== 'resolved' && (m.type === 'incident' || m.type === 'security_alert')).length;
+    const resolvedToday = messages.filter(m => m.status === 'resolved' && m.resolved_at && getVzlaDateKey(new Date(m.resolved_at)) === todayKey).length;
+    return { pending, pinResets, incidents, resolvedToday };
+  }, [messages, todayKey]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return messages.filter(m => {
+      if (typeFilter !== 'all' && m.type !== typeFilter) return false;
+      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        String(m.driver_name || '').toLowerCase().includes(q) ||
+        String(m.driver_code || '').toLowerCase().includes(q) ||
+        String(m.driver_id || '').toLowerCase().includes(q) ||
+        String(m.vehicle_info || '').toLowerCase().includes(q) ||
+        String(m.message || '').toLowerCase().includes(q) ||
+        String(m.title || '').toLowerCase().includes(q)
+      );
+    });
+  }, [messages, typeFilter, statusFilter, search]);
+
+  const handleStatusChange = async (msg, nextStatus) => {
+    setBusyId(msg.id);
+    try {
+      await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: nextStatus });
+      setMessages(prev => {
+        const next = prev.map(x => (x.id === msg.id ? {
+          ...x,
+          status: nextStatus,
+          resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : null
+        } : x));
+        emitPendingCount(next);
+        return next;
+      });
+      toast.success(nextStatus === 'resolved' ? 'Marcado como resuelto.' : 'Aviso reabierto.');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleSendReply = async (msg, markResolved = false) => {
+    const text = replyDraft.trim();
+    if (!text) {
+      toast.error('Escribe una respuesta para el repartidor.');
+      return;
+    }
+    setBusyId(msg.id);
+    try {
+      const nextStatus = markResolved ? 'resolved' : 'in_progress';
+      const res = await replyDriverInboxMessage({
+        agencyId: agency.id,
+        messageId: msg.id,
+        driverId: msg.driver_id,
+        replyText: text,
+        status: nextStatus
+      });
+      setMessages(prev => {
+        const next = prev.map(x => (x.id === msg.id ? {
+          ...x,
+          reply_text: text,
+          replied_at: res.repliedAt || new Date().toISOString(),
+          status: nextStatus,
+          resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : x.resolved_at,
+          resolved_by: res.resolvedBy || x.resolved_by
+        } : x));
+        emitPendingCount(next);
+        return next;
+      });
+      setReplyOpenId(null);
+      setReplyDraft('');
+      toast.success(`Respuesta enviada por Telegram a ${msg.driver_name}.`);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleResetPinFromInbox = async (msg) => {
+    if (!window.confirm(`¿Restablecer el PIN y la huella de ${msg.driver_name}?\n\nSe le notificará por Telegram y este aviso quedará marcado como resuelto.`)) {
+      return;
+    }
+    setBusyId(msg.id);
+    try {
+      await resetDriverPinByAdmin(msg.driver_id);
+      await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: 'resolved' }).catch(() => {});
+      setMessages(prev => {
+        const next = prev.map(x => (x.id === msg.id ? { ...x, status: 'resolved', resolved_at: new Date().toISOString() } : x));
+        emitPendingCount(next);
+        return next;
+      });
+      toast.success(`PIN de ${msg.driver_name} restablecido.`);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const fmtDate = (iso) => {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('es-VE', {
+      timeZone: 'America/Caracas',
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">
+            <Inbox size={24} className="text-blue-500" />
+            <span>Bandeja de Flota</span>
+          </h1>
+          <p className={`text-xs sm:text-sm mt-0.5 ${muted}`}>
+            Mensajes de ayuda, solicitudes de reseteo de PIN, fallas y alertas enviados desde la App de Repartidor.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={load}
+          className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto ${card}`}
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          <span>Actualizar</span>
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className={`border rounded-2xl p-4 ${card}`}>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Pendientes</span>
+          <p className="text-2xl font-black text-amber-500 tabular-nums mt-0.5">{stats.pending}</p>
+        </div>
+        <div className={`border rounded-2xl p-4 ${card}`}>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Reset PIN Activos</span>
+          <p className="text-2xl font-black text-blue-500 tabular-nums mt-0.5">{stats.pinResets}</p>
+        </div>
+        <div className={`border rounded-2xl p-4 ${card}`}>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Fallas / Seguridad</span>
+          <p className="text-2xl font-black text-orange-500 tabular-nums mt-0.5">{stats.incidents}</p>
+        </div>
+        <div className={`border rounded-2xl p-4 ${card}`}>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Resueltos Hoy</span>
+          <p className="text-2xl font-black text-emerald-500 tabular-nums mt-0.5">{stats.resolvedToday}</p>
+        </div>
+      </div>
+
+      {/* Filtros */}
+      <div className={`border rounded-2xl p-3 space-y-2.5 ${card}`}>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search size={15} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
+            <input
+              type="text"
+              placeholder="Buscar por nombre, código, placa o mensaje..."
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs sm:text-sm focus:outline-none ${input}`}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'pending', label: 'Pendientes' },
+              { id: 'in_progress', label: 'En atención' },
+              { id: 'resolved', label: 'Resueltos' },
+              { id: 'all', label: 'Todos' }
+            ].map(s => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStatusFilter(s.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                  statusFilter === s.id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'all', label: 'Todos los tipos' },
+            { id: 'help', label: 'Ayuda' },
+            { id: 'pin_reset', label: 'Reset PIN' },
+            { id: 'incident', label: 'Fallas / Accidentes' },
+            { id: 'security_alert', label: 'Seguridad' }
+          ].map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTypeFilter(t.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                typeFilter === t.id ? 'bg-slate-800 text-white border-slate-700' : `${sub} ${muted}`
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Lista de avisos */}
+      {loading ? (
+        <div className={`border rounded-2xl p-10 text-center ${card}`}>
+          <Loader2 size={24} className="animate-spin mx-auto text-blue-500" />
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className={`border border-dashed rounded-2xl p-10 text-center space-y-1.5 ${card}`}>
+          <p className="font-bold text-sm">Sin avisos en esta vista</p>
+          <p className={`text-xs ${muted}`}>
+            Cuando un repartidor pulse <b>Ayuda</b>, <b>¿Olvidaste tu PIN?</b> o reporte una <b>Falla / Accidente</b> en la App, aparecerá aquí con sus datos completos.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map(msg => {
+            const tm = TYPE_META[msg.type] || TYPE_META.help;
+            const sm = STATUS_META[msg.status] || STATUS_META.pending;
+            const Icon = tm.icon;
+            const hasGps = Number.isFinite(Number(msg.lat)) && Number.isFinite(Number(msg.lng)) && msg.lat !== null && msg.lng !== null;
+            const waUrl = formatWhatsAppUrl(msg.driver_phone, `Hola ${msg.driver_name}, te escribo desde la central de ${agency?.name} sobre tu solicitud: ${msg.title || tm.label}.`);
+            const isBusy = busyId === msg.id;
+            const isReplyOpen = replyOpenId === msg.id;
+
+            return (
+              <div key={msg.id} className={`border rounded-2xl p-4 space-y-3 ${card}`}>
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${tm.badge}`}>
+                      <Icon size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-black text-sm">{msg.driver_name}</span>
+                        {msg.driver_code && (
+                          <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${sub}`}>
+                            {msg.driver_code}
+                          </span>
+                        )}
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${tm.badge}`}>
+                          {tm.label}
+                        </span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${sm.cls}`}>
+                          {sm.label}
+                        </span>
+                      </div>
+                      <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
+                        TG: {msg.driver_id}
+                        {msg.driver_phone ? ` · Tel: ${msg.driver_phone}` : ''}
+                        {msg.vehicle_info ? ` · ${msg.vehicle_info}` : ''}
+                        {msg.platform ? ` · ${msg.platform}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`text-[11px] font-mono shrink-0 flex items-center gap-1 ${muted}`}>
+                    <Clock size={12} /> {fmtDate(msg.created_at)}
+                  </span>
+                </div>
+
+                <div className={`border rounded-xl p-3 text-xs space-y-1 ${sub}`}>
+                  {msg.title && <p className="font-bold">{msg.title}</p>}
+                  <p className={muted}>{msg.message}</p>
+                </div>
+
+                {msg.reply_text && (
+                  <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-2.5 text-xs space-y-0.5">
+                    <p className="font-bold text-emerald-500 text-[11px]">
+                      Respuesta enviada por Telegram {msg.replied_at ? `· ${fmtDate(msg.replied_at)}` : ''}
+                    </p>
+                    <p>{msg.reply_text}</p>
+                  </div>
+                )}
+
+                {isReplyOpen && (
+                  <div className={`border rounded-xl p-3 space-y-2 ${sub}`}>
+                    <textarea
+                      rows={2}
+                      placeholder={`Escribe una respuesta para ${msg.driver_name}...`}
+                      value={replyDraft}
+                      onChange={e => setReplyDraft(e.target.value)}
+                      className={`w-full px-3 py-2 rounded-xl border text-xs ${input}`}
+                    />
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setReplyOpenId(null); setReplyDraft(''); }}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${card}`}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSendReply(msg, false)}
+                        className="px-3 py-1.5 rounded-lg bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send size={12} /> Enviar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSendReply(msg, true)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 size={12} /> Enviar y Resolver
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Botones de acción en 1 clic */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {(msg.type === 'pin_reset' || msg.type === 'security_alert') && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleResetPinFromInbox(msg)}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <KeyRound size={13} /> Resetear PIN
+                    </button>
+                  )}
+
+                  {hasGps && (
+                    <a
+                      href={`https://maps.google.com/?q=${Number(msg.lat).toFixed(6)},${Number(msg.lng).toFixed(6)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-orange-600 text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <MapPin size={13} /> Ver GPS
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => { setReplyOpenId(isReplyOpen ? null : msg.id); setReplyDraft(''); }}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${sub}`}
+                  >
+                    <Send size={13} className="text-blue-500" /> Responder por Telegram
+                  </button>
+
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <MessageCircle size={13} /> WhatsApp
+                    </a>
+                  )}
+
+                  {msg.status !== 'resolved' ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleStatusChange(msg, 'resolved')}
+                      className="px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 text-xs font-bold flex items-center gap-1.5 cursor-pointer ml-auto disabled:opacity-50"
+                    >
+                      <CheckCircle2 size={13} /> Marcar Resuelto
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleStatusChange(msg, 'pending')}
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ml-auto disabled:opacity-50 ${sub}`}
+                    >
+                      <RotateCcw size={13} /> Reabrir
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -126,6 +126,14 @@ serve(async (req) => {
       return await handleResetDriverPin(req, body, supabase);
     }
 
+    if (body.type === 'reply_driver_message') {
+      return await handleReplyDriverMessage(req, body, supabase);
+    }
+
+    if (body.type === 'update_driver_message_status') {
+      return await handleUpdateDriverMessageStatus(req, body, supabase);
+    }
+
     if (body.type === 'setup_menu_button') {
       return await handleSetupMenuButton(body);
     }
@@ -4285,13 +4293,24 @@ async function handleWebAppAction(body: any, supabase: any) {
   const isLocked = Boolean(sec?.locked_until && new Date(sec.locked_until).getTime() > Date.now());
   const hasPin = Boolean(sec?.pin_hash && sec?.pin_salt && !sec?.pin_reset_required);
   const MAX_FAILS = 5;
-  const notifySecurityAlert = async (text: string) => {
+  const collectAgencyAlertTargets = async (includeGroup = false) => {
     const targets = new Set<string>();
+    if (includeGroup && agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
     const supers = await getAgencySuperusers(supabase);
     supers
       .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
       .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
+    const selectedContacts = Array.isArray(agency?.working_hours?.communication_contacts)
+      ? agency.working_hours.communication_contacts
+      : [];
+    selectedContacts
+      .filter((c: any) => c && c.active !== false && c.receives_broadcast !== false && c.telegram_user_id)
+      .forEach((c: any) => { targets.add(String(c.telegram_user_id)); });
     if (targets.size === 0 && agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
+    return targets;
+  };
+  const notifySecurityAlert = async (text: string) => {
+    const targets = await collectAgencyAlertTargets(false);
     for (const cid of Array.from(targets)) {
       await sendMessageToChat(cid, text);
     }
@@ -4364,6 +4383,16 @@ async function handleWebAppAction(body: any, supabase: any) {
       let lockedUntil: string | null = null;
       if (nextFails >= 10) {
         lockedUntil = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        await recordDriverMessage({
+          agency,
+          driver,
+          tgUser,
+          type: 'security_alert',
+          title: `Bloqueo por ${nextFails} intentos fallidos de PIN`,
+          message: `Se detectaron ${nextFails} intentos fallidos consecutivos de PIN desde "${platform}". El acceso quedó bloqueado por 1 hora.`,
+          reason: 'Múltiples intentos fallidos',
+          platform
+        }, supabase);
         await notifySecurityAlert(
           `🔐 <b>ALERTA DE SEGURIDAD — MINI APP</b>\n` +
           `🛵 <b>Repartidor:</b> ${escHtml(driver.name)} (<code>${driverId}</code>)\n` +
@@ -4429,6 +4458,16 @@ async function handleWebAppAction(body: any, supabase: any) {
   // A5. SOLICITAR RESTABLECIMIENTO DE PIN AL SUPERVISOR
   if (action === 'request_pin_reset') {
     if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
+    await recordDriverMessage({
+      agency,
+      driver,
+      tgUser,
+      type: 'pin_reset',
+      title: 'Solicitud de reseteo de PIN',
+      message: 'El repartidor indicó que olvidó su PIN y solicitó autorización para crear uno nuevo.',
+      reason: 'Olvidó su PIN',
+      platform
+    }, supabase);
     const notified = await notifySecurityAlert(
       `🔑 <b>SOLICITUD DE RESETEO DE PIN</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
@@ -4436,7 +4475,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       `🆔 ID: <code>${driverId}</code>\n` +
       (driver.telefono ? `📞 Tel: ${escHtml(driver.telefono)}\n` : '') +
       `📱 Plataforma: <code>${escHtml(platform)}</code>\n\n` +
-      `<i>Ve al panel de Agencia → Flota → pulsa "Resetear PIN" junto a este repartidor.</i>`
+      `<i>Atiéndelo en el portal de Agencia → Bandeja Flota o en Flota → "Reset PIN".</i>`
     );
     return jsonRes({ success: true, notified });
   }
@@ -4618,12 +4657,20 @@ async function handleWebAppAction(body: any, supabase: any) {
       mapLink +
       `\n\n<i>Enviado desde la App de Repartidor. Su estado pasó a Falla/Accidente.</i>`;
 
-    const targets = new Set<string>();
-    if (agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
-    const supers = await getAgencySuperusers(supabase);
-    supers
-      .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
-      .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
+    await recordDriverMessage({
+      agency,
+      driver,
+      tgUser,
+      type: 'incident',
+      title: `Alerta: ${reason}`,
+      message: note || `El repartidor reportó: ${reason}. Su estado pasó a Falla/Accidente.`,
+      reason,
+      platform,
+      lat: hasGps ? lat : null,
+      lng: hasGps ? lng : null
+    }, supabase);
+
+    const targets = await collectAgencyAlertTargets(true);
 
     for (const cid of Array.from(targets)) {
       await sendMessageToChat(cid, alertMsg);
@@ -4761,12 +4808,17 @@ async function handleWebAppAction(body: any, supabase: any) {
   // 8. AVISO RÁPIDO A SUPERVISOR
   if (action === 'contact_supervisor') {
     const note = String(payload.note || 'Solicita asistencia desde la App de Repartidor.').trim();
-    const supers = await getAgencySuperusers(supabase);
-    const targets = new Set<string>();
-    supers
-      .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
-      .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
-    if (targets.size === 0 && agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
+    await recordDriverMessage({
+      agency,
+      driver,
+      tgUser,
+      type: 'help',
+      title: 'Solicitud de ayuda',
+      message: note,
+      reason: 'Ayuda desde la App',
+      platform
+    }, supabase);
+    const targets = await collectAgencyAlertTargets(false);
 
     const msg = `🆘 <b>SOLICITUD DE AYUDA</b>\n🛵 <b>Repartidor:</b> ${escHtml(driver?.name || tgUser.first_name)}\n🆔 ID: <code>${driverId}</code>\n${driver?.telefono ? `📞 ${escHtml(driver.telefono)}\n` : ''}💬 ${escHtml(note)}`;
     for (const cid of Array.from(targets)) {
@@ -4962,5 +5014,201 @@ async function handleResetDriverPin(req: Request, body: any, supabase: any) {
   } catch {}
 
   return jsonRes({ success: true, driverId });
+}
+
+// ==============================================================================
+// BANDEJA DE MENSAJES Y ALERTAS DE REPARTIDORES (/agencia/mensajes)
+// ==============================================================================
+function isMissingInboxTableError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_messages');
+}
+
+async function recordDriverMessage(input: {
+  agency: any;
+  driver: any;
+  tgUser: any;
+  type: 'help' | 'pin_reset' | 'incident' | 'security_alert';
+  title: string;
+  message: string;
+  reason?: string;
+  platform?: string;
+  lat?: number | null;
+  lng?: number | null;
+}, supabase: any): Promise<void> {
+  try {
+    const agencyId = input.agency?.id || input.driver?.agency_id;
+    if (!agencyId) return;
+    const vehicleParts = [input.driver?.moto, input.driver?.placa].filter(Boolean).join(' · ');
+    const record = {
+      agency_id: agencyId,
+      driver_id: String(input.driver?.id || input.tgUser?.id || ''),
+      driver_name: String(input.driver?.name || input.tgUser?.first_name || 'Repartidor'),
+      driver_phone: input.driver?.telefono || null,
+      driver_code: input.driver?.driver_code || null,
+      vehicle_info: vehicleParts || null,
+      type: input.type,
+      title: input.title,
+      message: input.message,
+      reason: input.reason || null,
+      platform: input.platform || null,
+      lat: Number.isFinite(Number(input.lat)) && input.lat !== null && input.lat !== undefined ? Number(input.lat) : null,
+      lng: Number.isFinite(Number(input.lng)) && input.lng !== null && input.lng !== undefined ? Number(input.lng) : null,
+      status: 'pending',
+      created_at: new Date().toISOString()
+    };
+
+    const { error } = await supabase.from('delivery_driver_messages').insert(record);
+    if (!error) return;
+    if (!isMissingInboxTableError(error)) {
+      console.error('Error guardando mensaje de repartidor:', error);
+      return;
+    }
+
+    // Fallback resiliente antes de ejecutar supabase/fase_driver_inbox_messages.sql
+    const { data: freshAg } = await supabase
+      .from('delivery_agencies')
+      .select('working_hours')
+      .eq('id', agencyId)
+      .maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const prevList = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+    const nextList = [{ id: crypto.randomUUID(), ...record }, ...prevList].slice(0, 100);
+    await supabase
+      .from('delivery_agencies')
+      .update({ working_hours: { ...wh, driver_inbox: nextList } })
+      .eq('id', agencyId);
+  } catch (e) {
+    console.error('recordDriverMessage exception:', e);
+  }
+}
+
+async function verifyAgencyAdminRequest(req: Request, agencyId: string, supabase: any): Promise<{ ok: boolean; error?: string; status?: number; user?: any; agencyUser?: any }> {
+  const authHeader = req.headers.get('Authorization') || '';
+  const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) return { ok: false, status: 401, error: 'Debes iniciar sesión como administrador de agencia.' };
+
+  const { data: userRes, error: uErr } = await supabase.auth.getUser(jwt);
+  const authUser = userRes?.user;
+  if (uErr || !authUser) return { ok: false, status: 401, error: 'Sesión administrativa inválida o expirada.' };
+
+  const { data: agUsers } = await supabase
+    .from('delivery_agency_users')
+    .select('id, agency_id, auth_user_id, email, full_name, role, is_active')
+    .eq('agency_id', agencyId)
+    .eq('is_active', true);
+
+  const userEmail = String(authUser.email || '').toLowerCase();
+  const match = (agUsers || []).find((u: any) =>
+    (u.auth_user_id && String(u.auth_user_id) === String(authUser.id)) ||
+    (userEmail && String(u.email || '').toLowerCase() === userEmail)
+  );
+  if (!match) return { ok: false, status: 403, error: 'No tienes permisos en esta agencia.' };
+  return { ok: true, user: authUser, agencyUser: match };
+}
+
+async function handleReplyDriverMessage(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  const driverId = String(body?.driverId || '').trim();
+  const replyText = String(body?.replyText || '').trim();
+  const nextStatus = body?.status === 'resolved' ? 'resolved' : 'in_progress';
+
+  if (!agencyId || !messageId || !driverId || !replyText) {
+    return jsonRes({ success: false, error: 'Faltan datos para enviar la respuesta.' }, 400);
+  }
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
+  const escHtml = (v: any) => String(v || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c));
+  const senderLabel = auth.agencyUser?.full_name || auth.user?.email || 'Supervisión';
+
+  const tgRes = await sendMessageToChat(
+    driverId,
+    `💬 <b>Respuesta de ${escHtml(agency?.name || 'tu Agencia')}</b>\n` +
+    `👤 <i>${escHtml(senderLabel)}</i>\n\n` +
+    `${escHtml(replyText)}`
+  );
+  if (!tgRes?.ok) {
+    return jsonRes({ success: false, error: `Telegram no pudo entregar el mensaje: ${tgRes?.description || 'error desconocido'}` });
+  }
+
+  const nowIso = new Date().toISOString();
+  const patch: any = {
+    reply_text: replyText,
+    replied_at: nowIso,
+    status: nextStatus
+  };
+  if (nextStatus === 'resolved') {
+    patch.resolved_at = nowIso;
+    patch.resolved_by = senderLabel;
+  }
+
+  const { error } = await supabase
+    .from('delivery_driver_messages')
+    .update(patch)
+    .eq('id', messageId)
+    .eq('agency_id', agencyId);
+
+  if (error) {
+    if (!isMissingInboxTableError(error)) {
+      return jsonRes({ success: false, error: error.message });
+    }
+    const wh = (agency?.working_hours && typeof agency.working_hours === 'object') ? agency.working_hours : {};
+    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+    const nextList = list.map((m: any) => (String(m.id) === messageId ? { ...m, ...patch } : m));
+    await supabase
+      .from('delivery_agencies')
+      .update({ working_hours: { ...wh, driver_inbox: nextList } })
+      .eq('id', agencyId);
+  }
+
+  return jsonRes({ success: true, status: nextStatus, repliedAt: nowIso, resolvedBy: patch.resolved_by || null });
+}
+
+async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  const allowed = ['pending', 'in_progress', 'resolved'];
+  const nextStatus = String(body?.status || '').trim();
+
+  if (!agencyId || !messageId || !allowed.includes(nextStatus)) {
+    return jsonRes({ success: false, error: 'Datos inválidos.' }, 400);
+  }
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const actor = auth.agencyUser?.full_name || auth.user?.email || 'Supervisión';
+  const nowIso = new Date().toISOString();
+  const patch: any = {
+    status: nextStatus,
+    resolved_at: nextStatus === 'resolved' ? nowIso : null,
+    resolved_by: nextStatus === 'resolved' ? actor : null
+  };
+
+  const { error } = await supabase
+    .from('delivery_driver_messages')
+    .update(patch)
+    .eq('id', messageId)
+    .eq('agency_id', agencyId);
+
+  if (error) {
+    if (!isMissingInboxTableError(error)) return jsonRes({ success: false, error: error.message });
+    const { data: agency } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (agency?.working_hours && typeof agency.working_hours === 'object') ? agency.working_hours : {};
+    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+    const nextList = list.map((m: any) => (String(m.id) === messageId ? { ...m, ...patch } : m));
+    await supabase
+      .from('delivery_agencies')
+      .update({ working_hours: { ...wh, driver_inbox: nextList } })
+      .eq('id', agencyId);
+  }
+
+  return jsonRes({ success: true, status: nextStatus, patch });
 }
 
