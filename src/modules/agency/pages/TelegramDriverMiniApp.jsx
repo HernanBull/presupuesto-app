@@ -2,10 +2,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Bike, Calendar, User, HelpCircle, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
-  X, Send, ShieldAlert, Moon, Radio
+  X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
+import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
+
+const SESSION_STORAGE_KEY = 'axon_tg_driver_session';
+const DESKTOP_PLATFORMS = new Set(['tdesktop', 'macos', 'web', 'weba', 'webk', 'unigram']);
 
 const STATUS_META = {
   disponible: { label: 'Disponible', dot: 'bg-emerald-500', ring: 'border-emerald-500 bg-emerald-500/15 text-emerald-500' },
@@ -57,6 +61,17 @@ export default function TelegramDriverMiniApp() {
   const [copiedId, setCopiedId] = useState(false);
   const [helpNote, setHelpNote] = useState('');
 
+  // Seguridad (PIN + Huella / Face ID + sesión firmada)
+  const [sessionToken, setSessionToken] = useState(() => {
+    try { return sessionStorage.getItem(SESSION_STORAGE_KEY) || ''; } catch { return ''; }
+  });
+  const [authInfo, setAuthInfo] = useState(null);
+  const [bioState, setBioState] = useState({ supported: false, bm: null });
+  const [pinPanelOpen, setPinPanelOpen] = useState(false);
+  const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
+  const hiddenAtRef = useRef(0);
+  const isDesktop = DESKTOP_PLATFORMS.has(String(tg?.platform || '').toLowerCase());
+
   // Tracking GPS en vivo (con anti-ruido 12s/25m y Screen Wake Lock)
   const [liveTracking, setLiveTracking] = useState(false);
   const [lastPingAt, setLastPingAt] = useState(null);
@@ -78,21 +93,58 @@ export default function TelegramDriverMiniApp() {
     ? 'bg-[#0D1117] border-[#30363D] text-[#E6EDF3] placeholder-[#768390]'
     : 'bg-[#F6F8FA] border-[#D0D7DE] text-[#1F2328] placeholder-[#6E7781]';
 
-  const invokeApi = useCallback(async (action, payload = {}) => {
+  const clearSession = useCallback(() => {
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    setSessionToken('');
+    setLiveTracking(false);
+  }, []);
+
+  const invokeRaw = useCallback(async (action, payload = {}, overrideToken = null) => {
+    const tokenToUse = overrideToken !== null ? overrideToken : sessionToken;
     const { data, error } = await supabase.functions.invoke('telegram-bot', {
       body: {
         type: 'webapp_action',
         initData,
+        platform: tg?.platform || 'unknown',
+        sessionToken: tokenToUse || undefined,
         action,
         payload
       }
     });
-    if (error) throw new Error(error.message || 'Error de conexión');
-    if (data?.success === false) throw new Error(data.error || 'No se pudo completar la acción');
+    if (error) {
+      let msg = error.message || 'Error de conexión';
+      let code = '';
+      try {
+        const ctx = await error.context?.json?.();
+        if (ctx?.error) msg = ctx.error;
+        if (ctx?.code) code = ctx.code;
+      } catch {}
+      if (code === 'AUTH_REQUIRED') {
+        clearSession();
+      }
+      const errObj = new Error(msg);
+      errObj.code = code;
+      throw errObj;
+    }
+    if (data?.success === false) {
+      if (data?.code === 'AUTH_REQUIRED') clearSession();
+      const errObj = new Error(data.error || 'No se pudo completar la acción');
+      errObj.code = data.code || '';
+      throw errObj;
+    }
     return data;
-  }, [initData]);
+  }, [initData, sessionToken, tg?.platform, clearSession]);
 
-  const loadBootstrap = useCallback(async () => {
+  const invokeApi = invokeRaw;
+
+  const loadAuthStatus = useCallback(async () => {
+    if (!initData) return null;
+    const info = await invokeRaw('auth_status', {}, '');
+    setAuthInfo(info);
+    return info;
+  }, [initData, invokeRaw]);
+
+  const loadBootstrap = useCallback(async (overrideToken = null) => {
     if (!initData) {
       setLoading(false);
       setErrorMsg('Abre este panel desde el botón "Abrir App" dentro del bot de Telegram.');
@@ -101,7 +153,7 @@ export default function TelegramDriverMiniApp() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const data = await invokeApi('bootstrap');
+      const data = await invokeApi('bootstrap', {}, overrideToken);
       setTgUser(data.telegramUser);
       setRegistered(Boolean(data.registered));
       setDriver(data.driver);
@@ -116,19 +168,95 @@ export default function TelegramDriverMiniApp() {
         });
       }
     } catch (e) {
-      setErrorMsg(e.message || 'No se pudo iniciar la sesión.');
+      if (e.code === 'AUTH_REQUIRED') {
+        try { await loadAuthStatus(); } catch {}
+      } else {
+        setErrorMsg(e.message || 'No se pudo iniciar la sesión.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [initData, invokeApi]);
+  }, [initData, invokeApi, loadAuthStatus]);
 
   useEffect(() => {
-    try {
-      tg?.ready();
-      tg?.expand();
-    } catch {}
-    loadBootstrap();
+    let cancelled = false;
+    (async () => {
+      try {
+        tg?.ready();
+        tg?.expand();
+      } catch {}
+      if (!initData) {
+        if (!cancelled) {
+          setLoading(false);
+          setErrorMsg('Abre este panel desde el botón "Abrir App" dentro del bot de Telegram.');
+        }
+        return;
+      }
+      try {
+        const [bio, info] = await Promise.all([
+          initTelegramBiometric(tg),
+          invokeRaw('auth_status', {}, '')
+        ]);
+        if (cancelled) return;
+        setBioState(bio);
+        setAuthInfo(info);
+        if (!info.registered || (sessionToken && info.hasPin)) {
+          await loadBootstrap(info.registered ? sessionToken : '');
+        } else {
+          if (sessionToken && !info.hasPin) clearSession();
+          setLoading(false);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setErrorMsg(e.message || 'No se pudo verificar el acceso.');
+          setLoading(false);
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initData]);
+
+  // Auto-bloqueo si la App estuvo en segundo plano > 2 min (sin GPS en vivo activo)
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) {
+        hiddenAtRef.current = Date.now();
+      } else if (hiddenAtRef.current > 0) {
+        const awayMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = 0;
+        if (awayMs > 120000 && sessionToken && authInfo?.registered && !liveTracking) {
+          clearSession();
+          loadAuthStatus().catch(() => {});
+          toast('Panel bloqueado por seguridad');
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [sessionToken, authInfo?.registered, liveTracking, clearSession, loadAuthStatus]);
+
+  const handleUnlocked = useCallback(async (newToken, meta = {}) => {
+    try { sessionStorage.setItem(SESSION_STORAGE_KEY, newToken); } catch {}
+    setSessionToken(newToken);
+    setAuthInfo(prev => (prev ? {
+      ...prev,
+      hasPin: true,
+      pinResetRequired: false,
+      lockedUntil: null,
+      attemptsLeft: 5,
+      bioEnabled: meta.bioEnabled ?? prev.bioEnabled,
+      pinLength: meta.pinLength ?? prev.pinLength
+    } : prev));
+    await loadBootstrap(newToken);
   }, [loadBootstrap]);
+
+  const handleManualLock = () => {
+    haptic('medium');
+    clearSession();
+    loadAuthStatus().catch(() => {});
+    toast.success('Panel bloqueado');
+  };
 
   const loadHistory = useCallback(async (period) => {
     if (!initData) return;
@@ -309,6 +437,63 @@ export default function TelegramDriverMiniApp() {
     }
   };
 
+  const handleToggleBio = async () => {
+    haptic('medium');
+    setBusy(true);
+    try {
+      if (authInfo?.bioEnabled) {
+        await invokeApi('disable_bio');
+        setAuthInfo(prev => (prev ? { ...prev, bioEnabled: false } : prev));
+        toast.success('Huella / Face ID desactivada.');
+      } else {
+        const reg = await invokeApi('register_bio');
+        try {
+          await requestBiometricEnroll(bioState.bm, reg.bioToken);
+          setAuthInfo(prev => (prev ? { ...prev, bioEnabled: true } : prev));
+          toast.success('Huella / Face ID activada en este teléfono.');
+        } catch (enrollErr) {
+          await invokeApi('disable_bio').catch(() => {});
+          throw enrollErr;
+        }
+      }
+    } catch (e) {
+      toast.error(e.message || 'No se pudo cambiar la biometría.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangePin = async (e) => {
+    e.preventDefault();
+    if (!/^\d{4}(\d{2})?$/.test(pinForm.newPin)) {
+      toast.error('El nuevo PIN debe ser de 4 o 6 dígitos.');
+      return;
+    }
+    if (pinForm.newPin !== pinForm.confirmPin) {
+      toast.error('La confirmación del PIN no coincide.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await invokeApi('change_pin', {
+        currentPin: pinForm.currentPin,
+        newPin: pinForm.newPin
+      });
+      if (res.sessionToken) {
+        try { sessionStorage.setItem(SESSION_STORAGE_KEY, res.sessionToken); } catch {}
+        setSessionToken(res.sessionToken);
+      }
+      setAuthInfo(prev => (prev ? { ...prev, pinLength: res.pinLength || pinForm.newPin.length } : prev));
+      setPinForm({ currentPin: '', newPin: '', confirmPin: '' });
+      setPinPanelOpen(false);
+      toast.success('PIN actualizado correctamente.');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo cambiar el PIN.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     haptic('light');
@@ -360,6 +545,21 @@ export default function TelegramDriverMiniApp() {
     );
   }
 
+  // Puerta de seguridad: si el repartidor está registrado y no tiene sesión desbloqueada
+  if (!errorMsg && authInfo?.registered && (!sessionToken || !authInfo?.hasPin)) {
+    return (
+      <DriverPinGate
+        tg={tg}
+        isDark={isDark}
+        authInfo={authInfo}
+        bioState={bioState}
+        invokeRaw={invokeRaw}
+        onUnlocked={handleUnlocked}
+        onRefreshAuth={() => loadAuthStatus().catch(() => {})}
+      />
+    );
+  }
+
   if (errorMsg) {
     return (
       <div className={`min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center ${bg}`}>
@@ -370,7 +570,7 @@ export default function TelegramDriverMiniApp() {
           <h1 className="font-black text-lg">App de Repartidor</h1>
           <p className={`text-xs leading-relaxed ${muted}`}>{errorMsg}</p>
           {initData && (
-            <button onClick={loadBootstrap} className="w-full py-2.5 rounded-xl bg-[#2F81F7] text-white text-xs font-bold">
+            <button onClick={() => loadBootstrap()} className="w-full py-2.5 rounded-xl bg-[#2F81F7] text-white text-xs font-bold">
               Reintentar
             </button>
           )}
@@ -394,14 +594,26 @@ export default function TelegramDriverMiniApp() {
             {agency?.name || 'AxonMarket Delivery'} · {driver?.driver_code || `ID ${tgUser?.id}`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadBootstrap}
-          className={`p-2 rounded-xl border cursor-pointer shrink-0 ${sub}`}
-          title="Actualizar"
-        >
-          <RefreshCw size={15} className={busy ? 'animate-spin' : ''} />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {registered && (
+            <button
+              type="button"
+              onClick={handleManualLock}
+              className={`p-2 rounded-xl border cursor-pointer ${sub}`}
+              title="Bloquear panel"
+            >
+              <Lock size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => loadBootstrap()}
+            className={`p-2 rounded-xl border cursor-pointer ${sub}`}
+            title="Actualizar"
+          >
+            <RefreshCw size={15} className={busy ? 'animate-spin' : ''} />
+          </button>
+        </div>
       </header>
 
       <main className="p-4 space-y-4 max-w-lg mx-auto">
@@ -662,6 +874,110 @@ export default function TelegramDriverMiniApp() {
                   Guardar mis datos
                 </button>
               </form>
+            )}
+
+            {driver && (
+              <div className={`border rounded-2xl p-4 space-y-3 text-xs ${card}`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-black text-sm flex items-center gap-1.5">
+                    <ShieldCheck size={16} className="text-blue-500" /> Seguridad de Acceso
+                  </h2>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${sub}`}>
+                    PIN {authInfo?.pinLength || 4} dígitos
+                  </span>
+                </div>
+
+                {!isDesktop && bioState?.supported ? (
+                  <div className={`border rounded-xl p-3 flex items-center justify-between gap-2 ${sub}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Fingerprint size={18} className={authInfo?.bioEnabled ? 'text-emerald-500' : muted} />
+                      <div className="min-w-0">
+                        <p className="font-bold">Huella / Face ID</p>
+                        <p className={`text-[10px] ${muted}`}>
+                          {authInfo?.bioEnabled ? 'Activo en este teléfono' : 'Desbloqueo rápido con biometría'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleToggleBio}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${
+                        authInfo?.bioEnabled ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'
+                      }`}
+                    >
+                      {authInfo?.bioEnabled ? 'Desactivar' : 'Activar'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className={`text-[11px] ${muted}`}>
+                    {isDesktop
+                      ? 'En computadora el acceso siempre exige tu PIN personal.'
+                      : 'Este teléfono no reporta biometría disponible en Telegram. Tu cuenta sigue protegida con PIN.'}
+                  </p>
+                )}
+
+                {!pinPanelOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setPinPanelOpen(true)}
+                    className={`w-full py-2.5 rounded-xl border font-bold cursor-pointer ${sub}`}
+                  >
+                    Cambiar mi PIN
+                  </button>
+                ) : (
+                  <form onSubmit={handleChangePin} className={`border rounded-xl p-3 space-y-2.5 ${sub}`}>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      placeholder="PIN actual"
+                      value={pinForm.currentPin}
+                      onChange={e => setPinForm(p => ({ ...p, currentPin: e.target.value.replace(/\D/g, '') }))}
+                      className={`w-full px-3 py-2 rounded-xl border font-mono text-center tracking-[0.35em] ${input}`}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        placeholder="Nuevo (4 o 6)"
+                        value={pinForm.newPin}
+                        onChange={e => setPinForm(p => ({ ...p, newPin: e.target.value.replace(/\D/g, '') }))}
+                        className={`w-full px-3 py-2 rounded-xl border font-mono text-center tracking-[0.2em] ${input}`}
+                      />
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        placeholder="Confirmar"
+                        value={pinForm.confirmPin}
+                        onChange={e => setPinForm(p => ({ ...p, confirmPin: e.target.value.replace(/\D/g, '') }))}
+                        className={`w-full px-3 py-2 rounded-xl border font-mono text-center tracking-[0.2em] ${input}`}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setPinPanelOpen(false); setPinForm({ currentPin: '', newPin: '', confirmPin: '' }); }}
+                        className={`flex-1 py-2 rounded-xl border font-bold cursor-pointer ${card}`}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="flex-1 py-2 rounded-xl bg-[#2F81F7] text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Guardar PIN
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             )}
           </div>
         )}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
-  Plus, Bike, Car, MessageCircle, Search, Loader2, X, Save, RefreshCw
+  Plus, Bike, Car, MessageCircle, Search, Loader2, X, Save, RefreshCw, KeyRound
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -32,6 +32,7 @@ export default function AgencyDriversPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_DRIVER);
   const [saving, setSaving] = useState(false);
+  const [resettingId, setResettingId] = useState('');
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
   const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
@@ -80,6 +81,32 @@ export default function AgencyDriversPage() {
       setDrivers(prev => prev.map(d => (d.id === driverId ? { ...d, status } : d)));
     } catch {
       toast.error('Error cambiando estatus.');
+    }
+  };
+
+  const handleResetPin = async (driver) => {
+    if (!window.confirm(`¿Restablecer el PIN y la huella de ${driver.name}?\n\nDeberá crear un nuevo PIN la próxima vez que abra la App de Repartidor.`)) {
+      return;
+    }
+    setResettingId(driver.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('telegram-bot', {
+        body: { type: 'reset_driver_pin', driverId: driver.id }
+      });
+      if (error) {
+        let msg = error.message;
+        try {
+          const ctx = await error.context?.json?.();
+          if (ctx?.error) msg = ctx.error;
+        } catch {}
+        throw new Error(msg || 'No se pudo restablecer el PIN.');
+      }
+      if (data?.success === false) throw new Error(data.error || 'No se pudo restablecer el PIN.');
+      toast.success(`PIN de ${driver.name} restablecido. Ya se le notificó por Telegram.`);
+    } catch (e) {
+      toast.error(e.message || 'Error al restablecer PIN.');
+    } finally {
+      setResettingId('');
     }
   };
 
@@ -213,18 +240,30 @@ export default function AgencyDriversPage() {
                   </select>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-inherit text-xs">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-inherit text-xs flex-wrap">
                   <span className={`font-mono ${muted}`}>TG: {d.id} · {d.total_trips || 0} viajes</span>
-                  {waUrl && (
-                    <a
-                      href={waUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-bold text-[11px]"
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={resettingId === d.id}
+                      onClick={() => handleResetPin(d)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer disabled:opacity-50 ${sub}`}
+                      title="Restablecer PIN y huella de la App"
                     >
-                      <MessageCircle size={12} /> WhatsApp
-                    </a>
-                  )}
+                      {resettingId === d.id ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} className="text-amber-500" />}
+                      <span>Reset PIN</span>
+                    </button>
+                    {waUrl && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-bold text-[11px]"
+                      >
+                        <MessageCircle size={12} /> WhatsApp
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             );

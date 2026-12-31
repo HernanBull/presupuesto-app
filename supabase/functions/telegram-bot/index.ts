@@ -122,6 +122,10 @@ serve(async (req) => {
       return await handleWebAppAction(body, supabase);
     }
 
+    if (body.type === 'reset_driver_pin') {
+      return await handleResetDriverPin(req, body, supabase);
+    }
+
     if (body.type === 'setup_menu_button') {
       return await handleSetupMenuButton(body);
     }
@@ -4254,6 +4258,7 @@ async function handleWebAppAction(body: any, supabase: any) {
   const driverId = String(tgUser.id);
   const action = String(body?.action || 'bootstrap');
   const payload = body?.payload || {};
+  const platform = String(body?.platform || payload?.platform || 'unknown').slice(0, 32);
 
   const { data: driver } = await supabase
     .from('delivery_drivers')
@@ -4271,6 +4276,240 @@ async function handleWebAppAction(body: any, supabase: any) {
   const isSuperuser = Boolean(await isAgencySuperuser(driverId, supabase));
 
   const escHtml = (v: any) => String(v || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c));
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+  // ============================================================================
+  // CAPA DE SEGURIDAD: PIN (4 o 6 dígitos) + BIOMETRÍA + SESIÓN FIRMADA HMAC
+  // ============================================================================
+  const sec = driver ? await readDriverSecurity(driverId, agency, supabase) : null;
+  const isLocked = Boolean(sec?.locked_until && new Date(sec.locked_until).getTime() > Date.now());
+  const hasPin = Boolean(sec?.pin_hash && sec?.pin_salt && !sec?.pin_reset_required);
+  const MAX_FAILS = 5;
+  const notifySecurityAlert = async (text: string) => {
+    const targets = new Set<string>();
+    const supers = await getAgencySuperusers(supabase);
+    supers
+      .filter((u: any) => !u.agency_id || !agency?.id || String(u.agency_id) === String(agency.id))
+      .forEach((u: any) => { if (u.telegram_user_id) targets.add(String(u.telegram_user_id)); });
+    if (targets.size === 0 && agency?.telegram_group_id) targets.add(String(agency.telegram_group_id));
+    for (const cid of Array.from(targets)) {
+      await sendMessageToChat(cid, text);
+    }
+    return targets.size;
+  };
+
+  // A1. ESTADO DE AUTENTICACIÓN (sin exponer viajes, teléfonos ni ganancias)
+  if (action === 'auth_status') {
+    const fails = Number(sec?.failed_attempts || 0);
+    const remaining = isLocked ? 0 : Math.max(0, (fails < MAX_FAILS ? MAX_FAILS - fails : 10 - fails));
+    return jsonRes({
+      success: true,
+      registered: Boolean(driver),
+      firstName: driver?.name || tgUser.first_name || 'Repartidor',
+      agencyName: agency?.name || 'AxonMarket Delivery',
+      hasPin,
+      pinLength: Number(sec?.pin_length) === 6 ? 6 : 4,
+      pinResetRequired: Boolean(sec?.pin_reset_required),
+      bioEnabled: Boolean(sec?.bio_enabled && sec?.bio_token_hash),
+      lockedUntil: isLocked ? sec?.locked_until : null,
+      attemptsLeft: remaining,
+      storageMode: sec?.__mode || 'none',
+      telegramUser: { id: driverId, first_name: tgUser.first_name || '' }
+    });
+  }
+
+  // A2. CREAR PIN (solo primer ingreso o cuando el admin ordenó Resetear PIN)
+  if (action === 'setup_pin') {
+    if (!driver) return jsonRes({ success: false, error: 'Aún no estás registrado como repartidor.' });
+    if (hasPin) return jsonRes({ success: false, error: 'Ya tienes un PIN configurado. Usa "Cambiar PIN" en tu Perfil.' });
+    const pin = String(payload.pin || '').trim();
+    if (!/^\d{4}(\d{2})?$/.test(pin)) {
+      return jsonRes({ success: false, error: 'El PIN debe ser de 4 o 6 dígitos numéricos.' });
+    }
+    if (isWeakDriverPin(pin)) {
+      return jsonRes({ success: false, error: 'Elige un PIN menos obvio (evita 0000, 1111, 1234, etc.).' });
+    }
+    const salt = randomHexStr(16);
+    const pinHash = await hashDriverSecret('pin', driverId, salt, pin);
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      pin_hash: pinHash,
+      pin_salt: salt,
+      pin_length: pin.length,
+      bio_token_hash: null,
+      bio_salt: null,
+      bio_enabled: false,
+      failed_attempts: 0,
+      locked_until: null,
+      pin_reset_required: false,
+      last_unlock_at: new Date().toISOString(),
+      last_unlock_platform: platform
+    }, supabase);
+    const sessionToken = await signDriverSession(driverId);
+    return jsonRes({ success: true, sessionToken, pinLength: pin.length });
+  }
+
+  // A3. DESBLOQUEAR CON PIN
+  if (action === 'unlock_pin') {
+    if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
+    if (!hasPin) return jsonRes({ success: false, code: 'PIN_SETUP_REQUIRED', error: 'Debes crear tu PIN primero.' });
+    if (isLocked) return jsonRes({ success: false, code: 'LOCKED', lockedUntil: sec?.locked_until, error: 'Acceso bloqueado temporalmente por intentos fallidos.' });
+
+    const pin = String(payload.pin || '').trim();
+    const candidateHash = await hashDriverSecret('pin', driverId, String(sec?.pin_salt || ''), pin);
+    const ok = timingSafeEqualStr(candidateHash, String(sec?.pin_hash || ''));
+
+    if (!ok) {
+      const nextFails = Number(sec?.failed_attempts || 0) + 1;
+      let lockedUntil: string | null = null;
+      if (nextFails >= 10) {
+        lockedUntil = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        await notifySecurityAlert(
+          `🔐 <b>ALERTA DE SEGURIDAD — MINI APP</b>\n` +
+          `🛵 <b>Repartidor:</b> ${escHtml(driver.name)} (<code>${driverId}</code>)\n` +
+          `⚠️ <b>${nextFails} intentos fallidos</b> de PIN desde <code>${escHtml(platform)}</code>.\n` +
+          `⏳ Acceso bloqueado por <b>1 hora</b>.`
+        );
+      } else if (nextFails === MAX_FAILS) {
+        lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      }
+      await writeDriverSecurity(driverId, agency, {
+        ...(sec || {}),
+        failed_attempts: nextFails,
+        locked_until: lockedUntil
+      }, supabase);
+      const attemptsLeft = lockedUntil ? 0 : Math.max(0, (nextFails < MAX_FAILS ? MAX_FAILS - nextFails : 10 - nextFails));
+      return jsonRes({
+        success: false,
+        code: lockedUntil ? 'LOCKED' : 'INVALID_PIN',
+        lockedUntil,
+        attemptsLeft,
+        error: lockedUntil
+          ? `Demasiados intentos. Bloqueado por ${nextFails >= 10 ? '1 hora' : '15 minutos'}.`
+          : `PIN incorrecto. Te quedan ${attemptsLeft} intento(s).`
+      });
+    }
+
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      failed_attempts: 0,
+      locked_until: null,
+      last_unlock_at: new Date().toISOString(),
+      last_unlock_platform: platform
+    }, supabase);
+    const sessionToken = await signDriverSession(driverId);
+    return jsonRes({ success: true, sessionToken });
+  }
+
+  // A4. DESBLOQUEAR CON HUELLA / FACE ID (Telegram BiometricManager)
+  if (action === 'unlock_bio') {
+    if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
+    if (!hasPin || !sec?.bio_enabled || !sec?.bio_token_hash || !sec?.bio_salt) {
+      return jsonRes({ success: false, code: 'BIO_NOT_ENABLED', error: 'Biometría no activada. Ingresa con tu PIN.' });
+    }
+    if (isLocked) return jsonRes({ success: false, code: 'LOCKED', lockedUntil: sec?.locked_until, error: 'Acceso bloqueado temporalmente.' });
+
+    const bioToken = String(payload.bioToken || '').trim();
+    if (!bioToken) return jsonRes({ success: false, error: 'No se recibió token biométrico.' });
+    const candidateHash = await hashDriverSecret('bio', driverId, String(sec.bio_salt), bioToken);
+    if (!timingSafeEqualStr(candidateHash, String(sec.bio_token_hash))) {
+      return jsonRes({ success: false, code: 'BIO_INVALID', error: 'La huella no coincide con este registro. Ingresa con tu PIN.' });
+    }
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      failed_attempts: 0,
+      locked_until: null,
+      last_unlock_at: new Date().toISOString(),
+      last_unlock_platform: platform
+    }, supabase);
+    const sessionToken = await signDriverSession(driverId);
+    return jsonRes({ success: true, sessionToken });
+  }
+
+  // A5. SOLICITAR RESTABLECIMIENTO DE PIN AL SUPERVISOR
+  if (action === 'request_pin_reset') {
+    if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
+    const notified = await notifySecurityAlert(
+      `🔑 <b>SOLICITUD DE RESETEO DE PIN</b>\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `🛵 <b>Repartidor:</b> ${escHtml(driver.name)}\n` +
+      `🆔 ID: <code>${driverId}</code>\n` +
+      (driver.telefono ? `📞 Tel: ${escHtml(driver.telefono)}\n` : '') +
+      `📱 Plataforma: <code>${escHtml(platform)}</code>\n\n` +
+      `<i>Ve al panel de Agencia → Flota → pulsa "Resetear PIN" junto a este repartidor.</i>`
+    );
+    return jsonRes({ success: true, notified });
+  }
+
+  // ============================================================================
+  // GUARDIA OBLIGATORIA PARA TODAS LAS ACCIONES OPERATIVAS (requiere sesión)
+  // ============================================================================
+  if (driver) {
+    const sessionToken = String(body?.sessionToken || '');
+    const sessionValid = await verifyDriverSession(sessionToken, driverId);
+    if (!sessionValid) {
+      return jsonRes({
+        success: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Ingresa tu PIN o huella para continuar.'
+      }, 401);
+    }
+  }
+
+  // S1. ACTIVAR BIOMETRÍA (devuelve bioToken aleatorio una sola vez para Keychain)
+  if (action === 'register_bio' && driver) {
+    if (!hasPin) return jsonRes({ success: false, error: 'Configura tu PIN antes de activar la huella.' });
+    const bioToken = randomHexStr(32);
+    const bioSalt = randomHexStr(16);
+    const bioHash = await hashDriverSecret('bio', driverId, bioSalt, bioToken);
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      bio_token_hash: bioHash,
+      bio_salt: bioSalt,
+      bio_enabled: true
+    }, supabase);
+    return jsonRes({ success: true, bioToken });
+  }
+
+  // S2. DESACTIVAR BIOMETRÍA
+  if (action === 'disable_bio' && driver) {
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      bio_token_hash: null,
+      bio_salt: null,
+      bio_enabled: false
+    }, supabase);
+    return jsonRes({ success: true });
+  }
+
+  // S3. CAMBIAR PIN (exige PIN actual)
+  if (action === 'change_pin' && driver) {
+    const currentPin = String(payload.currentPin || '').trim();
+    const newPin = String(payload.newPin || '').trim();
+    const curHash = await hashDriverSecret('pin', driverId, String(sec?.pin_salt || ''), currentPin);
+    if (!timingSafeEqualStr(curHash, String(sec?.pin_hash || ''))) {
+      return jsonRes({ success: false, error: 'El PIN actual no es correcto.' });
+    }
+    if (!/^\d{4}(\d{2})?$/.test(newPin)) {
+      return jsonRes({ success: false, error: 'El nuevo PIN debe ser de 4 o 6 dígitos.' });
+    }
+    if (isWeakDriverPin(newPin)) {
+      return jsonRes({ success: false, error: 'Elige un PIN más seguro (evita secuencias simples).' });
+    }
+    const salt = randomHexStr(16);
+    const pinHash = await hashDriverSecret('pin', driverId, salt, newPin);
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      pin_hash: pinHash,
+      pin_salt: salt,
+      pin_length: newPin.length,
+      failed_attempts: 0,
+      locked_until: null,
+      pin_reset_required: false
+    }, supabase);
+    const sessionToken = await signDriverSession(driverId);
+    return jsonRes({ success: true, sessionToken, pinLength: newPin.length });
+  }
 
   // 1. BOOTSTRAP: Carga completa del panel
   if (action === 'bootstrap') {
@@ -4537,5 +4776,191 @@ async function handleWebAppAction(body: any, supabase: any) {
   }
 
   return new Response(JSON.stringify({ success: false, error: 'Acción no soportada.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
+
+// ==============================================================================
+// HELPERS DE SEGURIDAD PARA PIN / BIOMETRÍA / SESIÓN DE REPARTIDOR
+// ==============================================================================
+function randomHexStr(bytes = 16): string {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function isWeakDriverPin(pin: string): boolean {
+  if (/^(\d)\1+$/.test(pin)) return true; // 0000, 1111, 222222...
+  const asc = '0123456789012345';
+  const desc = '9876543210987654';
+  if (asc.includes(pin) || desc.includes(pin)) return true;
+  const common = new Set(['1212', '2580', '0852', '1010', '2024', '2025', '2026', '6969', '1122', '0007', '123123', '112233']);
+  return common.has(pin);
+}
+
+async function hashDriverSecret(label: string, driverId: string, salt: string, secret: string): Promise<string> {
+  const pepper = `${TELEGRAM_BOT_TOKEN}:driver_${label}_v1`;
+  const key = await hmacSha256Raw(new TextEncoder().encode(pepper), `${driverId}:${salt}`);
+  return toHex(await hmacSha256Raw(key, secret));
+}
+
+async function signDriverSession(driverId: string, ttlSeconds = 4 * 3600): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const exp = now + ttlSeconds;
+  const nonce = randomHexStr(8);
+  const payload = `${driverId}.${now}.${exp}.${nonce}`;
+  const sig = toHex(await hmacSha256Raw(new TextEncoder().encode(`${TELEGRAM_BOT_TOKEN}:driver_sess_v1`), payload));
+  return `${payload}.${sig}`;
+}
+
+async function verifyDriverSession(token: string, expectedDriverId: string): Promise<boolean> {
+  if (!token || !TELEGRAM_BOT_TOKEN) return false;
+  const parts = token.split('.');
+  if (parts.length !== 5) return false;
+  const [drvId, iatStr, expStr, nonce, sig] = parts;
+  if (drvId !== expectedDriverId) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const payload = `${drvId}.${iatStr}.${expStr}.${nonce}`;
+  const expectedSig = toHex(await hmacSha256Raw(new TextEncoder().encode(`${TELEGRAM_BOT_TOKEN}:driver_sess_v1`), payload));
+  return timingSafeEqualStr(sig, expectedSig);
+}
+
+function isMissingSecurityTableError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_security');
+}
+
+async function readDriverSecurity(driverId: string, agency: any, supabase: any): Promise<any> {
+  const { data, error } = await supabase
+    .from('delivery_driver_security')
+    .select('*')
+    .eq('driver_id', driverId)
+    .maybeSingle();
+
+  if (!error) {
+    return data ? { ...data, __mode: 'table' } : { driver_id: driverId, __mode: 'table' };
+  }
+  if (!isMissingSecurityTableError(error)) {
+    throw error;
+  }
+  const map = agency?.working_hours?.driver_security || {};
+  const row = map[driverId] || {};
+  return { ...row, driver_id: driverId, __mode: 'agency_fallback' };
+}
+
+async function writeDriverSecurity(driverId: string, agency: any, next: any, supabase: any): Promise<void> {
+  const clean = {
+    driver_id: driverId,
+    pin_hash: next.pin_hash ?? null,
+    pin_salt: next.pin_salt ?? null,
+    pin_length: Number(next.pin_length) === 6 ? 6 : 4,
+    bio_token_hash: next.bio_token_hash ?? null,
+    bio_salt: next.bio_salt ?? null,
+    bio_enabled: Boolean(next.bio_enabled),
+    failed_attempts: Number(next.failed_attempts || 0),
+    locked_until: next.locked_until ?? null,
+    pin_reset_required: Boolean(next.pin_reset_required),
+    last_unlock_at: next.last_unlock_at ?? null,
+    last_unlock_platform: next.last_unlock_platform ?? null,
+    updated_at: new Date().toISOString()
+  };
+
+  if (next.__mode !== 'agency_fallback') {
+    const { error } = await supabase
+      .from('delivery_driver_security')
+      .upsert(clean, { onConflict: 'driver_id' });
+    if (!error) return;
+    if (!isMissingSecurityTableError(error)) throw error;
+  }
+
+  // Fallback resiliente antes de ejecutar supabase/fase_driver_pin_security.sql
+  // Los hashes siguen protegidos con HMAC-SHA256 + pepper secreto TELEGRAM_BOT_TOKEN.
+  if (!agency?.id) return;
+  const { data: freshAg } = await supabase
+    .from('delivery_agencies')
+    .select('working_hours')
+    .eq('id', agency.id)
+    .maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const map = (wh.driver_security && typeof wh.driver_security === 'object') ? { ...wh.driver_security } : {};
+  map[driverId] = clean;
+  await supabase
+    .from('delivery_agencies')
+    .update({ working_hours: { ...wh, driver_security: map } })
+    .eq('id', agency.id);
+}
+
+// Endpoint administrativo: Dueño/Admin de agencia restablece el PIN de un repartidor
+async function handleResetDriverPin(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const authHeader = req.headers.get('Authorization') || '';
+  const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) return jsonRes({ success: false, error: 'Debes iniciar sesión como administrador de agencia.' }, 401);
+
+  const { data: userRes, error: uErr } = await supabase.auth.getUser(jwt);
+  const authUser = userRes?.user;
+  if (uErr || !authUser) return jsonRes({ success: false, error: 'Sesión administrativa inválida o expirada.' }, 401);
+
+  const driverId = String(body?.driverId || '').trim();
+  if (!driverId) return jsonRes({ success: false, error: 'Falta driverId.' }, 400);
+
+  const { data: driver } = await supabase
+    .from('delivery_drivers')
+    .select('*')
+    .eq('id', driverId)
+    .maybeSingle();
+  if (!driver) return jsonRes({ success: false, error: 'Repartidor no encontrado.' }, 404);
+
+  // Verificar que el usuario pertenece activamente a la agencia de este repartidor
+  const { data: agUsers } = await supabase
+    .from('delivery_agency_users')
+    .select('id, agency_id, auth_user_id, email, role, is_active')
+    .eq('agency_id', driver.agency_id)
+    .eq('is_active', true);
+
+  const userEmail = String(authUser.email || '').toLowerCase();
+  const allowed = (agUsers || []).some((u: any) =>
+    (u.auth_user_id && String(u.auth_user_id) === String(authUser.id)) ||
+    (userEmail && String(u.email || '').toLowerCase() === userEmail)
+  );
+  if (!allowed) {
+    return jsonRes({ success: false, error: 'No tienes permisos para restablecer el PIN de esta agencia.' }, 403);
+  }
+
+  let agency: any = null;
+  if (driver.agency_id) {
+    const { data: ag } = await supabase.from('delivery_agencies').select('*').eq('id', driver.agency_id).maybeSingle();
+    agency = ag;
+  }
+
+  const curSec = await readDriverSecurity(driverId, agency, supabase);
+  await writeDriverSecurity(driverId, agency, {
+    ...curSec,
+    pin_hash: null,
+    pin_salt: null,
+    bio_token_hash: null,
+    bio_salt: null,
+    bio_enabled: false,
+    failed_attempts: 0,
+    locked_until: null,
+    pin_reset_required: true
+  }, supabase);
+
+  try {
+    await sendMessageToChat(
+      driverId,
+      `🔑 <b>Tu PIN fue restablecido</b>\n\nEl administrador de <b>${String(agency?.name || 'tu agencia')}</b> autorizó un nuevo PIN.\n\nAbre la <b>App de Repartidor</b> para crear tu nuevo PIN y reactivar tu huella.`
+    );
+  } catch {}
+
+  return jsonRes({ success: true, driverId });
 }
 
