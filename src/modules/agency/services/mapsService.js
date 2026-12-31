@@ -511,11 +511,18 @@ export async function fetchLiveAgencyTracking(agencyId) {
     (ords || []).forEach(o => {
       try {
         const ship = typeof o.shipping_info === 'string' ? JSON.parse(o.shipping_info) : o.shipping_info;
-        if (ship?.driver_location?.lat && ship?.driver_location?.lng) {
+        if (ship?.driver_location?.lat && ship?.driver_location?.lng && !ship?.driver_location?.tracking_stopped) {
+          const updatedAt = ship.driver_location.updated_at || null;
+          const ageSec = updatedAt ? Math.max(0, Math.floor((Date.now() - new Date(updatedAt).getTime()) / 1000)) : null;
+          const signalStatus = ageSec === null ? 'unknown' : ageSec <= 60 ? 'fresh' : ageSec <= 180 ? 'stale' : 'lost';
           locMap[o.id] = {
             lat: Number(ship.driver_location.lat),
             lng: Number(ship.driver_location.lng),
-            updatedAt: ship.driver_location.updated_at || null,
+            speed: ship.driver_location.speed ?? null,
+            source: ship.driver_location.source || 'telegram',
+            updatedAt,
+            ageSec,
+            signalStatus,
             storeName: o.pickup_store_name || null
           };
         }

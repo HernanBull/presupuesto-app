@@ -4411,9 +4411,18 @@ async function handleWebAppAction(body: any, supabase: any) {
       return new Response(JSON.stringify({ success: false, error: 'No tienes viaje activo para actualizar GPS.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
     const { data: ord } = await supabase.from('ecommerce_orders_v2').select('shipping_info').eq('id', activeTrip.order_id).maybeSingle();
+    const speed = Number.isFinite(Number(payload.speed)) && payload.speed !== null ? Number(payload.speed) : null;
+    const heading = Number.isFinite(Number(payload.heading)) && payload.heading !== null ? Number(payload.heading) : null;
     const nextShip = {
       ...(ord?.shipping_info || {}),
-      driver_location: { lat, lng, updated_at: new Date().toISOString() }
+      driver_location: {
+        lat,
+        lng,
+        speed,
+        heading,
+        source: String(payload.source || 'miniapp'),
+        updated_at: new Date().toISOString()
+      }
     };
     await supabase.from('ecommerce_orders_v2').update({ shipping_info: nextShip }).eq('id', activeTrip.order_id);
     return new Response(JSON.stringify({ success: true, orderId: activeTrip.order_id, location: nextShip.driver_location }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -4435,9 +4444,15 @@ async function handleWebAppAction(body: any, supabase: any) {
       return new Response(JSON.stringify({ success: false, error: 'No se encontró un viaje activo para finalizar.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
+    const { data: curOrd } = await supabase.from('ecommerce_orders_v2').select('shipping_info').eq('id', targetOrderId).maybeSingle();
+    const clearedShip = { ...(curOrd?.shipping_info || {}) };
+    if (clearedShip.driver_location) {
+      clearedShip.driver_location = { ...clearedShip.driver_location, tracking_stopped: true };
+    }
     await supabase.from('ecommerce_orders_v2').update({
       status: 'Entregado',
-      delivery_telegram_status: 'delivered'
+      delivery_telegram_status: 'delivered',
+      shipping_info: clearedShip
     }).eq('id', targetOrderId);
     await supabase.from('delivery_active_trips').delete().eq('order_id', targetOrderId);
     if (driver) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Bike, Calendar, User, HelpCircle, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
@@ -56,6 +56,15 @@ export default function TelegramDriverMiniApp() {
   const [profileForm, setProfileForm] = useState({ telefono: '', moto: '', placa: '' });
   const [copiedId, setCopiedId] = useState(false);
   const [helpNote, setHelpNote] = useState('');
+
+  // Tracking GPS en vivo (con anti-ruido 12s/25m y Screen Wake Lock)
+  const [liveTracking, setLiveTracking] = useState(false);
+  const [lastPingAt, setLastPingAt] = useState(null);
+  const [gpsError, setGpsError] = useState('');
+  const [nowTick, setNowTick] = useState(Date.now());
+  const watchIdRef = useRef(null);
+  const wakeLockRef = useRef(null);
+  const lastSentRef = useRef({ ts: 0, lat: 0, lng: 0 });
 
   const haptic = (style = 'light') => {
     try { tg?.HapticFeedback?.impactOccurred(style); } catch {}
@@ -138,6 +147,87 @@ export default function TelegramDriverMiniApp() {
   useEffect(() => {
     if (tab === 'history') loadHistory(histPeriod);
   }, [tab, histPeriod, loadHistory]);
+
+  // Refresco de contador "hace X s"
+  useEffect(() => {
+    if (!liveTracking) return;
+    const t = setInterval(() => setNowTick(Date.now()), 2000);
+    return () => clearInterval(t);
+  }, [liveTracking]);
+
+  // Gestión de WatchPosition + Wake Lock mientras comparte ruta en vivo
+  useEffect(() => {
+    const stopAll = () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(watchIdRef.current); } catch {}
+        watchIdRef.current = null;
+      }
+      if (wakeLockRef.current) {
+        try { wakeLockRef.current.release(); } catch {}
+        wakeLockRef.current = null;
+      }
+    };
+
+    if (!liveTracking || !activeTrip?.order_id) {
+      stopAll();
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setGpsError('Tu teléfono no soporta GPS desde el navegador.');
+      setLiveTracking(false);
+      return;
+    }
+
+    setGpsError('');
+    // Solicitar Wake Lock para mantener pantalla encendida en soporte de moto
+    try {
+      if ('wakeLock' in navigator) {
+        navigator.wakeLock.request('screen').then(wl => { wakeLockRef.current = wl; }).catch(() => {});
+      }
+    } catch {}
+
+    const distMeters = (lat1, lng1, lat2, lng2) => {
+      const R = 6371000;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+    };
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const speedKmh = Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+          ? Math.round(pos.coords.speed * 3.6)
+          : null;
+        const heading = Number.isFinite(pos.coords.heading) ? Math.round(pos.coords.heading) : null;
+        const now = Date.now();
+        const elapsed = now - lastSentRef.current.ts;
+        const moved = lastSentRef.current.ts > 0
+          ? distMeters(lastSentRef.current.lat, lastSentRef.current.lng, lat, lng)
+          : 999;
+
+        // Filtro anti-ruido: envía cada >= 12s o >= 25m recorridos
+        if (elapsed < 12000 && moved < 25) return;
+        lastSentRef.current = { ts: now, lat, lng };
+        try {
+          await invokeApi('update_location', { lat, lng, speed: speedKmh, heading, source: 'miniapp' });
+          setLastPingAt(now);
+          setGpsError('');
+        } catch (err) {
+          setGpsError(err?.message || 'Error enviando GPS');
+        }
+      },
+      (err) => {
+        setGpsError(err?.code === 1 ? 'Permiso de ubicación denegado. Actívalo en ajustes.' : 'Buscando señal GPS...');
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+
+    return stopAll;
+  }, [liveTracking, activeTrip?.order_id, invokeApi]);
 
   const handleSetStatus = async (status) => {
     haptic('medium');
@@ -374,6 +464,36 @@ export default function TelegramDriverMiniApp() {
                   <p><b>Cliente:</b> {activeTrip.customer_name}</p>
                   {activeTrip.address && <p className={muted}>{activeTrip.address}</p>}
                 </div>
+
+                {/* Switch de tracking GPS continuo en vivo */}
+                <div className={`border rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs ${card}`}>
+                  <div className="min-w-0">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${liveTracking ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                      <span>{liveTracking ? 'Ruta en vivo activa' : 'Compartir ruta en vivo'}</span>
+                    </div>
+                    <p className={`text-[10px] ${muted}`}>
+                      {gpsError
+                        ? gpsError
+                        : liveTracking
+                          ? (lastPingAt ? `Última señal: hace ${Math.max(0, Math.floor((nowTick - lastPingAt) / 1000))} s` : 'Obteniendo primera señal GPS...')
+                          : 'Envía tu GPS cada 12 s (pantalla encendida)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { haptic('medium'); setLiveTracking(v => !v); }}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer ${
+                      liveTracking ? 'bg-emerald-600 text-white' : 'bg-[#2F81F7] text-white'
+                    }`}
+                  >
+                    {liveTracking ? 'Pausar' : 'Activar'}
+                  </button>
+                </div>
+                <p className={`text-[10px] leading-snug ${muted}`}>
+                  💡 Si vas a bloquear la pantalla o abrir Google Maps, activa <b>Ubicación en tiempo real</b> en el chat del bot.
+                </p>
+
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <button
                     type="button"

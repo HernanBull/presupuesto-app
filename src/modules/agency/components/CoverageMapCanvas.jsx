@@ -1176,17 +1176,26 @@ export default function CoverageMapCanvas(props) {
           );
         })}
 
-        {/* Capa en vivo On-Time (viajes con GPS) */}
+        {/* Capa en vivo On-Time (viajes con GPS + antigüedad de señal) */}
         {showLive && (liveTrips || []).map(t => {
           if (!t.location) return null;
+          const age = t.location.ageSec;
+          const ageLabel = age === null ? '—' : age < 60 ? `hace ${age} s` : `hace ${Math.floor(age / 60)} min`;
+          const ageColor = t.location.signalStatus === 'fresh' ? '#10B981' : t.location.signalStatus === 'stale' ? '#D97706' : '#EA580C';
           return (
             <Marker key={t.orderId} position={[t.location.lat, t.location.lng]} icon={makeLiveIcon(t.slaStatus)}>
               <Popup>
-                <div style={{ fontSize: '12px', lineHeight: 1.4 }}>
+                <div style={{ fontSize: '12px', lineHeight: 1.45, minWidth: '175px' }}>
                   <div style={{ fontWeight: 800 }}>Pedido #{t.orderId}</div>
                   <div>Chofer: <b>{t.driverName}</b></div>
                   <div>Cliente: {t.customerName}</div>
                   <div>Tiempo: <b>{t.elapsedMin} min</b></div>
+                  <div style={{ color: ageColor, fontWeight: 700 }}>
+                    Señal: {ageLabel} ({t.location.source === 'miniapp' ? 'App' : 'Telegram'})
+                  </div>
+                  {t.location.speed !== null && t.location.speed !== undefined && (
+                    <div>Velocidad: <b>{t.location.speed} km/h</b></div>
+                  )}
                 </div>
               </Popup>
             </Marker>
