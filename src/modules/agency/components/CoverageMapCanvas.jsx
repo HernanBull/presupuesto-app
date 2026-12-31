@@ -39,10 +39,10 @@ const vertexIcon = L.divIcon({
   iconAnchor: [6, 6]
 });
 
-const makeMeasureBadge = (label, bg = '#0F172A', border = '#FFFFFF') =>
+const makeMeasureBadge = (label, bg = '#0F172A', transform = 'translate(-50%,-50%)') =>
   L.divIcon({
     className: 'axon-measure-badge',
-    html: `<div style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 6px;border-radius:9999px;background:${bg};color:#fff;font-size:10px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1.5px solid ${border};box-shadow:0 2px 6px rgba(0,0,0,0.28);transform:translate(-50%,-50%);">${label}</div>`,
+    html: `<div style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:9999px;background:${bg};color:#fff;font-size:10px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1.5px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.28);transform:${transform};">${label}</div>`,
     iconSize: [0, 0],
     iconAnchor: [0, 0]
   });
@@ -91,11 +91,92 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
-function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStores, isDark }) {
+function ZoneMeasureCornerCard({ title, metrics, kmIncl, roadMaxKm, isDark, onClose }) {
+  if (!metrics) return null;
+  const bg = isDark
+    ? 'bg-[#161B22]/92 border-[#30363D] text-[#E6EDF3]'
+    : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
+  const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
+  const divider = isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]';
+  const refMax = roadMaxKm ? Math.max(Number(roadMaxKm), metrics.maxSpanKm) : metrics.maxSpanKm;
+  const hasIncl = Number.isFinite(Number(kmIncl)) && Number(kmIncl) > 0;
+  const exceeds = hasIncl && refMax > Number(kmIncl);
+
+  return (
+    <div className={`absolute top-3 right-3 z-[400] border rounded-xl px-3.5 py-2.5 backdrop-blur-md shadow-lg text-[11px] w-[225px] sm:w-[245px] pointer-events-auto ${bg}`}>
+      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-inherit">
+        <span className="font-black text-xs truncate">📏 {title}</span>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className={`w-5 h-5 rounded-md flex items-center justify-center font-bold text-xs cursor-pointer hover:bg-slate-500/20 ${muted}`}
+            title="Ocultar ficha"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className={`flex items-center gap-1.5 ${muted}`}>
+            <span className="w-2 h-2 rounded-full bg-[#2563EB] shrink-0" /> Largo (Norte–Sur)
+          </span>
+          <span className="font-mono font-bold">{metrics.northSouthKm} km</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`flex items-center gap-1.5 ${muted}`}>
+            <span className="w-2 h-2 rounded-full bg-[#059669] shrink-0" /> Ancho (Este–Oeste)
+          </span>
+          <span className="font-mono font-bold">{metrics.eastWestKm} km</span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`flex items-center gap-1.5 ${muted}`}>
+            <span className="w-2 h-2 rounded-full bg-[#EA580C] shrink-0" /> Punta a punta
+          </span>
+          <span className="font-mono font-bold">{metrics.maxSpanKm} km</span>
+        </div>
+        {metrics.fromBaseKm !== null && (
+          <div className="flex items-center justify-between gap-2">
+            <span className={`flex items-center gap-1.5 ${muted}`}>
+              <span className="w-2 h-2 rounded-full bg-[#64748B] shrink-0" /> Desde tu base
+            </span>
+            <span className="font-mono font-bold">{metrics.fromBaseKm} km</span>
+          </div>
+        )}
+        {metrics.areaKm2 > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <span className={`pl-3.5 ${muted}`}>Área aprox.</span>
+            <span className="font-mono font-bold">{metrics.areaKm2} km²</span>
+          </div>
+        )}
+        {roadMaxKm != null && (
+          <div className="flex items-center justify-between gap-2">
+            <span className={`pl-3.5 ${muted}`}>Por calle (máx.)</span>
+            <span className="font-mono font-bold text-indigo-500">{roadMaxKm} km</span>
+          </div>
+        )}
+      </div>
+
+      {hasIncl && (
+        <div className={`mt-2 pt-1.5 border-t text-[10px] font-bold ${divider} ${exceeds ? 'text-amber-500' : 'text-emerald-500'}`}>
+          {exceeds
+            ? `⚠ Supera tus ${Number(kmIncl)} km incluidos`
+            : `✓ Cabe en tus ${Number(kmIncl)} km incluidos`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStores, hideEmptyHint = false, isDark }) {
   const bg = isDark
     ? 'bg-[#161B22]/90 border-[#30363D] text-[#E6EDF3]'
     : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
+  const hasContent = showLive || showStores || bases.length > 0 || ((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0);
+  if (!hasContent && hideEmptyHint) return null;
 
   return (
     <div className={`absolute bottom-3 left-3 z-[400] border rounded-xl px-3 py-2 backdrop-blur-md shadow-lg text-[11px] max-w-[235px] pointer-events-auto ${bg}`}>
@@ -295,39 +376,46 @@ function GoogleCoverageMap({
       overlaysRef.current.push(polyObj);
     });
 
-    // Ejes de referencia (N-S, E-O, Diagonal, Km 0 -> Centro) en Google Maps
-    const drawGoogleAxes = (pts, colorBase = null) => {
+    // Ejes de referencia limpios en los bordes (sin encimar etiquetas en el centro)
+    const drawGoogleAxes = (pts) => {
       const refBase = findNearestBase(
         { lat: pts.reduce((a, b) => a + Number(b.lat), 0) / pts.length, lng: pts.reduce((a, b) => a + Number(b.lng), 0) / pts.length },
         bases
       )?.base || (hub?.lat ? hub : null);
       const m = computePolygonMetrics(pts, refBase);
       if (!m) return;
-      const dashLine = (path, color, label) => {
+      const dashLine = (path, color, opacity = 0.75) => {
         overlaysRef.current.push(new gmaps.Polyline({
           map,
           path,
           strokeOpacity: 0,
-          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95, strokeColor: color, scale: 2.5 }, offset: '0', repeat: '10px' }],
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: opacity, strokeColor: color, scale: 2 }, offset: '0', repeat: '10px' }],
           clickable: false
         }));
-        const mid = { lat: (path[0].lat + path[1].lat) / 2, lng: (path[0].lng + path[1].lng) / 2 };
-        overlaysRef.current.push(new gmaps.Marker({
-          map,
-          position: mid,
-          clickable: false,
-          icon: { path: gmaps.SymbolPath.CIRCLE, scale: 0 },
-          label: { text: label, color: '#FFFFFF', fontSize: '10px', fontWeight: '700', className: 'px-1' }
-        }));
       };
-      dashLine([m.northPoint, m.southPoint], '#2563EB', `↕ ${m.northSouthKm} km`);
-      dashLine([m.westPoint, m.eastPoint], '#059669', `↔ ${m.eastWestKm} km`);
+      dashLine([m.northPoint, m.southPoint], '#2563EB', 0.85);
+      dashLine([m.westPoint, m.eastPoint], '#059669', 0.85);
       if (pts.length >= 3) {
-        dashLine(m.farthestPair, '#EA580C', `↗ ${m.maxSpanKm} km`);
+        dashLine(m.farthestPair, '#EA580C', 0.65);
       }
-      if (m.basePoint && m.fromBaseKm !== null) {
-        dashLine([m.basePoint, m.centroid], colorBase || '#64748B', `Km0 → ${m.fromBaseKm} km`);
+      if (m.basePoint && m.fromBaseKm !== null && m.fromBaseKm >= 0.15) {
+        dashLine([m.basePoint, m.centroid], '#64748B', 0.65);
       }
+      // Solo 2 etiquetas limpias en bordes exteriores
+      overlaysRef.current.push(new gmaps.Marker({
+        map,
+        position: m.northPoint,
+        clickable: false,
+        icon: { path: gmaps.SymbolPath.CIRCLE, scale: 0 },
+        label: { text: `Largo ${m.northSouthKm} km`, color: '#1E3A8A', fontSize: '10px', fontWeight: '800' }
+      }));
+      overlaysRef.current.push(new gmaps.Marker({
+        map,
+        position: m.eastPoint,
+        clickable: false,
+        icon: { path: gmaps.SymbolPath.CIRCLE, scale: 0 },
+        label: { text: `Ancho ${m.eastWestKm} km`, color: '#065F46', fontSize: '10px', fontWeight: '800' }
+      }));
     };
 
     if (mapMode === 'draw' && drawingPoints.length >= 2) {
@@ -509,8 +597,52 @@ export default function CoverageMapCanvas(props) {
     onPickupDrag,
     onQuoteDrag,
     onQuoteFromStore,
-    onPolygonSelect
+    onPolygonSelect,
+    onCloseMeasures,
+    draftKmIncl = null
   } = props;
+
+  // Calcular ficha resumen de la zona en dibujo o seleccionada (para esquina superior derecha)
+  let measureCard = null;
+  let activeAxisMetrics = null;
+  let activeAxisPts = null;
+  if (mapMode === 'draw' && drawingPoints.length >= 2) {
+    activeAxisPts = drawingPoints;
+    const approxC = {
+      lat: drawingPoints.reduce((a, b) => a + Number(b.lat), 0) / drawingPoints.length,
+      lng: drawingPoints.reduce((a, b) => a + Number(b.lng), 0) / drawingPoints.length
+    };
+    const refBase = findNearestBase(approxC, bases)?.base || (hub?.lat ? hub : null);
+    activeAxisMetrics = computePolygonMetrics(drawingPoints, refBase);
+    if (activeAxisMetrics) {
+      measureCard = {
+        title: 'Nueva zona en dibujo',
+        metrics: activeAxisMetrics,
+        kmIncl: draftKmIncl,
+        roadMaxKm: null
+      };
+    }
+  } else if (showMeasures) {
+    const targetPoly = polygons.find(p => String(p.id) === String(selectedPolygonId))
+      || polygons.find(p => p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+    if (targetPoly && Array.isArray(targetPoly.points) && targetPoly.points.length >= 3) {
+      activeAxisPts = targetPoly.points;
+      const approxC = {
+        lat: activeAxisPts.reduce((a, b) => a + Number(b.lat), 0) / activeAxisPts.length,
+        lng: activeAxisPts.reduce((a, b) => a + Number(b.lng), 0) / activeAxisPts.length
+      };
+      const refBase = findNearestBase(approxC, bases)?.base || (hub?.lat ? hub : null);
+      activeAxisMetrics = computePolygonMetrics(activeAxisPts, refBase);
+      if (activeAxisMetrics) {
+        measureCard = {
+          title: `Zona: ${targetPoly.name}`,
+          metrics: activeAxisMetrics,
+          kmIncl: targetPoly.moto_km_incl,
+          roadMaxKm: targetPoly.road_max_km ?? null
+        };
+      }
+    }
+  }
 
   const useGoogle = hasGoogleMapsKey();
 
@@ -518,7 +650,14 @@ export default function CoverageMapCanvas(props) {
     return (
       <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative">
         <GoogleCoverageMap {...props} />
-        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} isDark={isDark} />
+        {measureCard && (
+          <ZoneMeasureCornerCard
+            {...measureCard}
+            isDark={isDark}
+            onClose={mapMode !== 'draw' ? onCloseMeasures : null}
+          />
+        )}
+        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
       </div>
     );
   }
@@ -597,67 +736,48 @@ export default function CoverageMapCanvas(props) {
           );
         })}
 
-        {/* Ejes de referencia visual N-S, E-O, Diagonal y Km 0 -> Centro */}
-        {(() => {
-          let activePts = null;
-          if (mapMode === 'draw' && drawingPoints.length >= 2) {
-            activePts = drawingPoints;
-          } else if (showMeasures) {
-            const targetPoly = polygons.find(p => String(p.id) === String(selectedPolygonId))
-              || polygons.find(p => p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
-            if (targetPoly && Array.isArray(targetPoly.points) && targetPoly.points.length >= 3) {
-              activePts = targetPoly.points;
-            }
-          }
-          if (!activePts) return null;
-          const approxCenter = {
-            lat: activePts.reduce((a, b) => a + Number(b.lat), 0) / activePts.length,
-            lng: activePts.reduce((a, b) => a + Number(b.lng), 0) / activePts.length
-          };
-          const refBase = findNearestBase(approxCenter, bases)?.base || (hub?.lat ? hub : null);
-          const m = computePolygonMetrics(activePts, refBase);
-          if (!m) return null;
-          const midPt = (a, b) => [(Number(a.lat) + Number(b.lat)) / 2, (Number(a.lng) + Number(b.lng)) / 2];
-          return (
-            <>
-              {/* Eje Norte - Sur */}
+        {/* Ejes de referencia limpios en los bordes (sin encimar texto en el centro) */}
+        {activeAxisMetrics && (
+          <>
+            {/* Eje Norte - Sur (etiqueta arriba afuera del polígono) */}
+            <Polyline
+              positions={[[activeAxisMetrics.northPoint.lat, activeAxisMetrics.northPoint.lng], [activeAxisMetrics.southPoint.lat, activeAxisMetrics.southPoint.lng]]}
+              pathOptions={{ color: '#2563EB', weight: 2, dashArray: '5 5', opacity: 0.85 }}
+            />
+            <Marker
+              position={[activeAxisMetrics.northPoint.lat, activeAxisMetrics.northPoint.lng]}
+              interactive={false}
+              icon={makeMeasureBadge(`Largo ${activeAxisMetrics.northSouthKm} km`, '#2563EB', 'translate(-50%,-135%)')}
+            />
+
+            {/* Eje Este - Oeste (etiqueta a la derecha afuera del polígono) */}
+            <Polyline
+              positions={[[activeAxisMetrics.westPoint.lat, activeAxisMetrics.westPoint.lng], [activeAxisMetrics.eastPoint.lat, activeAxisMetrics.eastPoint.lng]]}
+              pathOptions={{ color: '#059669', weight: 2, dashArray: '5 5', opacity: 0.85 }}
+            />
+            <Marker
+              position={[activeAxisMetrics.eastPoint.lat, activeAxisMetrics.eastPoint.lng]}
+              interactive={false}
+              icon={makeMeasureBadge(`Ancho ${activeAxisMetrics.eastWestKm} km`, '#059669', 'translate(10%,-50%)')}
+            />
+
+            {/* Diagonal sutil (valor legible en la ficha de la esquina derecha) */}
+            {activeAxisPts?.length >= 3 && (
               <Polyline
-                positions={[[m.northPoint.lat, m.northPoint.lng], [m.southPoint.lat, m.southPoint.lng]]}
-                pathOptions={{ color: '#2563EB', weight: 2, dashArray: '5 5', opacity: 0.9 }}
+                positions={[[activeAxisMetrics.farthestPair[0].lat, activeAxisMetrics.farthestPair[0].lng], [activeAxisMetrics.farthestPair[1].lat, activeAxisMetrics.farthestPair[1].lng]]}
+                pathOptions={{ color: '#EA580C', weight: 1.8, dashArray: '3 6', opacity: 0.7 }}
               />
-              <Marker position={midPt(m.northPoint, m.southPoint)} interactive={false} icon={makeMeasureBadge(`↕ ${m.northSouthKm} km`, '#2563EB')} />
+            )}
 
-              {/* Eje Este - Oeste */}
+            {/* Conector sutil Base -> Centro solo si hay distancia apreciable (sin badge tapando calles) */}
+            {activeAxisMetrics.basePoint && activeAxisMetrics.fromBaseKm !== null && activeAxisMetrics.fromBaseKm >= 0.15 && (
               <Polyline
-                positions={[[m.westPoint.lat, m.westPoint.lng], [m.eastPoint.lat, m.eastPoint.lng]]}
-                pathOptions={{ color: '#059669', weight: 2, dashArray: '5 5', opacity: 0.9 }}
+                positions={[[activeAxisMetrics.basePoint.lat, activeAxisMetrics.basePoint.lng], [activeAxisMetrics.centroid.lat, activeAxisMetrics.centroid.lng]]}
+                pathOptions={{ color: '#475569', weight: 1.8, dashArray: '6 5', opacity: 0.65 }}
               />
-              <Marker position={midPt(m.westPoint, m.eastPoint)} interactive={false} icon={makeMeasureBadge(`↔ ${m.eastWestKm} km`, '#059669')} />
-
-              {/* Diagonal / tramo más largo dentro de la zona */}
-              {activePts.length >= 3 && (
-                <>
-                  <Polyline
-                    positions={[[m.farthestPair[0].lat, m.farthestPair[0].lng], [m.farthestPair[1].lat, m.farthestPair[1].lng]]}
-                    pathOptions={{ color: '#EA580C', weight: 2.2, dashArray: '3 5', opacity: 0.9 }}
-                  />
-                  <Marker position={midPt(m.farthestPair[0], m.farthestPair[1])} interactive={false} icon={makeMeasureBadge(`↗ ${m.maxSpanKm} km`, '#EA580C')} />
-                </>
-              )}
-
-              {/* Línea de referencia Km 0 (Base más cercana) -> Centro de la zona */}
-              {m.basePoint && m.fromBaseKm !== null && (
-                <>
-                  <Polyline
-                    positions={[[m.basePoint.lat, m.basePoint.lng], [m.centroid.lat, m.centroid.lng]]}
-                    pathOptions={{ color: '#475569', weight: 2, dashArray: '6 4', opacity: 0.85 }}
-                  />
-                  <Marker position={midPt(m.basePoint, m.centroid)} interactive={false} icon={makeMeasureBadge(`Km 0 → ${m.fromBaseKm} km`, '#334155')} />
-                </>
-              )}
-            </>
-          );
-        })()}
+            )}
+          </>
+        )}
 
         {/* Ruta real calle por calle (OSRM / Google Routes API) */}
         {Array.isArray(routePath) && routePath.length >= 2 && (
@@ -673,21 +793,23 @@ export default function CoverageMapCanvas(props) {
           </>
         )}
 
-        {/* Borrador de polígono en dibujo con etiqueta de distancia por tramo */}
+        {/* Borrador de polígono en dibujo (etiquetas solo en lados >= 0.25 km) */}
         {drawingPoints.length > 0 && (
           <>
             <Polyline
               positions={drawingPoints.map(pt => [pt.lat, pt.lng])}
               pathOptions={{ color: '#2F81F7', weight: 2.5, dashArray: '5 5' }}
             />
-            {drawingPoints.length >= 2 && computePolygonMetrics(drawingPoints)?.segments.map((seg, i) => (
-              <Marker
-                key={`seg-${i}`}
-                position={[seg.mid.lat, seg.mid.lng]}
-                interactive={false}
-                icon={makeMeasureBadge(`${seg.distanceKm} km`, '#1E293B')}
-              />
-            ))}
+            {drawingPoints.length >= 2 && computePolygonMetrics(drawingPoints)?.segments
+              .filter(seg => seg.distanceKm >= 0.25)
+              .map((seg, i) => (
+                <Marker
+                  key={`seg-${i}`}
+                  position={[seg.mid.lat, seg.mid.lng]}
+                  interactive={false}
+                  icon={makeMeasureBadge(`${seg.distanceKm} km`, '#1E293B')}
+                />
+              ))}
             {drawingPoints.map((pt, idx) => (
               <Marker key={idx} position={[pt.lat, pt.lng]} icon={vertexIcon} />
             ))}
@@ -837,7 +959,14 @@ export default function CoverageMapCanvas(props) {
         })}
       </MapContainer>
 
-      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} isDark={isDark} />
+      {measureCard && (
+        <ZoneMeasureCornerCard
+          {...measureCard}
+          isDark={isDark}
+          onClose={mapMode !== 'draw' ? onCloseMeasures : null}
+        />
+      )}
+      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
     </div>
   );
 }

@@ -758,9 +758,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
               return (
                 <div className={`border rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${card}`}>
                   <div className="flex flex-wrap items-center gap-1.5 font-mono font-bold">
-                    <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-500">↕ N–S: {m.northSouthKm} km</span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500">↔ E–O: {m.eastWestKm} km</span>
-                    <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-500">↗ Máx: {m.maxSpanKm} km</span>
+                    <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-500">Largo (N–S): {m.northSouthKm} km</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500">Ancho (E–O): {m.eastWestKm} km</span>
+                    <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-500">Punta a punta: {m.maxSpanKm} km</span>
                     {drawingPoints.length >= 3 && (
                       <>
                         <span className={`px-2 py-0.5 rounded border ${sub}`}>Área: {m.areaKm2} km²</span>
@@ -768,7 +768,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                       </>
                     )}
                     {m.fromBaseKm !== null && (
-                      <span className={`px-2 py-0.5 rounded border ${sub}`}>Km 0 → Centro: {m.fromBaseKm} km</span>
+                      <span className={`px-2 py-0.5 rounded border ${sub}`}>Desde tu base: {m.fromBaseKm} km</span>
                     )}
                   </div>
                   {warnSpan && (
@@ -874,6 +874,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           onMapClick={handleMapClick}
           onQuoteFromStore={handleQuoteFromStore}
           onPolygonSelect={(id) => { setSelectedPolygonId(id); setShowMeasures(true); }}
+          onCloseMeasures={() => setShowMeasures(false)}
+          draftKmIncl={zoneDraft.moto_km_incl}
           onBaseSelect={(id) => setSelectedBaseId(id)}
           onBaseDrag={(id, p) => {
             setBases(prev => prev.map(b => (b.id === id ? { ...b, lat: p.lat, lng: p.lng } : b)));
@@ -1349,20 +1351,20 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   {m && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
                       <span className="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-400 font-bold">
-                        ↕ N–S: {m.northSouthKm} km
+                        Largo (N–S): {m.northSouthKm} km
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
-                        ↔ E–O: {m.eastWestKm} km
+                        Ancho (E–O): {m.eastWestKm} km
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold">
-                        ↗ Máx. línea: {m.maxSpanKm} km
+                        Punta a punta: {m.maxSpanKm} km
                       </span>
                       <span className={`px-2 py-0.5 rounded-md border ${card} ${muted}`}>
                         Área: {m.areaKm2} km²
                       </span>
                       {m.fromBaseKm !== null && (
                         <span className={`px-2 py-0.5 rounded-md border ${card} ${muted}`}>
-                          Km 0 ({refBase?.name || 'Base'}) → Centro: {m.fromBaseKm} km
+                          Desde tu base ({refBase?.name || 'Base'}): {m.fromBaseKm} km
                         </span>
                       )}
                       {p.road_max_km != null && (
