@@ -47,8 +47,11 @@ export default function AgencyReportsPage() {
   const splitStorageKey = `agency_driver_pct_${agency?.id || 'default'}`;
   const [driverPct, setDriverPct] = useState(() => {
     try {
-      const saved = Number(localStorage.getItem(splitStorageKey));
-      if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return saved;
+      const raw = localStorage.getItem(splitStorageKey);
+      if (raw !== null && raw !== '') {
+        const saved = Number(raw);
+        if (Number.isFinite(saved) && saved >= 0 && saved <= 100) return saved;
+      }
     } catch {}
     return 75; // Por defecto: 75% chofer / 25% agencia
   });
