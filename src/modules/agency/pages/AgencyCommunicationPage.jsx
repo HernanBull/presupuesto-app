@@ -208,9 +208,11 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
         message: tgMessage
       });
       if (res?.success) {
-        toast.success(`Mensaje enviado (${res.sent}/${res.total || res.sent}).`);
+        const extra = res?.failed > 0 ? ` (${res.failed} fallaron: ${res.errors?.[0]?.reason || 'revisa /start'})` : '';
+        toast.success(`Mensaje enviado (${res.sent}/${res.total || res.sent})${extra}.`);
       } else {
-        toast.error(res?.error || 'No se pudo enviar el mensaje.');
+        const firstErr = res?.errors?.[0]?.reason;
+        toast.error(firstErr ? `Telegram rechazó el envío: ${firstErr}` : (res?.error || 'No se pudo enviar el mensaje.'));
       }
     } catch {
       toast.error('Error conectando con el canal de Telegram.');
@@ -336,16 +338,20 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
     setSendingTestReport(true);
     try {
       const prevCfg = agency?.working_hours?.auto_finance_report || {};
-      await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+      const saved = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
         auto_finance_report: { ...prevCfg, ...autoReport, driver_pct: defaultDriverPct }
       });
+      if (onAgencyUpdated) onAgencyUpdated(saved);
       const res = await triggerAutoFinanceReport({ agencyId: agency.id, force: true });
       const info = res?.results?.[0];
       if (res?.success && info?.sent > 0) {
         setAutoReport(p => ({ ...p, last_sent_at: new Date().toISOString() }));
-        toast.success(`Reporte financiero enviado (${info.sent}/${info.total}).`);
+        const errHint = info?.errors?.length ? ` · Falló ${info.errors.length}: ${info.errors[0].reason}` : '';
+        toast.success(`Reporte enviado (${info.sent}/${info.total}) a ID: ${(info.sentIds || []).join(', ')}${errHint}`, { duration: 6000 });
+      } else if (info?.errors?.length > 0) {
+        toast.error(`Telegram rechazó el envío (${info.errors[0].chatId}): ${info.errors[0].reason}`, { duration: 7000 });
       } else {
-        toast.error('Sin destinatarios configurados (verifica directores o grupo).');
+        toast.error('Sin destinatarios configurados para ese destino (cambia "Enviar a" a Lista Selecta o verifica Directores).', { duration: 6000 });
       }
     } catch {
       toast.error('No se pudo enviar el reporte automático.');

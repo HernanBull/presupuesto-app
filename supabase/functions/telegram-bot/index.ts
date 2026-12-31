@@ -3794,19 +3794,27 @@ async function handleAgencyBroadcast(body: any, supabase: any) {
 
   let sent = 0;
   let failed = 0;
+  const sentIds: string[] = [];
+  const errors: any[] = [];
   for (const cid of targets) {
     try {
       const res = await sendMessageToChat(cid, text);
-      if (res?.ok !== false) sent++;
-      else failed++;
-    } catch {
+      if (res?.ok === true) {
+        sent++;
+        sentIds.push(cid);
+      } else {
+        failed++;
+        errors.push({ chatId: cid, reason: res?.description || 'Error desconocido de Telegram' });
+      }
+    } catch (err: any) {
       failed++;
+      errors.push({ chatId: cid, reason: err?.message || 'Error de red' });
     }
     if (targets.length > 1) await new Promise(r => setTimeout(r, 80));
   }
 
-  await logEvent('INFO', `Broadcast Fórmula & Gastos (${target}) agencia ${agency.name}: ${sent} enviados, ${failed} fallidos`, {}, supabase);
-  return new Response(JSON.stringify({ success: sent > 0, sent, failed, total: targets.length }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  await logEvent('INFO', `Broadcast Fórmula & Gastos (${target}) agencia ${agency.name}: ${sent} enviados, ${failed} fallidos`, { errors }, supabase);
+  return new Response(JSON.stringify({ success: sent > 0, sent, failed, total: targets.length, sentIds, errors }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 
 async function handleGerenciaAddExpense(chatId: string, rawText: string, superuser: any, supabase: any) {
@@ -4061,9 +4069,10 @@ async function handleRunAutoFinanceReports(body: any, supabase: any) {
     const totalOut = (cfg.include_expenses !== false ? expSum : 0) + (cfg.include_marketing !== false ? campSum : 0);
     const breakEven = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * (agencyPct / 100))) : 0;
 
+    const escHtml = (v: any) => String(v || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c));
     const lines = [
       `🤖 <b>REPORTE FINANCIERO AUTOMÁTICO</b>`,
-      `🏢 <b>${agency.name}</b>`,
+      `🏢 <b>${escHtml(agency.name)}</b>`,
       `📅 <b>Período:</b> <code>${periodLabel}</code>`,
       `━━━━━━━━━━━━━━━━━━`,
       `✅ <b>Carreras entregadas:</b> ${delivered.length}`,
@@ -4104,14 +4113,23 @@ async function handleRunAutoFinanceReports(body: any, supabase: any) {
     }
 
     let sent = 0;
+    const sentIds: string[] = [];
+    const errors: any[] = [];
     for (const cid of Array.from(recipients)) {
       try {
         const res = await sendMessageToChat(cid, text);
-        if (res?.ok !== false) sent++;
-      } catch {}
+        if (res?.ok === true) {
+          sent++;
+          sentIds.push(cid);
+        } else {
+          errors.push({ chatId: cid, reason: res?.description || 'Error desconocido de Telegram' });
+        }
+      } catch (err: any) {
+        errors.push({ chatId: cid, reason: err?.message || 'Error de red' });
+      }
     }
 
-    if (sent > 0 || force) {
+    if (sent > 0) {
       await supabase
         .from('delivery_agencies')
         .update({
@@ -4127,7 +4145,7 @@ async function handleRunAutoFinanceReports(body: any, supabase: any) {
         .eq('id', agency.id);
     }
 
-    results.push({ agency: agency.name, sent, total: recipients.size, periodLabel });
+    results.push({ agency: agency.name, targetMode, sent, total: recipients.size, sentIds, errors, periodLabel });
   }
 
   return new Response(JSON.stringify({ success: true, results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
