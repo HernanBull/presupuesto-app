@@ -882,3 +882,132 @@ export function computePolygonMetrics(points, referenceBase = null) {
     suggestedKmIncl: Number((Math.max(maxSpanKm, fromBaseKm || 0) || maxSpanKm).toFixed(1))
   };
 }
+
+// ==============================================================================
+// ZONAS CALIENTES AUTOMÁTICAS (ESTILO YUMMY) POR CONCENTRACIÓN Y ROTACIÓN
+// ==============================================================================
+export const HOT_ZONE_META = {
+  peak: {
+    id: 'peak',
+    label: 'Muy Caliente',
+    color: '#EA580C',
+    fillOpacity: 0.34,
+    haloOpacity: 0.24,
+    badgeClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/35'
+  },
+  hot: {
+    id: 'hot',
+    label: 'Caliente',
+    color: '#F59E0B',
+    fillOpacity: 0.24,
+    haloOpacity: 0.18,
+    badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35'
+  },
+  warm: {
+    id: 'warm',
+    label: 'Activa',
+    color: '#EAB308',
+    fillOpacity: 0.16,
+    haloOpacity: 0.13,
+    badgeClass: 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border-yellow-500/35'
+  }
+};
+
+export function computeHotZones(stores = [], { cellSizeKm = 1.5, includeIdle = false, bases = [] } = {}) {
+  const withGps = (stores || []).filter(s => {
+    const lat = Number(s?.lat);
+    const lng = Number(s?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return false;
+    return includeIdle || (Number(s?.ordersPeriod) || 0) > 0;
+  });
+  if (withGps.length === 0) return [];
+
+  const sizeKm = Math.max(0.4, Math.min(5, Number(cellSizeKm) || 1.5));
+  const avgLat = withGps.reduce((acc, s) => acc + Number(s.lat), 0) / withGps.length;
+  const latStep = sizeKm / 111.32;
+  const lngStep = sizeKm / (111.32 * Math.max(0.2, Math.cos((avgLat * Math.PI) / 180)));
+
+  const cells = new Map();
+  withGps.forEach(s => {
+    const lat = Number(s.lat);
+    const lng = Number(s.lng);
+    const row = Math.floor(lat / latStep);
+    const col = Math.floor(lng / lngStep);
+    const key = `${row}_${col}`;
+    if (!cells.has(key)) {
+      cells.set(key, {
+        key,
+        row,
+        col,
+        stores: [],
+        ordersTotal: 0,
+        ordersToday: 0
+      });
+    }
+    const cell = cells.get(key);
+    cell.stores.push(s);
+    cell.ordersTotal += Number(s.ordersPeriod) || 0;
+    cell.ordersToday += Number(s.ordersToday) || 0;
+  });
+
+  const rawZones = Array.from(cells.values()).map(cell => {
+    const south = cell.row * latStep;
+    const north = (cell.row + 1) * latStep;
+    const west = cell.col * lngStep;
+    const east = (cell.col + 1) * lngStep;
+
+    // Centro ponderado hacia las tiendas de mayor volumen
+    const weightSum = cell.stores.reduce((acc, s) => acc + Math.max(1, Number(s.ordersPeriod) || 0), 0);
+    const centroidLat = cell.stores.reduce((acc, s) => acc + Number(s.lat) * Math.max(1, Number(s.ordersPeriod) || 0), 0) / weightSum;
+    const centroidLng = cell.stores.reduce((acc, s) => acc + Number(s.lng) * Math.max(1, Number(s.ordersPeriod) || 0), 0) / weightSum;
+
+    const storesCount = cell.stores.length;
+    const sortedStores = [...cell.stores].sort((a, b) => (Number(b.ordersPeriod) || 0) - (Number(a.ordersPeriod) || 0) || a.name.localeCompare(b.name));
+    const heatScore = cell.ordersTotal > 0
+      ? Number((cell.ordersTotal + (storesCount >= 2 ? storesCount * 1.5 : 0)).toFixed(2))
+      : storesCount;
+
+    return {
+      id: `hot-${cell.key}`,
+      bounds: [[south, west], [north, east]],
+      rectBounds: { south, west, north, east },
+      centroid: { lat: centroidLat, lng: centroidLng },
+      radiusMeters: Math.round((sizeKm * 1000) * 0.62),
+      ordersTotal: cell.ordersTotal,
+      ordersToday: cell.ordersToday,
+      storesCount,
+      heatScore,
+      stores: sortedStores,
+      topStores: sortedStores.slice(0, 3)
+    };
+  });
+
+  const maxScore = Math.max(...rawZones.map(z => z.heatScore), 1);
+
+  return rawZones
+    .map(z => {
+      const ratio = z.heatScore / maxScore;
+      let level = 'warm';
+      if (z.ordersTotal === 0 && includeIdle) {
+        level = z.storesCount >= 4 ? 'peak' : z.storesCount >= 2 ? 'hot' : 'warm';
+      } else if (ratio >= 0.6) {
+        level = 'peak';
+      } else if (ratio >= 0.3) {
+        level = 'hot';
+      }
+      const nearest = findNearestBase(z.centroid, bases);
+      const needsBase = (level === 'peak' || level === 'hot') && (!nearest || nearest.distanceKm > 1.5);
+      const sectorName = z.topStores[0]?.address
+        ? z.topStores[0].address.split(',')[0].trim()
+        : z.topStores[0]?.name || 'Sector Activo';
+      return {
+        ...z,
+        level,
+        ratio: Number(ratio.toFixed(2)),
+        sectorName,
+        nearestBase: nearest,
+        needsBase
+      };
+    })
+    .sort((a, b) => b.heatScore - a.heatScore || b.ordersTotal - a.ordersTotal || b.storesCount - a.storesCount);
+}

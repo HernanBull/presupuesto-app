@@ -4,7 +4,7 @@ import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
   Navigation, CheckCircle2, AlertTriangle, Undo2,
   Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles,
-  Users, MessageCircle, Lock, X, Store, Ruler
+  Users, MessageCircle, Lock, X, Store, Ruler, Flame
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
@@ -15,6 +15,7 @@ import {
   RING_COLORS,
   BASE_COLORS,
   STORE_PRIORITY_META,
+  HOT_ZONE_META,
   extractAgencyBases,
   findNearestBase,
   hasGoogleMapsKey,
@@ -22,6 +23,7 @@ import {
   resolveSuggestionCoords,
   computeRouteDistance,
   computePolygonMetrics,
+  computeHotZones,
   quoteDeliveryFromConfig,
   fetchLiveAgencyTracking,
   fetchAgencyAlliedStoresWithMetrics,
@@ -78,6 +80,12 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [alliedStores, setAlliedStores] = useState([]);
   const [loadingStores, setLoadingStores] = useState(false);
   const [focusCenter, setFocusCenter] = useState(null);
+
+  // Capa de Zonas Calientes automáticas (estilo Yummy)
+  const [showHotZones, setShowHotZones] = useState(false);
+  const [hotZoneCellKm, setHotZoneCellKm] = useState(1.5); // 0.8 | 1.5 | 2.5
+  const [hotZoneStyle, setHotZoneStyle] = useState('both'); // 'squares' | 'halos' | 'both'
+  const [hotZoneIncludeIdle, setHotZoneIncludeIdle] = useState(false);
 
   // Capa de Medidas / Ejes de referencia por zona
   const [showMeasures, setShowMeasures] = useState(false);
@@ -143,9 +151,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     return () => clearInterval(t);
   }, [showLive, agency?.id]);
 
-  // Cargar tiendas aliadas y métricas cuando se activa la capa Tiendas
+  // Cargar tiendas aliadas y métricas cuando se activa Tiendas o Zonas Calientes
   useEffect(() => {
-    if (!showStores || !agency?.id) return;
+    if ((!showStores && !showHotZones) || !agency?.id) return;
     const loadStores = async () => {
       setLoadingStores(true);
       try {
@@ -158,7 +166,32 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       }
     };
     loadStores();
-  }, [showStores, storeDays, agency?.id]);
+  }, [showStores, showHotZones, storeDays, agency?.id]);
+
+  const hotZones = showHotZones
+    ? computeHotZones(alliedStores, {
+        cellSizeKm: hotZoneCellKm,
+        includeIdle: hotZoneIncludeIdle,
+        bases
+      })
+    : [];
+
+  const handleCreateBaseFromHotZone = (zone) => {
+    if (!zone?.centroid) return;
+    const nextName = `Base ${zone.sectorName || `Caliente ${bases.length + 1}`}`;
+    const newBase = {
+      id: `base-${Date.now()}`,
+      name: nextName,
+      color: '#EA580C',
+      lat: zone.centroid.lat,
+      lng: zone.centroid.lng,
+      driver_ids: []
+    };
+    setBases(prev => [...prev, newBase]);
+    setSelectedBaseId(newBase.id);
+    setFocusCenter({ lat: zone.centroid.lat, lng: zone.centroid.lng });
+    toast.success(`"${nextName}" agregada en la zona caliente. Asigna motorizados y pulsa Guardar Cobertura.`);
+  };
 
   const filteredStores = alliedStores.filter(s =>
     storePriorityFilter === 'all' || s.priority === storePriorityFilter
@@ -561,9 +594,20 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </button>
             <button
               type="button"
+              onClick={() => setShowHotZones(v => !v)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                showHotZones ? 'bg-orange-600 text-white border-orange-600' : sub
+              }`}
+              title="Sombrear zonas calientes automáticas (estilo Yummy) según concentración y rotación de pedidos"
+            >
+              <Flame size={14} />
+              <span>Zonas Calientes</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowStores(v => !v)}
               className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                showStores ? 'bg-orange-600 text-white border-orange-600' : sub
+                showStores ? 'bg-blue-600 text-white border-blue-600' : sub
               }`}
             >
               <Store size={14} />
@@ -608,6 +652,74 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
           </span>
         </div>
+
+        {/* Barra de controles de Zonas Calientes (estilo Yummy) */}
+        {showHotZones && (
+          <div className={`border border-orange-500/35 bg-orange-500/5 rounded-xl px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold flex items-center gap-1.5 text-orange-600 dark:text-orange-400 mr-1">
+                <Flame size={14} />
+                {loadingStores ? 'Analizando...' : `${hotZones.length} zona(s) caliente(s)`}
+              </span>
+              {[
+                { d: 1, label: 'Hoy' },
+                { d: 7, label: '7d' },
+                { d: 30, label: '30d' }
+              ].map(p => (
+                <button
+                  key={p.d}
+                  type="button"
+                  onClick={() => setStoreDays(p.d)}
+                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${storeDays === p.d ? 'bg-orange-600 text-white border-orange-600' : `${card} ${muted}`}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+              <label className={`ml-1 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer ${card}`}>
+                <input
+                  type="checkbox"
+                  checked={hotZoneIncludeIdle}
+                  onChange={e => setHotZoneIncludeIdle(e.target.checked)}
+                  className="accent-orange-600 w-3.5 h-3.5"
+                />
+                <span className="font-semibold">Incluir tiendas sin pedidos</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-bold uppercase ${muted}`}>Cuadro:</span>
+              {[
+                { k: 0.8, label: '0.8 km' },
+                { k: 1.5, label: '1.5 km' },
+                { k: 2.5, label: '2.5 km' }
+              ].map(sz => (
+                <button
+                  key={sz.k}
+                  type="button"
+                  onClick={() => setHotZoneCellKm(sz.k)}
+                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneCellKm === sz.k ? 'bg-slate-800 text-white border-slate-700' : `${card} ${muted}`}`}
+                >
+                  {sz.label}
+                </button>
+              ))}
+              <span className={`text-[10px] font-bold uppercase ml-1 ${muted}`}>Vista:</span>
+              {[
+                { id: 'squares', label: 'Cuadros' },
+                { id: 'halos', label: 'Halos' },
+                { id: 'both', label: 'Ambos' }
+              ].map(st => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setHotZoneStyle(st.id)}
+                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${hotZoneStyle === st.id ? 'bg-amber-600 text-white border-amber-600' : `${card} ${muted}`}`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Barra de filtros de Tiendas Aliadas */}
         {showStores && (
@@ -865,6 +977,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           showLive={showLive}
           alliedStores={filteredStores}
           showStores={showStores}
+          hotZones={hotZones}
+          showHotZones={showHotZones}
+          hotZoneStyle={hotZoneStyle}
           showMeasures={showMeasures}
           selectedPolygonId={selectedPolygonId}
           focusCenter={focusCenter}
@@ -873,6 +988,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           isDark={isDark}
           onMapClick={handleMapClick}
           onQuoteFromStore={handleQuoteFromStore}
+          onCreateBaseFromHotZone={handleCreateBaseFromHotZone}
           onPolygonSelect={(id) => { setSelectedPolygonId(id); setShowMeasures(true); }}
           onCloseMeasures={() => setShowMeasures(false)}
           draftKmIncl={zoneDraft.moto_km_incl}
@@ -973,6 +1089,94 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
       </div>
+
+      {/* Ranking de Zonas Calientes (estilo Yummy) */}
+      {showHotZones && (
+        <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+                <Flame size={16} className="text-orange-500" />
+                <span>Ranking de Zonas Calientes ({hotZones.length})</span>
+              </h2>
+              <p className={`text-xs mt-0.5 ${muted}`}>
+                Sectores con mayor concentración de comercios y rotación ({storeDays === 1 ? 'Hoy' : `últimos ${storeDays} días`}) en cuadros de {hotZoneCellKm} km.
+              </p>
+            </div>
+          </div>
+
+          {loadingStores ? (
+            <div className="py-6 text-center"><Loader2 size={22} className="animate-spin mx-auto text-orange-500" /></div>
+          ) : hotZones.length === 0 ? (
+            <div className={`border border-dashed rounded-xl py-6 px-4 text-center text-xs space-y-2 ${sub} ${muted}`}>
+              <p>Aún no hay pedidos con ubicación GPS para sombrear zonas calientes en este período.</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {storeDays < 30 && (
+                  <button type="button" onClick={() => setStoreDays(30)} className="px-3 py-1.5 rounded-lg bg-orange-600 text-white font-bold cursor-pointer">
+                    Ver últimos 30 días
+                  </button>
+                )}
+                {!hotZoneIncludeIdle && (
+                  <button type="button" onClick={() => setHotZoneIncludeIdle(true)} className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${card}`}>
+                    Incluir tiendas sin pedidos
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {hotZones.map(z => {
+                const meta = HOT_ZONE_META[z.level] || HOT_ZONE_META.warm;
+                return (
+                  <div key={z.id} className={`border rounded-xl p-3.5 flex flex-col justify-between gap-2.5 ${sub}`}>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-sm truncate">🔥 {z.sectorName}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}>
+                          {meta.label}
+                        </span>
+                      </div>
+                      <p className={`text-[11px] ${muted}`}>
+                        <b>{z.ordersTotal}</b> pedido(s) · <b>{z.storesCount}</b> comercio(s) en este cuadro
+                      </p>
+                      {z.topStores?.length > 0 && (
+                        <p className={`text-[11px] truncate ${muted}`}>
+                          Top: {z.topStores.map(s => `${s.name} (${s.ordersPeriod})`).join(', ')}
+                        </p>
+                      )}
+                      {z.nearestBase ? (
+                        <p className={`text-[11px] ${z.needsBase ? 'text-orange-500 font-bold' : muted}`}>
+                          Base cercana: <b>{z.nearestBase.base.name}</b> ({z.nearestBase.distanceKm} km){z.needsBase ? ' — ¡Sin base cerca!' : ''}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-orange-500 font-bold">
+                          ⚠ Sin base operativa cerca de este sector
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => { setFocusCenter({ lat: z.centroid.lat, lng: z.centroid.lng }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${card}`}
+                      >
+                        Ver en mapa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCreateBaseFromHotZone(z)}
+                        className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        + Fijar base aquí
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Ranking de Tiendas Aliadas (visible cuando Tiendas está activo) */}
       {showStores && (

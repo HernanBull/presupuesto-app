@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  MapContainer, TileLayer, Marker, Circle, Polygon, Polyline,
+  MapContainer, TileLayer, Marker, Circle, Polygon, Polyline, Rectangle,
   Tooltip, Popup, useMapEvents, useMap
 } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { hasGoogleMapsKey, loadGoogleMaps, STORE_PRIORITY_META, findNearestBase, computePolygonMetrics } from '../services/mapsService';
+import { hasGoogleMapsKey, loadGoogleMaps, STORE_PRIORITY_META, HOT_ZONE_META, findNearestBase, computePolygonMetrics } from '../services/mapsService';
 
 const makePin = (bg, label, size = 28) =>
   L.divIcon({
@@ -170,12 +170,12 @@ function ZoneMeasureCornerCard({ title, metrics, kmIncl, roadMaxKm, isDark, onCl
   );
 }
 
-function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStores, hideEmptyHint = false, isDark }) {
+function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStores, showHotZones = false, hideEmptyHint = false, isDark }) {
   const bg = isDark
     ? 'bg-[#161B22]/90 border-[#30363D] text-[#E6EDF3]'
     : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
-  const hasContent = showLive || showStores || bases.length > 0 || ((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0);
+  const hasContent = showLive || showStores || showHotZones || bases.length > 0 || ((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0);
   if (!hasContent && hideEmptyHint) return null;
 
   return (
@@ -189,8 +189,16 @@ function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStore
         </div>
       ) : (
         <div className="space-y-1.5">
-          {showStores && (
+          {showHotZones && (
             <div className="space-y-1">
+              <p className="font-black uppercase tracking-wider text-[10px]">🔥 Zonas Calientes</p>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#EA580C]" /> Muy Caliente</div>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#F59E0B]" /> Caliente</div>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#EAB308]" /> Activa</div>
+            </div>
+          )}
+          {showStores && (
+            <div className={`space-y-1 ${showHotZones ? 'pt-1 border-t border-inherit' : ''}`}>
               <p className="font-black uppercase tracking-wider text-[10px]">Prioridad de Tiendas</p>
               <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#EA580C]" /> Alta (VIP)</div>
               <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#2563EB]" /> Media</div>
@@ -199,7 +207,7 @@ function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStore
             </div>
           )}
           {bases.length > 0 && (
-            <div className={`space-y-1 ${showStores ? 'pt-1 border-t border-inherit' : ''}`}>
+            <div className={`space-y-1 ${(showStores || showHotZones) ? 'pt-1 border-t border-inherit' : ''}`}>
               <p className="font-black uppercase tracking-wider text-[10px]">Bases / Puntos de Reunión</p>
               {bases.slice(0, 5).map(b => (
                 <div key={b.id} className="flex items-center justify-between gap-2">
@@ -231,7 +239,7 @@ function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStore
                 ))}
             </div>
           )}
-          {!showStores && bases.length === 0 && !((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0) && (
+          {!showStores && !showHotZones && bases.length === 0 && !((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0) && (
             <p className={muted}>Pulsa <b>+ Base</b> para fijar puntos de reunión o <b>Dibujar Zona</b>.</p>
           )}
         </div>
@@ -257,6 +265,9 @@ function GoogleCoverageMap({
   showLive,
   alliedStores = [],
   showStores = false,
+  hotZones = [],
+  showHotZones = false,
+  hotZoneStyle = 'both',
   showMeasures = false,
   selectedPolygonId = null,
   focusCenter = null,
@@ -268,7 +279,8 @@ function GoogleCoverageMap({
   onPickupDrag,
   onQuoteDrag,
   onQuoteFromStore,
-  onPolygonSelect
+  onPolygonSelect,
+  onCreateBaseFromHotZone
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -354,6 +366,72 @@ function GoogleCoverageMap({
           fillOpacity: 0.08,
           clickable: false
         }));
+      });
+    }
+
+    // Zonas Calientes automáticas (estilo Yummy: cuadros / halos) en Google Maps
+    if (showHotZones && Array.isArray(hotZones) && hotZones.length > 0) {
+      const hzIw = new gmaps.InfoWindow();
+      const esc = (v) => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const attachInfo = (shape, z, meta) => {
+        if (mapMode !== 'explore') return;
+        shape.addListener('click', () => {
+          const btnId = `axon-hz-${String(z.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+          const topHtml = (z.topStores || []).map(s => `<div>• ${esc(s.name)} (${s.ordersPeriod})</div>`).join('');
+          const baseHtml = z.nearestBase
+            ? `<div style="font-size:11px;margin:4px 0;color:${z.needsBase ? '#EA580C' : '#475569'}">Base cercana: <b>${esc(z.nearestBase.base.name)}</b> (${z.nearestBase.distanceKm} km)${z.needsBase ? ' — <b>Sin base cerca</b>' : ''}</div>`
+            : `<div style="font-size:11px;margin:4px 0;color:#EA580C;font-weight:700">⚠ Sin base operativa registrada</div>`;
+          hzIw.setContent(
+            `<div style="font-size:12px;min-width:190px;line-height:1.45;color:#1F2328">` +
+            `<div style="font-weight:900;color:${meta.color}">🔥 ${meta.label} · ${esc(z.sectorName)}</div>` +
+            `<div style="font-size:11px;margin-top:2px"><b>${z.ordersTotal}</b> ped. · <b>${z.storesCount}</b> comercio(s)</div>` +
+            (topHtml ? `<div style="font-size:11px;color:#475569;margin-top:4px">${topHtml}</div>` : '') +
+            baseHtml +
+            (onCreateBaseFromHotZone ? `<button id="${btnId}" type="button" style="width:100%;margin-top:4px;padding:5px 8px;border-radius:8px;background:#EA580C;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer">+ Fijar base aquí</button>` : '') +
+            `</div>`
+          );
+          hzIw.setPosition(z.centroid);
+          hzIw.open(map);
+          if (onCreateBaseFromHotZone) {
+            gmaps.event.addListenerOnce(hzIw, 'domready', () => {
+              const btn = document.getElementById(btnId);
+              if (btn) btn.onclick = () => { hzIw.close(); onCreateBaseFromHotZone(z); };
+            });
+          }
+        });
+      };
+
+      hotZones.forEach(z => {
+        const meta = HOT_ZONE_META[z.level] || HOT_ZONE_META.warm;
+        if (hotZoneStyle === 'halos' || hotZoneStyle === 'both') {
+          const c = new gmaps.Circle({
+            map,
+            center: z.centroid,
+            radius: z.radiusMeters,
+            strokeColor: meta.color,
+            strokeOpacity: 0.45,
+            strokeWeight: 1,
+            fillColor: meta.color,
+            fillOpacity: meta.haloOpacity,
+            clickable: mapMode === 'explore' && hotZoneStyle === 'halos'
+          });
+          if (hotZoneStyle === 'halos') attachInfo(c, z, meta);
+          overlaysRef.current.push(c);
+        }
+        if (hotZoneStyle === 'squares' || hotZoneStyle === 'both') {
+          const rect = new gmaps.Rectangle({
+            map,
+            bounds: z.rectBounds,
+            strokeColor: meta.color,
+            strokeOpacity: 0.85,
+            strokeWeight: z.level === 'peak' ? 2.5 : 1.5,
+            fillColor: meta.color,
+            fillOpacity: meta.fillOpacity,
+            clickable: mapMode === 'explore'
+          });
+          attachInfo(rect, z, meta);
+          overlaysRef.current.push(rect);
+        }
       });
     }
 
@@ -555,7 +633,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, showMeasures, selectedPolygonId, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
 
   useEffect(() => {
     const target = focusCenter || hub;
@@ -586,6 +664,9 @@ export default function CoverageMapCanvas(props) {
     showLive = false,
     alliedStores = [],
     showStores = false,
+    hotZones = [],
+    showHotZones = false,
+    hotZoneStyle = 'both',
     showMeasures = false,
     selectedPolygonId = null,
     focusCenter = null,
@@ -599,6 +680,7 @@ export default function CoverageMapCanvas(props) {
     onQuoteFromStore,
     onPolygonSelect,
     onCloseMeasures,
+    onCreateBaseFromHotZone,
     draftKmIncl = null
   } = props;
 
@@ -657,7 +739,7 @@ export default function CoverageMapCanvas(props) {
             onClose={mapMode !== 'draw' ? onCloseMeasures : null}
           />
         )}
-        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
+        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} showHotZones={showHotZones} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
       </div>
     );
   }
@@ -699,6 +781,105 @@ export default function CoverageMapCanvas(props) {
                 }}
               />
             ))}
+
+        {/* Zonas Calientes automáticas (estilo Yummy: cuadros / halos sombreados) */}
+        {showHotZones && (hotZones || []).map(z => {
+          const meta = HOT_ZONE_META[z.level] || HOT_ZONE_META.warm;
+          const canInteract = mapMode === 'explore';
+          const renderPopup = () => (
+            <Popup>
+              <div style={{ fontSize: '12px', minWidth: '190px', lineHeight: 1.45 }}>
+                <div style={{ fontWeight: 900, color: meta.color, marginBottom: '2px' }}>
+                  🔥 {meta.label} · {z.sectorName}
+                </div>
+                <div style={{ fontSize: '11px', marginBottom: '4px' }}>
+                  <b>{z.ordersTotal}</b> pedido(s) · <b>{z.storesCount}</b> comercio(s)
+                </div>
+                {z.topStores?.length > 0 && (
+                  <div style={{ fontSize: '11px', color: '#475569', marginBottom: '4px' }}>
+                    {z.topStores.map(s => (
+                      <div key={s.id}>• {s.name} ({s.ordersPeriod})</div>
+                    ))}
+                  </div>
+                )}
+                {z.nearestBase ? (
+                  <div style={{ fontSize: '11px', marginBottom: '6px', color: z.needsBase ? '#EA580C' : '#475569' }}>
+                    Base cercana: <b>{z.nearestBase.base.name}</b> ({z.nearestBase.distanceKm} km)
+                    {z.needsBase && <div style={{ fontWeight: 700 }}>⚠ Sin base cerca (&gt; 1.5 km)</div>}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '11px', marginBottom: '6px', color: '#EA580C', fontWeight: 700 }}>
+                    ⚠ Sin base operativa registrada
+                  </div>
+                )}
+                {onCreateBaseFromHotZone && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateBaseFromHotZone(z)}
+                    style={{ width: '100%', padding: '5px 8px', borderRadius: '8px', background: '#EA580C', color: '#fff', fontSize: '11px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                  >
+                    + Fijar base aquí
+                  </button>
+                )}
+              </div>
+            </Popup>
+          );
+          return (
+            <React.Fragment key={z.id}>
+              {(hotZoneStyle === 'halos' || hotZoneStyle === 'both') && (
+                <Circle
+                  center={[z.centroid.lat, z.centroid.lng]}
+                  radius={z.radiusMeters}
+                  interactive={canInteract && hotZoneStyle === 'halos'}
+                  pathOptions={{
+                    color: meta.color,
+                    weight: 1,
+                    opacity: 0.45,
+                    fillColor: meta.color,
+                    fillOpacity: meta.haloOpacity
+                  }}
+                >
+                  {canInteract && hotZoneStyle === 'halos' && (
+                    <>
+                      <Tooltip sticky>
+                        <span style={{ fontSize: '11px', fontWeight: 800 }}>
+                          🔥 {meta.label} · {z.ordersTotal} ped. / {z.storesCount} tiendas
+                        </span>
+                      </Tooltip>
+                      {renderPopup()}
+                    </>
+                  )}
+                </Circle>
+              )}
+              {(hotZoneStyle === 'squares' || hotZoneStyle === 'both') && (
+                <Rectangle
+                  bounds={z.bounds}
+                  interactive={canInteract}
+                  pathOptions={{
+                    color: meta.color,
+                    weight: z.level === 'peak' ? 2.5 : 1.5,
+                    dashArray: z.level === 'warm' ? '4 4' : undefined,
+                    opacity: 0.85,
+                    fillColor: meta.color,
+                    fillOpacity: meta.fillOpacity
+                  }}
+                >
+                  {canInteract && (
+                    <>
+                      <Tooltip sticky>
+                        <div style={{ fontSize: '11px', fontWeight: 800, lineHeight: 1.35 }}>
+                          <div>🔥 {meta.label} · {z.sectorName}</div>
+                          <div style={{ fontFamily: 'monospace' }}>{z.ordersTotal} ped. · {z.storesCount} tiendas</div>
+                        </div>
+                      </Tooltip>
+                      {renderPopup()}
+                    </>
+                  )}
+                </Rectangle>
+              )}
+            </React.Fragment>
+          );
+        })}
 
         {/* Polígonos guardados con tooltip y medidas resumidas */}
         {polygons.map(p => {
@@ -966,7 +1147,7 @@ export default function CoverageMapCanvas(props) {
           onClose={mapMode !== 'draw' ? onCloseMeasures : null}
         />
       )}
-      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
+      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} showHotZones={showHotZones} hideEmptyHint={Boolean(measureCard)} isDark={isDark} />
     </div>
   );
 }
