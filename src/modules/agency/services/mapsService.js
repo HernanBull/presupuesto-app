@@ -752,3 +752,133 @@ export async function fetchAgencyAlliedStoresWithMetrics(agencyId, days = 30) {
     })
     .sort((a, b) => b.ordersPeriod - a.ordersPeriod || a.name.localeCompare(b.name));
 }
+
+// ==============================================================================
+// MEDIDAS DE REFERENCIA GEOMÉTRICAS POR ZONA (N-S, E-O, DIAGONAL, ÁREA, KM 0)
+// ==============================================================================
+export function computePolygonMetrics(points, referenceBase = null) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const pts = points
+    .map(p => ({ lat: Number(p.lat), lng: Number(p.lng) }))
+    .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  if (pts.length < 2) return null;
+
+  let minLat = pts[0].lat;
+  let maxLat = pts[0].lat;
+  let minLng = pts[0].lng;
+  let maxLng = pts[0].lng;
+  let sumLat = 0;
+  let sumLng = 0;
+
+  pts.forEach(p => {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+    sumLat += p.lat;
+    sumLng += p.lng;
+  });
+
+  const midLat = (minLat + maxLat) / 2;
+  const midLng = (minLng + maxLng) / 2;
+  const northPoint = { lat: maxLat, lng: midLng };
+  const southPoint = { lat: minLat, lng: midLng };
+  const westPoint = { lat: midLat, lng: minLng };
+  const eastPoint = { lat: midLat, lng: maxLng };
+
+  const northSouthKm = Number(haversineKm(northPoint, southPoint).toFixed(2));
+  const eastWestKm = Number(haversineKm(westPoint, eastPoint).toFixed(2));
+
+  // Par de vértices más lejanos (diagonal / tramo más largo dentro de la zona)
+  let maxSpanKm = 0;
+  let farthestPair = [pts[0], pts[1]];
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      const d = haversineKm(pts[i], pts[j]);
+      if (d > maxSpanKm) {
+        maxSpanKm = d;
+        farthestPair = [pts[i], pts[j]];
+      }
+    }
+  }
+  maxSpanKm = Number(maxSpanKm.toFixed(2));
+
+  // Segmentos consecutivos (para mostrar etiqueta por lado al dibujar)
+  const segments = [];
+  let perimeterKm = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = haversineKm(pts[i], pts[i + 1]);
+    perimeterKm += d;
+    segments.push({
+      from: pts[i],
+      to: pts[i + 1],
+      mid: { lat: (pts[i].lat + pts[i + 1].lat) / 2, lng: (pts[i].lng + pts[i + 1].lng) / 2 },
+      distanceKm: Number(d.toFixed(2))
+    });
+  }
+  if (pts.length >= 3) {
+    perimeterKm += haversineKm(pts[pts.length - 1], pts[0]);
+  }
+  perimeterKm = Number(perimeterKm.toFixed(2));
+
+  // Área aproximada en km² (proyección equirectangular local centrada en la zona)
+  let areaKm2 = 0;
+  if (pts.length >= 3) {
+    const cosLat = Math.cos((midLat * Math.PI) / 180);
+    const kmPerDegLat = 111.32;
+    const kmPerDegLng = 111.32 * cosLat;
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const j = (i + 1) % pts.length;
+      const xi = (pts[i].lng - midLng) * kmPerDegLng;
+      const yi = (pts[i].lat - midLat) * kmPerDegLat;
+      const xj = (pts[j].lng - midLng) * kmPerDegLng;
+      const yj = (pts[j].lat - midLat) * kmPerDegLat;
+      sum += xi * yj - xj * yi;
+    }
+    areaKm2 = Number((Math.abs(sum) / 2).toFixed(2));
+  }
+
+  const centroid = { lat: sumLat / pts.length, lng: sumLng / pts.length };
+
+  // Referencia respecto a la base operativa (Km 0)
+  let basePoint = null;
+  let fromBaseKm = null;
+  let farthestFromBaseKm = null;
+  let farthestFromBasePoint = null;
+  const bLat = Number(referenceBase?.lat);
+  const bLng = Number(referenceBase?.lng);
+  if (referenceBase && Number.isFinite(bLat) && Number.isFinite(bLng)) {
+    basePoint = { lat: bLat, lng: bLng };
+    fromBaseKm = Number(haversineKm(basePoint, centroid).toFixed(2));
+    let maxBaseD = -1;
+    pts.forEach(p => {
+      const d = haversineKm(basePoint, p);
+      if (d > maxBaseD) {
+        maxBaseD = d;
+        farthestFromBasePoint = p;
+      }
+    });
+    farthestFromBaseKm = Number(Math.max(0, maxBaseD).toFixed(2));
+  }
+
+  return {
+    northSouthKm,
+    eastWestKm,
+    maxSpanKm,
+    perimeterKm,
+    areaKm2,
+    centroid,
+    northPoint,
+    southPoint,
+    westPoint,
+    eastPoint,
+    farthestPair,
+    segments,
+    basePoint,
+    fromBaseKm,
+    farthestFromBaseKm,
+    farthestFromBasePoint,
+    suggestedKmIncl: Number((Math.max(maxSpanKm, fromBaseKm || 0) || maxSpanKm).toFixed(1))
+  };
+}

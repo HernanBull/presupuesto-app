@@ -5,7 +5,7 @@ import {
 } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { hasGoogleMapsKey, loadGoogleMaps, STORE_PRIORITY_META, findNearestBase } from '../services/mapsService';
+import { hasGoogleMapsKey, loadGoogleMaps, STORE_PRIORITY_META, findNearestBase, computePolygonMetrics } from '../services/mapsService';
 
 const makePin = (bg, label, size = 28) =>
   L.divIcon({
@@ -38,6 +38,14 @@ const vertexIcon = L.divIcon({
   iconSize: [12, 12],
   iconAnchor: [6, 6]
 });
+
+const makeMeasureBadge = (label, bg = '#0F172A', border = '#FFFFFF') =>
+  L.divIcon({
+    className: 'axon-measure-badge',
+    html: `<div style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 6px;border-radius:9999px;background:${bg};color:#fff;font-size:10px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1.5px solid ${border};box-shadow:0 2px 6px rgba(0,0,0,0.28);transform:translate(-50%,-50%);">${label}</div>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0]
+  });
 
 const makeStoreIcon = (priority = 'idle', count = 0) => {
   const meta = STORE_PRIORITY_META[priority] || STORE_PRIORITY_META.idle;
@@ -168,6 +176,8 @@ function GoogleCoverageMap({
   showLive,
   alliedStores = [],
   showStores = false,
+  showMeasures = false,
+  selectedPolygonId = null,
   focusCenter = null,
   pricingMode,
   isDark,
@@ -176,7 +186,8 @@ function GoogleCoverageMap({
   onBaseSelect,
   onPickupDrag,
   onQuoteDrag,
-  onQuoteFromStore
+  onQuoteFromStore,
+  onPolygonSelect
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -267,17 +278,66 @@ function GoogleCoverageMap({
 
     polygons.forEach(p => {
       if (p.active === false || !Array.isArray(p.points) || p.points.length < 3) return;
-      overlaysRef.current.push(new gmaps.Polygon({
+      const isSelected = String(p.id) === String(selectedPolygonId);
+      const polyObj = new gmaps.Polygon({
         map,
         paths: p.points,
         strokeColor: p.color || '#2F81F7',
         strokeOpacity: 0.9,
-        strokeWeight: 2,
+        strokeWeight: isSelected ? 3 : 2,
         fillColor: p.color || '#2F81F7',
-        fillOpacity: 0.22,
-        clickable: false
-      }));
+        fillOpacity: isSelected ? 0.28 : 0.2,
+        clickable: Boolean(onPolygonSelect)
+      });
+      if (onPolygonSelect) {
+        polyObj.addListener('click', () => onPolygonSelect(p.id));
+      }
+      overlaysRef.current.push(polyObj);
     });
+
+    // Ejes de referencia (N-S, E-O, Diagonal, Km 0 -> Centro) en Google Maps
+    const drawGoogleAxes = (pts, colorBase = null) => {
+      const refBase = findNearestBase(
+        { lat: pts.reduce((a, b) => a + Number(b.lat), 0) / pts.length, lng: pts.reduce((a, b) => a + Number(b.lng), 0) / pts.length },
+        bases
+      )?.base || (hub?.lat ? hub : null);
+      const m = computePolygonMetrics(pts, refBase);
+      if (!m) return;
+      const dashLine = (path, color, label) => {
+        overlaysRef.current.push(new gmaps.Polyline({
+          map,
+          path,
+          strokeOpacity: 0,
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95, strokeColor: color, scale: 2.5 }, offset: '0', repeat: '10px' }],
+          clickable: false
+        }));
+        const mid = { lat: (path[0].lat + path[1].lat) / 2, lng: (path[0].lng + path[1].lng) / 2 };
+        overlaysRef.current.push(new gmaps.Marker({
+          map,
+          position: mid,
+          clickable: false,
+          icon: { path: gmaps.SymbolPath.CIRCLE, scale: 0 },
+          label: { text: label, color: '#FFFFFF', fontSize: '10px', fontWeight: '700', className: 'px-1' }
+        }));
+      };
+      dashLine([m.northPoint, m.southPoint], '#2563EB', `↕ ${m.northSouthKm} km`);
+      dashLine([m.westPoint, m.eastPoint], '#059669', `↔ ${m.eastWestKm} km`);
+      if (pts.length >= 3) {
+        dashLine(m.farthestPair, '#EA580C', `↗ ${m.maxSpanKm} km`);
+      }
+      if (m.basePoint && m.fromBaseKm !== null) {
+        dashLine([m.basePoint, m.centroid], colorBase || '#64748B', `Km0 → ${m.fromBaseKm} km`);
+      }
+    };
+
+    if (mapMode === 'draw' && drawingPoints.length >= 2) {
+      drawGoogleAxes(drawingPoints);
+    } else if (showMeasures) {
+      const targetPoly = polygons.find(p => String(p.id) === String(selectedPolygonId)) || polygons.find(p => p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+      if (targetPoly && targetPoly.points?.length >= 3) {
+        drawGoogleAxes(targetPoly.points);
+      }
+    }
 
     if (Array.isArray(routePath) && routePath.length >= 2) {
       overlaysRef.current.push(new gmaps.Polyline({
@@ -407,7 +467,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, showMeasures, selectedPolygonId, pricingMode]);
 
   useEffect(() => {
     const target = focusCenter || hub;
@@ -438,6 +498,8 @@ export default function CoverageMapCanvas(props) {
     showLive = false,
     alliedStores = [],
     showStores = false,
+    showMeasures = false,
+    selectedPolygonId = null,
     focusCenter = null,
     pricingMode = 'polygons',
     isDark = false,
@@ -446,7 +508,8 @@ export default function CoverageMapCanvas(props) {
     onBaseSelect,
     onPickupDrag,
     onQuoteDrag,
-    onQuoteFromStore
+    onQuoteFromStore,
+    onPolygonSelect
   } = props;
 
   const useGoogle = hasGoogleMapsKey();
@@ -498,31 +561,103 @@ export default function CoverageMapCanvas(props) {
               />
             ))}
 
-        {/* Polígonos guardados con tooltip */}
+        {/* Polígonos guardados con tooltip y medidas resumidas */}
         {polygons.map(p => {
           if (p.active === false || !Array.isArray(p.points) || p.points.length < 3) return null;
+          const isSelected = String(p.id) === String(selectedPolygonId);
+          const pm = computePolygonMetrics(p.points);
           return (
             <Polygon
               key={p.id}
               positions={p.points.map(pt => [pt.lat, pt.lng])}
               pathOptions={{
                 color: p.color || '#2F81F7',
-                weight: 2,
+                weight: isSelected ? 3 : 2,
                 fillColor: p.color || '#2F81F7',
-                fillOpacity: 0.22
+                fillOpacity: isSelected ? 0.3 : 0.2
+              }}
+              eventHandlers={{
+                click: () => { if (onPolygonSelect) onPolygonSelect(p.id); }
               }}
             >
               <Tooltip sticky>
-                <div style={{ fontSize: '11px', fontWeight: 700 }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, lineHeight: 1.35 }}>
                   <div>{p.name}</div>
                   <div style={{ fontFamily: 'monospace' }}>
                     🏍 ${Number(p.moto_price || 0).toFixed(2)} · 🚗 ${Number(p.car_price || 0).toFixed(2)}
                   </div>
+                  {pm && (
+                    <div style={{ fontSize: '10px', opacity: 0.85, fontFamily: 'monospace' }}>
+                      ↕ {pm.northSouthKm}km · ↔ {pm.eastWestKm}km · ↗ {pm.maxSpanKm}km
+                    </div>
+                  )}
                 </div>
               </Tooltip>
             </Polygon>
           );
         })}
+
+        {/* Ejes de referencia visual N-S, E-O, Diagonal y Km 0 -> Centro */}
+        {(() => {
+          let activePts = null;
+          if (mapMode === 'draw' && drawingPoints.length >= 2) {
+            activePts = drawingPoints;
+          } else if (showMeasures) {
+            const targetPoly = polygons.find(p => String(p.id) === String(selectedPolygonId))
+              || polygons.find(p => p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+            if (targetPoly && Array.isArray(targetPoly.points) && targetPoly.points.length >= 3) {
+              activePts = targetPoly.points;
+            }
+          }
+          if (!activePts) return null;
+          const approxCenter = {
+            lat: activePts.reduce((a, b) => a + Number(b.lat), 0) / activePts.length,
+            lng: activePts.reduce((a, b) => a + Number(b.lng), 0) / activePts.length
+          };
+          const refBase = findNearestBase(approxCenter, bases)?.base || (hub?.lat ? hub : null);
+          const m = computePolygonMetrics(activePts, refBase);
+          if (!m) return null;
+          const midPt = (a, b) => [(Number(a.lat) + Number(b.lat)) / 2, (Number(a.lng) + Number(b.lng)) / 2];
+          return (
+            <>
+              {/* Eje Norte - Sur */}
+              <Polyline
+                positions={[[m.northPoint.lat, m.northPoint.lng], [m.southPoint.lat, m.southPoint.lng]]}
+                pathOptions={{ color: '#2563EB', weight: 2, dashArray: '5 5', opacity: 0.9 }}
+              />
+              <Marker position={midPt(m.northPoint, m.southPoint)} interactive={false} icon={makeMeasureBadge(`↕ ${m.northSouthKm} km`, '#2563EB')} />
+
+              {/* Eje Este - Oeste */}
+              <Polyline
+                positions={[[m.westPoint.lat, m.westPoint.lng], [m.eastPoint.lat, m.eastPoint.lng]]}
+                pathOptions={{ color: '#059669', weight: 2, dashArray: '5 5', opacity: 0.9 }}
+              />
+              <Marker position={midPt(m.westPoint, m.eastPoint)} interactive={false} icon={makeMeasureBadge(`↔ ${m.eastWestKm} km`, '#059669')} />
+
+              {/* Diagonal / tramo más largo dentro de la zona */}
+              {activePts.length >= 3 && (
+                <>
+                  <Polyline
+                    positions={[[m.farthestPair[0].lat, m.farthestPair[0].lng], [m.farthestPair[1].lat, m.farthestPair[1].lng]]}
+                    pathOptions={{ color: '#EA580C', weight: 2.2, dashArray: '3 5', opacity: 0.9 }}
+                  />
+                  <Marker position={midPt(m.farthestPair[0], m.farthestPair[1])} interactive={false} icon={makeMeasureBadge(`↗ ${m.maxSpanKm} km`, '#EA580C')} />
+                </>
+              )}
+
+              {/* Línea de referencia Km 0 (Base más cercana) -> Centro de la zona */}
+              {m.basePoint && m.fromBaseKm !== null && (
+                <>
+                  <Polyline
+                    positions={[[m.basePoint.lat, m.basePoint.lng], [m.centroid.lat, m.centroid.lng]]}
+                    pathOptions={{ color: '#475569', weight: 2, dashArray: '6 4', opacity: 0.85 }}
+                  />
+                  <Marker position={midPt(m.basePoint, m.centroid)} interactive={false} icon={makeMeasureBadge(`Km 0 → ${m.fromBaseKm} km`, '#334155')} />
+                </>
+              )}
+            </>
+          );
+        })()}
 
         {/* Ruta real calle por calle (OSRM / Google Routes API) */}
         {Array.isArray(routePath) && routePath.length >= 2 && (
@@ -538,13 +673,21 @@ export default function CoverageMapCanvas(props) {
           </>
         )}
 
-        {/* Borrador de polígono en dibujo */}
+        {/* Borrador de polígono en dibujo con etiqueta de distancia por tramo */}
         {drawingPoints.length > 0 && (
           <>
             <Polyline
               positions={drawingPoints.map(pt => [pt.lat, pt.lng])}
               pathOptions={{ color: '#2F81F7', weight: 2.5, dashArray: '5 5' }}
             />
+            {drawingPoints.length >= 2 && computePolygonMetrics(drawingPoints)?.segments.map((seg, i) => (
+              <Marker
+                key={`seg-${i}`}
+                position={[seg.mid.lat, seg.mid.lng]}
+                interactive={false}
+                icon={makeMeasureBadge(`${seg.distanceKm} km`, '#1E293B')}
+              />
+            ))}
             {drawingPoints.map((pt, idx) => (
               <Marker key={idx} position={[pt.lat, pt.lng]} icon={vertexIcon} />
             ))}
