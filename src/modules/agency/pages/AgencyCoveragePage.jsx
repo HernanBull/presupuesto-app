@@ -4,7 +4,7 @@ import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
   Navigation, CheckCircle2, AlertTriangle, Undo2,
   Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles,
-  Users, MessageCircle, Lock, X
+  Users, MessageCircle, Lock, X, Store
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
@@ -14,13 +14,16 @@ import {
   COVERAGE_TEMPLATES,
   RING_COLORS,
   BASE_COLORS,
+  STORE_PRIORITY_META,
   extractAgencyBases,
+  findNearestBase,
   hasGoogleMapsKey,
   searchAddressSuggestions,
   resolveSuggestionCoords,
   computeRouteDistance,
   quoteDeliveryFromConfig,
   fetchLiveAgencyTracking,
+  fetchAgencyAlliedStoresWithMetrics,
   saveAgencyCoverage
 } from '../services/mapsService';
 import { fetchBcvRate, fetchAgencyDrivers, formatWhatsAppUrl } from '../services/agencyService';
@@ -67,6 +70,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [showLive, setShowLive] = useState(false);
   const [liveTrips, setLiveTrips] = useState([]);
 
+  // Capa de Tiendas Aliadas con prioridad por volumen de pedidos
+  const [showStores, setShowStores] = useState(false);
+  const [storeDays, setStoreDays] = useState(30); // 1 | 7 | 30
+  const [storePriorityFilter, setStorePriorityFilter] = useState('all'); // 'all' | 'high' | 'medium' | 'low' | 'idle'
+  const [alliedStores, setAlliedStores] = useState([]);
+  const [loadingStores, setLoadingStores] = useState(false);
+  const [focusCenter, setFocusCenter] = useState(null);
+
   // Dibujo de polígonos
   const [drawingPoints, setDrawingPoints] = useState([]);
   const [zoneDraft, setZoneDraft] = useState({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: '#2F81F7' });
@@ -111,6 +122,41 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     const t = setInterval(loadLive, 20000);
     return () => clearInterval(t);
   }, [showLive, agency?.id]);
+
+  // Cargar tiendas aliadas y métricas cuando se activa la capa Tiendas
+  useEffect(() => {
+    if (!showStores || !agency?.id) return;
+    const loadStores = async () => {
+      setLoadingStores(true);
+      try {
+        const list = await fetchAgencyAlliedStoresWithMetrics(agency.id, storeDays);
+        setAlliedStores(list);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoadingStores(false);
+      }
+    };
+    loadStores();
+  }, [showStores, storeDays, agency?.id]);
+
+  const filteredStores = alliedStores.filter(s =>
+    storePriorityFilter === 'all' || s.priority === storePriorityFilter
+  );
+  const storesWithGpsCount = alliedStores.filter(s => s.lat != null && s.lng != null).length;
+  const storesNoGpsCount = alliedStores.length - storesWithGpsCount;
+
+  const handleQuoteFromStore = (store) => {
+    if (store.lat == null || store.lng == null) return;
+    setQuoteMode('a2b');
+    setMapMode('quote');
+    setPickupPoint({ lat: store.lat, lng: store.lng });
+    setQuotePoint(null);
+    setRouteInfo(null);
+    setRoutePath([]);
+    setFocusCenter({ lat: store.lat, lng: store.lng });
+    toast.success(`Tienda "${store.name}" fijada como recogida (A). Ahora toca el destino ($).`);
+  };
 
   // Calcular cotización derivada reactivamente cuando cambian recargos, anillos o polígonos
   const quoteResult = routeInfo && quotePoint
@@ -170,6 +216,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     const coords = await resolveSuggestionCoords(s);
     if (!coords) return toast.error('No se pudo obtener coordenadas.');
     setHub(coords);
+    setFocusCenter(null);
     setSuggestions([]);
     setSearchQuery('');
     if (quotePoint && quoteMode === 'hub') runRouteQuote(coords, quotePoint);
@@ -434,6 +481,16 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             })}
             <button
               type="button"
+              onClick={() => setShowStores(v => !v)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                showStores ? 'bg-orange-600 text-white border-orange-600' : sub
+              }`}
+            >
+              <Store size={14} />
+              <span>Tiendas</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowLive(v => !v)}
               className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                 showLive ? 'bg-emerald-600 text-white border-emerald-600' : sub
@@ -489,6 +546,51 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </span>
           </div>
         </div>
+
+        {/* Barra de filtros de Tiendas Aliadas */}
+        {showStores && (
+          <div className={`border rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${sub}`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold flex items-center gap-1.5 mr-1">
+                <Store size={14} className="text-orange-500" />
+                {loadingStores ? 'Cargando...' : `${storesWithGpsCount} en mapa${storesNoGpsCount > 0 ? ` · ${storesNoGpsCount} sin GPS` : ''}`}
+              </span>
+              {[
+                { d: 1, label: 'Hoy' },
+                { d: 7, label: '7d' },
+                { d: 30, label: '30d' }
+              ].map(p => (
+                <button
+                  key={p.d}
+                  type="button"
+                  onClick={() => setStoreDays(p.d)}
+                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer ${storeDays === p.d ? 'bg-[#2F81F7] text-white' : card}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { id: 'all', label: 'Todas' },
+                { id: 'high', label: 'Alta' },
+                { id: 'medium', label: 'Media' },
+                { id: 'low', label: 'Baja' }
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStorePriorityFilter(f.id)}
+                  className={`px-2 py-1 rounded-lg font-bold cursor-pointer border ${
+                    storePriorityFilter === f.id ? 'bg-orange-600 text-white border-orange-600' : `${card} ${muted}`
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Barra de estado En Vivo On-Time */}
         {showLive && (
@@ -595,10 +697,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           quoteMode={quoteMode}
           liveTrips={liveTrips}
           showLive={showLive}
+          alliedStores={filteredStores}
+          showStores={showStores}
+          focusCenter={focusCenter}
           pricingMode={pricingMode}
           mapMode={mapMode}
           isDark={isDark}
           onMapClick={handleMapClick}
+          onQuoteFromStore={handleQuoteFromStore}
           onBaseSelect={(id) => setSelectedBaseId(id)}
           onBaseDrag={(id, p) => {
             setBases(prev => prev.map(b => (b.id === id ? { ...b, lat: p.lat, lng: p.lng } : b)));
@@ -688,6 +794,89 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
       </div>
+
+      {/* Ranking de Tiendas Aliadas (visible cuando Tiendas está activo) */}
+      {showStores && (
+        <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+                <Store size={16} className="text-orange-500" />
+                <span>Ranking de Tiendas Aliadas ({filteredStores.length})</span>
+              </h2>
+              <p className={`text-xs mt-0.5 ${muted}`}>
+                Ordenadas por volumen de pedidos ({storeDays === 1 ? 'Hoy' : `últimos ${storeDays} días`}) para posicionar mejor tus bases.
+              </p>
+            </div>
+          </div>
+          {loadingStores ? (
+            <div className="py-6 text-center"><Loader2 size={22} className="animate-spin mx-auto text-blue-500" /></div>
+          ) : filteredStores.length === 0 ? (
+            <p className={`text-xs py-5 text-center ${muted}`}>
+              No hay tiendas aliadas registradas para este filtro todavía.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {filteredStores.map(s => {
+                const meta = STORE_PRIORITY_META[s.priority] || STORE_PRIORITY_META.idle;
+                const hasGps = s.lat != null && s.lng != null;
+                const nearest = hasGps ? findNearestBase({ lat: s.lat, lng: s.lng }, bases) : null;
+                const farAlert = s.priority === 'high' && nearest && nearest.distanceKm > 3;
+                const waUrl = formatWhatsAppUrl(s.phone, `Hola ${s.name}, te escribo desde la agencia ${agency?.name}.`);
+                return (
+                  <div key={s.id} className={`border rounded-xl p-3.5 flex flex-col justify-between gap-2.5 ${sub}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm truncate">{s.name}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+                        <p className={`text-[11px] mt-0.5 ${muted}`}>
+                          <b>{s.ordersPeriod}</b> pedido(s) en período · Hoy: <b>{s.ordersToday}</b>
+                        </p>
+                        {!hasGps ? (
+                          <p className="text-[11px] text-amber-500 font-semibold mt-0.5">Sin ubicación GPS cargada</p>
+                        ) : nearest ? (
+                          <p className={`text-[11px] mt-0.5 ${farAlert ? 'text-orange-500 font-bold' : muted}`}>
+                            Base cercana: <b>{nearest.base.name}</b> ({nearest.distanceKm} km){farAlert ? ' — ¡Considera base cerca!' : ''}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {hasGps && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => { setFocusCenter({ lat: s.lat, lng: s.lng }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${card}`}
+                          >
+                            Ver en mapa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuoteFromStore(s)}
+                            className="px-2.5 py-1 rounded-lg bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Cotizar desde A
+                          </button>
+                        </>
+                      )}
+                      {waUrl && (
+                        <a href={waUrl} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-[11px] font-bold inline-flex items-center gap-1">
+                          <MessageCircle size={12} /> WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bases / Puntos de Reunión con Color y Motorizados Asignados */}
       <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>

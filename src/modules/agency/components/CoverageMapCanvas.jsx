@@ -5,7 +5,7 @@ import {
 } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { hasGoogleMapsKey, loadGoogleMaps } from '../services/mapsService';
+import { hasGoogleMapsKey, loadGoogleMaps, STORE_PRIORITY_META, findNearestBase } from '../services/mapsService';
 
 const makePin = (bg, label, size = 28) =>
   L.divIcon({
@@ -39,6 +39,21 @@ const vertexIcon = L.divIcon({
   iconAnchor: [6, 6]
 });
 
+const makeStoreIcon = (priority = 'idle', count = 0) => {
+  const meta = STORE_PRIORITY_META[priority] || STORE_PRIORITY_META.idle;
+  const size = meta.size;
+  const halo = priority === 'high' ? `0 0 0 6px ${meta.color}30,` : '';
+  return L.divIcon({
+    className: 'axon-store-pin',
+    html: `<div style="position:relative;width:${size}px;height:${size}px;border-radius:10px;background:${meta.color};border:2.5px solid #fff;box-shadow:${halo}0 3px 10px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;color:#fff;font-size:${Math.round(size * 0.48)}px;">
+      🏪
+      ${count > 0 ? `<span style="position:absolute;top:-7px;right:-7px;min-width:17px;height:17px;padding:0 4px;border-radius:9999px;background:#0F172A;color:#fff;font-size:9px;font-weight:900;border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;">${count}</span>` : ''}
+    </div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2]
+  });
+};
+
 const makeLiveIcon = (slaStatus) => {
   const color = slaStatus === 'late' ? '#F85149' : slaStatus === 'warning' ? '#D29922' : '#10B981';
   return L.divIcon({
@@ -68,7 +83,7 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
-function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, isDark }) {
+function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, showStores, isDark }) {
   const bg = isDark
     ? 'bg-[#161B22]/90 border-[#30363D] text-[#E6EDF3]'
     : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
@@ -85,8 +100,17 @@ function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, isDark })
         </div>
       ) : (
         <div className="space-y-1.5">
-          {bases.length > 0 && (
+          {showStores && (
             <div className="space-y-1">
+              <p className="font-black uppercase tracking-wider text-[10px]">Prioridad de Tiendas</p>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#EA580C]" /> Alta (VIP)</div>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#2563EB]" /> Media</div>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#059669]" /> Baja</div>
+              <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded bg-[#64748B]" /> Sin mov.</div>
+            </div>
+          )}
+          {bases.length > 0 && (
+            <div className={`space-y-1 ${showStores ? 'pt-1 border-t border-inherit' : ''}`}>
               <p className="font-black uppercase tracking-wider text-[10px]">Bases / Puntos de Reunión</p>
               {bases.slice(0, 5).map(b => (
                 <div key={b.id} className="flex items-center justify-between gap-2">
@@ -118,7 +142,7 @@ function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, isDark })
                 ))}
             </div>
           )}
-          {bases.length === 0 && !((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0) && (
+          {!showStores && bases.length === 0 && !((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0) && (
             <p className={muted}>Pulsa <b>+ Base</b> para fijar puntos de reunión o <b>Dibujar Zona</b>.</p>
           )}
         </div>
@@ -142,13 +166,17 @@ function GoogleCoverageMap({
   mapMode = 'explore',
   liveTrips,
   showLive,
+  alliedStores = [],
+  showStores = false,
+  focusCenter = null,
   pricingMode,
   isDark,
   onMapClick,
   onBaseDrag,
   onBaseSelect,
   onPickupDrag,
-  onQuoteDrag
+  onQuoteDrag,
+  onQuoteFromStore
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -325,6 +353,50 @@ function GoogleCoverageMap({
       overlaysRef.current.push(qMarker);
     }
 
+    if (showStores) {
+      const iw = new gmaps.InfoWindow();
+      (alliedStores || []).forEach(s => {
+        if (s.lat == null || s.lng == null) return;
+        const meta = STORE_PRIORITY_META[s.priority] || STORE_PRIORITY_META.idle;
+        const nearest = findNearestBase({ lat: s.lat, lng: s.lng }, bases);
+        const farAlert = s.priority === 'high' && nearest && nearest.distanceKm > 3;
+        const marker = new gmaps.Marker({
+          map,
+          position: { lat: s.lat, lng: s.lng },
+          title: `${s.name} · ${s.ordersPeriod} pedido(s) (${meta.label})`,
+          icon: {
+            path: gmaps.SymbolPath.CIRCLE,
+            scale: s.priority === 'high' ? 11 : s.priority === 'medium' ? 9 : 7,
+            fillColor: meta.color,
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2
+          }
+        });
+        marker.addListener('click', () => {
+          const btnId = `axon-q-${String(s.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+          const esc = (v) => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          iw.setContent(
+            `<div style="font-size:12px;min-width:185px;line-height:1.45;color:#1F2328">` +
+            `<div style="font-weight:900;margin-bottom:2px">${esc(s.name)}</div>` +
+            (s.address ? `<div style="color:#64748B;font-size:11px;margin-bottom:4px">${esc(s.address)}</div>` : '') +
+            `<div style="font-size:11px;margin-bottom:4px">Prioridad: <b style="color:${meta.color}">${meta.label}</b> · <b>${s.ordersPeriod}</b> ped. (Hoy: ${s.ordersToday})</div>` +
+            (nearest ? `<div style="font-size:11px;margin-bottom:6px;color:${farAlert ? '#EA580C' : '#475569'}">Base cercana: <b>${esc(nearest.base.name)}</b> (${nearest.distanceKm} km)${farAlert ? '<div style="font-weight:700">⚠️ Lejos de tus bases (&gt; 3 km)</div>' : ''}</div>` : '') +
+            (onQuoteFromStore ? `<button id="${btnId}" type="button" style="width:100%;padding:5px 8px;border-radius:8px;background:#2563EB;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer">Cotizar desde esta tienda</button>` : '') +
+            `</div>`
+          );
+          iw.open(map, marker);
+          if (onQuoteFromStore) {
+            gmaps.event.addListenerOnce(iw, 'domready', () => {
+              const btn = document.getElementById(btnId);
+              if (btn) btn.onclick = () => { iw.close(); onQuoteFromStore(s); };
+            });
+          }
+        });
+        overlaysRef.current.push(marker);
+      });
+    }
+
     if (showLive) {
       (liveTrips || []).forEach(t => {
         if (!t.location) return;
@@ -335,13 +407,14 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, pricingMode]);
 
   useEffect(() => {
-    if (mapRef.current && hub?.lat && hub?.lng) {
-      mapRef.current.panTo({ lat: hub.lat, lng: hub.lng });
+    const target = focusCenter || hub;
+    if (mapRef.current && target?.lat && target?.lng) {
+      mapRef.current.panTo({ lat: target.lat, lng: target.lng });
     }
-  }, [hub?.lat, hub?.lng]);
+  }, [focusCenter?.lat, focusCenter?.lng, hub?.lat, hub?.lng]);
 
   return <div ref={containerRef} className="w-full h-full rounded-2xl" />;
 }
@@ -363,13 +436,17 @@ export default function CoverageMapCanvas(props) {
     mapMode = 'explore',
     liveTrips = [],
     showLive = false,
+    alliedStores = [],
+    showStores = false,
+    focusCenter = null,
     pricingMode = 'polygons',
     isDark = false,
     onMapClick,
     onBaseDrag,
     onBaseSelect,
     onPickupDrag,
-    onQuoteDrag
+    onQuoteDrag,
+    onQuoteFromStore
   } = props;
 
   const useGoogle = hasGoogleMapsKey();
@@ -378,7 +455,7 @@ export default function CoverageMapCanvas(props) {
     return (
       <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative">
         <GoogleCoverageMap {...props} />
-        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
+        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} isDark={isDark} />
       </div>
     );
   }
@@ -392,7 +469,7 @@ export default function CoverageMapCanvas(props) {
       <MapContainer center={[hub.lat, hub.lng]} zoom={13} className="w-full h-full" scrollWheelZoom={true}>
         <TileLayer url={tileUrl} attribution="&copy; OpenStreetMap" />
         <LeafletClickHandler onMapClick={onMapClick} />
-        <LeafletRecenter center={hub} />
+        <LeafletRecenter center={focusCenter || hub} />
 
         {/* Radio máximo (solo visible cuando se usan anillos) */}
         {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) && (
@@ -557,6 +634,48 @@ export default function CoverageMapCanvas(props) {
           </Marker>
         )}
 
+        {/* Capa de Tiendas Aliadas con prioridad por volumen de pedidos */}
+        {showStores && (alliedStores || []).map(s => {
+          if (s.lat == null || s.lng == null) return null;
+          const meta = STORE_PRIORITY_META[s.priority] || STORE_PRIORITY_META.idle;
+          const nearest = findNearestBase({ lat: s.lat, lng: s.lng }, bases);
+          const farAlert = s.priority === 'high' && nearest && nearest.distanceKm > 3;
+          return (
+            <Marker key={s.id} position={[s.lat, s.lng]} icon={makeStoreIcon(s.priority, s.ordersPeriod)}>
+              <Tooltip direction="top" offset={[0, -18]}>
+                <div style={{ fontSize: '11px', fontWeight: 800 }}>
+                  {s.name} · {s.ordersPeriod} ped. ({meta.label})
+                </div>
+              </Tooltip>
+              <Popup>
+                <div style={{ fontSize: '12px', minWidth: '185px', lineHeight: 1.45 }}>
+                  <div style={{ fontWeight: 900, marginBottom: '2px' }}>{s.name}</div>
+                  {s.address && <div style={{ color: '#64748B', fontSize: '11px', marginBottom: '4px' }}>{s.address}</div>}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px' }}>
+                    <span>Prioridad: <b style={{ color: meta.color }}>{meta.label}</b></span>
+                    <span><b>{s.ordersPeriod}</b> ped. (Hoy: {s.ordersToday})</span>
+                  </div>
+                  {nearest && (
+                    <div style={{ fontSize: '11px', marginBottom: '6px', color: farAlert ? '#EA580C' : '#475569' }}>
+                      Base cercana: <b>{nearest.base.name}</b> ({nearest.distanceKm} km)
+                      {farAlert && <div style={{ fontWeight: 700 }}>⚠️ Lejos de tus bases (&gt; 3 km)</div>}
+                    </div>
+                  )}
+                  {onQuoteFromStore && (
+                    <button
+                      type="button"
+                      onClick={() => onQuoteFromStore(s)}
+                      style={{ width: '100%', padding: '5px 8px', borderRadius: '8px', background: '#2563EB', color: '#fff', fontSize: '11px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                    >
+                      Cotizar desde esta tienda
+                    </button>
+                  )}
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
+
         {/* Capa en vivo On-Time (viajes con GPS) */}
         {showLive && (liveTrips || []).map(t => {
           if (!t.location) return null;
@@ -575,7 +694,7 @@ export default function CoverageMapCanvas(props) {
         })}
       </MapContainer>
 
-      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
+      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} showStores={showStores} isDark={isDark} />
     </div>
   );
 }

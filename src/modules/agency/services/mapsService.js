@@ -545,3 +545,179 @@ export async function saveAgencyCoverage(agencyId, payload) {
   if (error) throw error;
   return data;
 }
+
+// ==============================================================================
+// CAPA DE TIENDAS ALIADAS Y PRIORIDAD DE PEDIDOS EN EL MAPA
+// ==============================================================================
+export const STORE_PRIORITY_META = {
+  high: {
+    id: 'high',
+    label: 'Alta',
+    color: '#EA580C',
+    size: 32,
+    badgeClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30'
+  },
+  medium: {
+    id: 'medium',
+    label: 'Media',
+    color: '#2563EB',
+    size: 27,
+    badgeClass: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30'
+  },
+  low: {
+    id: 'low',
+    label: 'Baja',
+    color: '#059669',
+    size: 23,
+    badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+  },
+  idle: {
+    id: 'idle',
+    label: 'Sin mov.',
+    color: '#64748B',
+    size: 21,
+    badgeClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30'
+  }
+};
+
+export function classifyStorePriority(count, days = 30) {
+  const n = Number(count) || 0;
+  if (n <= 0) return 'idle';
+  if (days <= 1) {
+    if (n >= 5) return 'high';
+    if (n >= 2) return 'medium';
+    return 'low';
+  }
+  if (days <= 7) {
+    if (n >= 10) return 'high';
+    if (n >= 3) return 'medium';
+    return 'low';
+  }
+  if (n >= 20) return 'high';
+  if (n >= 5) return 'medium';
+  return 'low';
+}
+
+export function findNearestBase(point, bases = []) {
+  if (!point || !Array.isArray(bases) || bases.length === 0) return null;
+  let best = null;
+  for (const b of bases) {
+    const bLat = Number(b.lat);
+    const bLng = Number(b.lng);
+    if (!Number.isFinite(bLat) || !Number.isFinite(bLng)) continue;
+    const dist = haversineKm(point, { lat: bLat, lng: bLng });
+    if (!best || dist < best.distanceKm) {
+      best = { base: b, distanceKm: Number(dist.toFixed(2)) };
+    }
+  }
+  return best;
+}
+
+function extractWorkspaceGps(ws) {
+  const cfg = typeof ws?.config === 'string'
+    ? (() => { try { return JSON.parse(ws.config); } catch { return {}; } })()
+    : (ws?.config || {});
+
+  const lat = ws?.latitude ?? cfg?.location?.lat ?? cfg?.expediente?.gps?.lat;
+  const lng = ws?.longitude ?? cfg?.location?.lng ?? cfg?.expediente?.gps?.lng;
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (Number.isFinite(numLat) && Number.isFinite(numLng) && numLat !== 0 && numLng !== 0) {
+    return {
+      lat: numLat,
+      lng: numLng,
+      address: ws?.map_address || cfg?.location?.address || cfg?.address || cfg?.expediente?.address || '',
+      phone: cfg?.expediente?.whatsapp || cfg?.expediente?.phone || cfg?.contact?.phone || '',
+      displayName: cfg?.expediente?.storeName || ws?.name || 'Comercio Aliado'
+    };
+  }
+  return {
+    lat: null,
+    lng: null,
+    address: ws?.map_address || cfg?.location?.address || cfg?.address || cfg?.expediente?.address || '',
+    phone: cfg?.expediente?.whatsapp || cfg?.expediente?.phone || cfg?.contact?.phone || '',
+    displayName: cfg?.expediente?.storeName || ws?.name || 'Comercio Aliado'
+  };
+}
+
+export async function fetchAgencyAlliedStoresWithMetrics(agencyId, days = 30) {
+  if (!agencyId) return [];
+
+  const now = new Date();
+  const periodStart = new Date(now.getTime() - (Math.max(1, days) * 86400000));
+  if (days <= 1) {
+    periodStart.setTime(now.getTime());
+    periodStart.setHours(0, 0, 0, 0);
+  }
+  const todayStart = new Date(now.getTime());
+  todayStart.setHours(0, 0, 0, 0);
+
+  // 1. Consultar órdenes de delivery de esta agencia en el período
+  let orders = [];
+  try {
+    const { data: ordData } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('workspace_id, pickup_store_name, date, order_type, delivery_driver_id, delivery_telegram_status')
+      .eq('agency_id', agencyId)
+      .gte('date', periodStart.toISOString());
+    orders = (ordData || []).filter(o => {
+      const isPos = (o.order_type || '').toLowerCase() === 'pos' && !o.delivery_driver_id && (!o.delivery_telegram_status || o.delivery_telegram_status === 'idle');
+      return !isPos;
+    });
+  } catch {}
+
+  const periodCounts = {};
+  const todayCounts = {};
+  const orderWsIds = new Set();
+  orders.forEach(o => {
+    if (!o.workspace_id) return;
+    orderWsIds.add(o.workspace_id);
+    periodCounts[o.workspace_id] = (periodCounts[o.workspace_id] || 0) + 1;
+    if (o.date && new Date(o.date) >= todayStart) {
+      todayCounts[o.workspace_id] = (todayCounts[o.workspace_id] || 0) + 1;
+    }
+  });
+
+  // 2. Consultar comercios vinculados (default_agency_id) + los que enviaron pedidos
+  const wsMap = {};
+  try {
+    const { data: linkedWs, error: lErr } = await supabase
+      .from('workspaces')
+      .select('id, name, map_address, latitude, longitude, config, default_agency_id')
+      .eq('default_agency_id', agencyId);
+    if (!lErr && linkedWs) {
+      linkedWs.forEach(w => { wsMap[w.id] = w; });
+    }
+  } catch {}
+
+  const missingIds = Array.from(orderWsIds).filter(id => !wsMap[id]);
+  if (missingIds.length > 0) {
+    try {
+      const { data: extraWs } = await supabase
+        .from('workspaces')
+        .select('id, name, map_address, latitude, longitude, config')
+        .in('id', missingIds);
+      (extraWs || []).forEach(w => { wsMap[w.id] = w; });
+    } catch {}
+  }
+
+  return Object.values(wsMap)
+    .map(ws => {
+      const info = extractWorkspaceGps(ws);
+      const ordersPeriod = periodCounts[ws.id] || 0;
+      const ordersToday = todayCounts[ws.id] || 0;
+      const priority = classifyStorePriority(ordersPeriod, days);
+      return {
+        id: ws.id,
+        name: info.displayName,
+        address: info.address,
+        phone: info.phone,
+        lat: info.lat,
+        lng: info.lng,
+        ordersPeriod,
+        ordersToday,
+        priority
+      };
+    })
+    .sort((a, b) => b.ordersPeriod - a.ordersPeriod || a.name.localeCompare(b.name));
+}
