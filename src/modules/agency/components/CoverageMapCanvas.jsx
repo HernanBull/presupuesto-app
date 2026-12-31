@@ -15,7 +15,21 @@ const makePin = (bg, label, size = 28) =>
     iconAnchor: [size / 2, size / 2]
   });
 
-const hubIcon = makePin('#0969DA', 'B', 30);
+// Puntero tipo gota de color personalizado para cada Base / Punto de Reunión (sin letra "B")
+const makeBasePointer = (color = '#2563EB', isSelected = false, count = 0) =>
+  L.divIcon({
+    className: 'axon-base-pointer',
+    html: `<div style="position:relative;width:30px;height:38px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.35));transform:${isSelected ? 'scale(1.16)' : 'scale(1)'};transition:transform 150ms;">
+      <svg viewBox="0 0 24 30" width="30" height="38" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 0C5.37 0 0 5.37 0 12c0 8.5 12 18 12 18s12-9.5 12-18C24 5.37 18.63 0 12 0z" fill="${color}" stroke="#FFFFFF" stroke-width="${isSelected ? '2.4' : '1.8'}"/>
+        <circle cx="12" cy="11.5" r="4.8" fill="#FFFFFF"/>
+      </svg>
+      ${count > 0 ? `<span style="position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:9999px;background:#0F172A;color:#fff;font-size:9px;font-weight:900;border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;">${count}</span>` : ''}
+    </div>`,
+    iconSize: [30, 38],
+    iconAnchor: [15, 36]
+  });
+
 const pickupIcon = makePin('#D29922', 'A', 28);
 const destIcon = makePin('#1A7F37', '$', 28);
 const vertexIcon = L.divIcon({
@@ -54,14 +68,14 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
-function MapFloatingLegend({ rings, pricingMode, showLive, isDark }) {
+function MapFloatingLegend({ rings, bases = [], pricingMode, showLive, isDark }) {
   const bg = isDark
     ? 'bg-[#161B22]/90 border-[#30363D] text-[#E6EDF3]'
     : 'bg-white/95 border-[#D0D7DE] text-[#1F2328]';
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
 
   return (
-    <div className={`absolute bottom-3 left-3 z-[400] border rounded-xl px-3 py-2 backdrop-blur-md shadow-lg text-[11px] max-w-[230px] pointer-events-auto ${bg}`}>
+    <div className={`absolute bottom-3 left-3 z-[400] border rounded-xl px-3 py-2 backdrop-blur-md shadow-lg text-[11px] max-w-[235px] pointer-events-auto ${bg}`}>
       {showLive ? (
         <div className="space-y-1">
           <p className="font-black uppercase tracking-wider text-[10px] mb-1">Semáforo On-Time</p>
@@ -69,26 +83,45 @@ function MapFloatingLegend({ rings, pricingMode, showLive, isDark }) {
           <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Atención (25–40 min)</div>
           <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Retrasado (&gt; 40 min)</div>
         </div>
-      ) : (pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0 ? (
-        <div className="space-y-1">
-          <p className="font-black uppercase tracking-wider text-[10px] mb-1">Rangos de Distancia</p>
-          {[...rings]
-            .sort((a, b) => Number(a.min_km) - Number(b.min_km))
-            .slice(0, 4)
-            .map((r, i) => (
-              <div key={r.id || i} className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 truncate">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color || '#2F81F7' }} />
-                  <span className="truncate">{r.min_km}–{r.max_km} km</span>
-                </span>
-                <span className={`font-mono font-bold shrink-0 ${muted}`}>
-                  ${Number(r.moto_price || 0).toFixed(1)}/${Number(r.car_price || 0).toFixed(1)}
-                </span>
-              </div>
-            ))}
-        </div>
       ) : (
-        <p className={muted}>Toca el mapa para cotizar o dibujar una zona.</p>
+        <div className="space-y-1.5">
+          {bases.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-black uppercase tracking-wider text-[10px]">Bases / Puntos de Reunión</p>
+              {bases.slice(0, 5).map(b => (
+                <div key={b.id} className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: b.color || '#2563EB' }} />
+                    <span className="truncate">{b.name}</span>
+                  </span>
+                  <span className={`font-mono font-bold shrink-0 ${muted}`}>{(b.driver_ids || []).length}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {(pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0 && (
+            <div className="space-y-1 pt-1 border-t border-inherit">
+              <p className="font-black uppercase tracking-wider text-[10px]">Rangos (km)</p>
+              {[...rings]
+                .sort((a, b) => Number(a.min_km) - Number(b.min_km))
+                .slice(0, 4)
+                .map((r, i) => (
+                  <div key={r.id || i} className="flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color || '#2F81F7' }} />
+                      <span className="truncate">{r.min_km}–{r.max_km} km</span>
+                    </span>
+                    <span className={`font-mono font-bold shrink-0 ${muted}`}>
+                      ${Number(r.moto_price || 0).toFixed(1)}/${Number(r.car_price || 0).toFixed(1)}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
+          {bases.length === 0 && !((pricingMode === 'rings' || pricingMode === 'hybrid') && rings.length > 0) && (
+            <p className={muted}>Pulsa <b>+ Base</b> para fijar puntos de reunión o <b>Dibujar Zona</b>.</p>
+          )}
+        </div>
       )}
     </div>
   );
@@ -96,6 +129,8 @@ function MapFloatingLegend({ rings, pricingMode, showLive, isDark }) {
 
 function GoogleCoverageMap({
   hub,
+  bases = [],
+  selectedBaseId = null,
   maxRadiusKm,
   rings,
   polygons,
@@ -109,7 +144,8 @@ function GoogleCoverageMap({
   pricingMode,
   isDark,
   onMapClick,
-  onHubDrag,
+  onBaseDrag,
+  onBaseSelect,
   onPickupDrag,
   onQuoteDrag
 }) {
@@ -119,11 +155,13 @@ function GoogleCoverageMap({
   const [ready, setReady] = useState(false);
 
   const onMapClickRef = useRef(onMapClick);
-  const onHubDragRef = useRef(onHubDrag);
+  const onBaseDragRef = useRef(onBaseDrag);
+  const onBaseSelectRef = useRef(onBaseSelect);
   const onPickupDragRef = useRef(onPickupDrag);
   const onQuoteDragRef = useRef(onQuoteDrag);
   onMapClickRef.current = onMapClick;
-  onHubDragRef.current = onHubDrag;
+  onBaseDragRef.current = onBaseDrag;
+  onBaseSelectRef.current = onBaseSelect;
   onPickupDragRef.current = onPickupDrag;
   onQuoteDragRef.current = onQuoteDrag;
 
@@ -234,17 +272,29 @@ function GoogleCoverageMap({
       }));
     }
 
-    const hubMarker = new gmaps.Marker({
-      map,
-      position: { lat: hub.lat, lng: hub.lng },
-      draggable: true,
-      title: 'Base Operativa',
-      label: { text: 'B', color: '#FFFFFF', fontWeight: 'bold' }
+    (bases || []).forEach(b => {
+      const isSelected = String(b.id) === String(selectedBaseId);
+      const bMarker = new gmaps.Marker({
+        map,
+        position: { lat: Number(b.lat), lng: Number(b.lng) },
+        draggable: true,
+        title: `${b.name} (${(b.driver_ids || []).length} asignados)`,
+        icon: {
+          path: 'M12 0C5.37 0 0 5.37 0 12c0 8.5 12 18 12 18s12-9.5 12-18C24 5.37 18.63 0 12 0z',
+          fillColor: b.color || '#2563EB',
+          fillOpacity: 1,
+          strokeColor: '#FFFFFF',
+          strokeWeight: isSelected ? 2.5 : 1.5,
+          scale: isSelected ? 1.4 : 1.2,
+          anchor: new gmaps.Point(12, 30)
+        }
+      });
+      bMarker.addListener('click', () => { if (onBaseSelectRef.current) onBaseSelectRef.current(b.id); });
+      bMarker.addListener('dragend', (e) => {
+        if (e.latLng && onBaseDragRef.current) onBaseDragRef.current(b.id, { lat: e.latLng.lat(), lng: e.latLng.lng() });
+      });
+      overlaysRef.current.push(bMarker);
     });
-    hubMarker.addListener('dragend', (e) => {
-      if (e.latLng && onHubDragRef.current) onHubDragRef.current({ lat: e.latLng.lat(), lng: e.latLng.lng() });
-    });
-    overlaysRef.current.push(hubMarker);
 
     if (quoteMode === 'a2b' && pickupPoint) {
       const aMarker = new gmaps.Marker({
@@ -284,7 +334,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, liveTrips, showLive, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, liveTrips, showLive, pricingMode]);
 
   useEffect(() => {
     if (mapRef.current && hub?.lat && hub?.lng) {
@@ -298,6 +348,9 @@ function GoogleCoverageMap({
 export default function CoverageMapCanvas(props) {
   const {
     hub,
+    bases = [],
+    selectedBaseId = null,
+    drivers = [],
     maxRadiusKm = 10,
     rings = [],
     polygons = [],
@@ -308,10 +361,11 @@ export default function CoverageMapCanvas(props) {
     quoteMode = 'hub',
     liveTrips = [],
     showLive = false,
-    pricingMode = 'hybrid',
+    pricingMode = 'polygons',
     isDark = false,
     onMapClick,
-    onHubDrag,
+    onBaseDrag,
+    onBaseSelect,
     onPickupDrag,
     onQuoteDrag
   } = props;
@@ -322,7 +376,7 @@ export default function CoverageMapCanvas(props) {
     return (
       <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative">
         <GoogleCoverageMap {...props} />
-        <MapFloatingLegend rings={rings} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
+        <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
       </div>
     );
   }
@@ -418,20 +472,54 @@ export default function CoverageMapCanvas(props) {
           </>
         )}
 
-        {/* Base operativa (arrastrable) */}
-        <Marker
-          position={[hub.lat, hub.lng]}
-          icon={hubIcon}
-          draggable={true}
-          eventHandlers={{
-            dragend: (e) => {
-              const p = e.target.getLatLng();
-              if (onHubDrag) onHubDrag({ lat: p.lat, lng: p.lng });
-            }
-          }}
-        >
-          <Tooltip direction="top" offset={[0, -14]}>Base Operativa</Tooltip>
-        </Marker>
+        {/* Punteros de colores para cada Base / Punto de Reunión (sin letra "B") */}
+        {bases.map(b => {
+          const isSelected = String(b.id) === String(selectedBaseId);
+          const assignedDrivers = (b.driver_ids || [])
+            .map(id => drivers.find(d => String(d.id) === String(id)))
+            .filter(Boolean);
+          return (
+            <Marker
+              key={b.id}
+              position={[Number(b.lat), Number(b.lng)]}
+              icon={makeBasePointer(b.color || '#2563EB', isSelected, assignedDrivers.length)}
+              draggable={true}
+              eventHandlers={{
+                click: () => { if (onBaseSelect) onBaseSelect(b.id); },
+                dragend: (e) => {
+                  const p = e.target.getLatLng();
+                  if (onBaseDrag) onBaseDrag(b.id, { lat: p.lat, lng: p.lng });
+                }
+              }}
+            >
+              <Tooltip direction="top" offset={[0, -34]}>
+                <div style={{ fontSize: '11px', fontWeight: 800 }}>
+                  {b.name} · {assignedDrivers.length} asignado(s)
+                </div>
+              </Tooltip>
+              <Popup>
+                <div style={{ fontSize: '12px', minWidth: '170px', lineHeight: 1.45 }}>
+                  <div style={{ fontWeight: 900, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                    <span style={{ width: '10px', height: '10px', borderRadius: '9999px', background: b.color || '#2563EB', display: 'inline-block' }} />
+                    {b.name}
+                  </div>
+                  {assignedDrivers.length === 0 ? (
+                    <div style={{ color: '#64748B', fontSize: '11px' }}>Sin motorizados asignados aún.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      {assignedDrivers.map(d => (
+                        <div key={d.id} style={{ fontSize: '11px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                          <span>{d.vehicle_type === 'car' ? '🚗' : '🏍️'} <b>{d.name}</b></span>
+                          <span>{d.status === 'disponible' ? '🟢' : d.status === 'ocupado' ? '🔵' : d.status === 'accidentado' ? '⚠️' : '💤'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
 
         {/* Pin A: Recogida en tienda (modo A -> B) */}
         {quoteMode === 'a2b' && pickupPoint && (
@@ -485,7 +573,7 @@ export default function CoverageMapCanvas(props) {
         })}
       </MapContainer>
 
-      <MapFloatingLegend rings={rings} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
+      <MapFloatingLegend rings={rings} bases={bases} pricingMode={pricingMode} showLive={showLive} isDark={isDark} />
     </div>
   );
 }

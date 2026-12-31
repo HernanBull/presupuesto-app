@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
-  Navigation, CheckCircle2, AlertTriangle, Undo2, Crosshair,
-  Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles
+  Navigation, CheckCircle2, AlertTriangle, Undo2,
+  Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles,
+  Users, MessageCircle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
@@ -12,6 +13,8 @@ import {
   DEFAULT_DISTANCE_RINGS,
   COVERAGE_TEMPLATES,
   RING_COLORS,
+  BASE_COLORS,
+  extractAgencyBases,
   hasGoogleMapsKey,
   searchAddressSuggestions,
   resolveSuggestionCoords,
@@ -20,7 +23,7 @@ import {
   fetchLiveAgencyTracking,
   saveAgencyCoverage
 } from '../services/mapsService';
-import { fetchBcvRate } from '../services/agencyService';
+import { fetchBcvRate, fetchAgencyDrivers, formatWhatsAppUrl } from '../services/agencyService';
 
 export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
@@ -41,7 +44,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     Array.isArray(agency?.coverage_polygons) ? agency.coverage_polygons : []
   );
 
-  // Modos: 'quote' | 'hub' | 'draw'
+  // Múltiples bases / puntos de reunión con colores y motorizados asignados
+  const [bases, setBases] = useState(() => extractAgencyBases(agency));
+  const [selectedBaseId, setSelectedBaseId] = useState(() => extractAgencyBases(agency)[0]?.id || null);
+  const [drivers, setDrivers] = useState([]);
+  const [baseDraft, setBaseDraft] = useState({ name: '', color: BASE_COLORS[0].hex });
+
+  // Modos: 'quote' | 'add_base' | 'draw'
   const [mapMode, setMapMode] = useState('quote');
   const [quoteMode, setQuoteMode] = useState('hub'); // 'hub' | 'a2b'
   const [pickupPoint, setPickupPoint] = useState(null);
@@ -81,7 +90,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
   useEffect(() => {
     fetchBcvRate().then(r => { if (r) setBcvRate(r); });
-  }, []);
+    if (agency?.id) {
+      fetchAgencyDrivers(agency.id).then(list => setDrivers(list || [])).catch(() => {});
+    }
+  }, [agency?.id]);
+
+  const activeBase = bases.find(b => String(b.id) === String(selectedBaseId)) || bases[0] || null;
+  const activeOrigin = activeBase ? { lat: Number(activeBase.lat), lng: Number(activeBase.lng) } : hub;
 
   // Poll de viajes en vivo cuando el usuario activa On-Time
   useEffect(() => {
@@ -162,11 +177,21 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   };
 
   const handleMapClick = async (point) => {
-    if (mapMode === 'hub') {
-      setHub(prev => ({ ...prev, lat: point.lat, lng: point.lng }));
-      if (quotePoint && quoteMode === 'hub') runRouteQuote(point, quotePoint);
+    if (mapMode === 'add_base') {
+      const nextName = baseDraft.name.trim() || `Base ${bases.length + 1}`;
+      const newBase = {
+        id: `base-${Date.now()}`,
+        name: nextName,
+        color: baseDraft.color || BASE_COLORS[bases.length % BASE_COLORS.length].hex,
+        lat: point.lat,
+        lng: point.lng,
+        driver_ids: []
+      };
+      setBases(prev => [...prev, newBase]);
+      setSelectedBaseId(newBase.id);
+      setBaseDraft({ name: '', color: BASE_COLORS[(bases.length + 1) % BASE_COLORS.length].hex });
       setMapMode('quote');
-      toast.success('Base operativa movida.');
+      toast.success(`Base "${newBase.name}" fijada. Asigna sus motorizados abajo y pulsa Guardar Cobertura.`);
       return;
     }
     if (mapMode === 'draw') {
@@ -180,7 +205,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         setQuotePoint(null);
         setRouteInfo(null);
         setRoutePath([]);
-        toast('Ahora toca el destino (B) en el mapa.');
+        toast('Ahora toca el destino ($) en el mapa.');
       } else {
         setQuotePoint(point);
         await runRouteQuote(pickupPoint, point);
@@ -189,7 +214,21 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     }
 
     setQuotePoint(point);
-    await runRouteQuote(hub, point);
+    await runRouteQuote(activeOrigin, point);
+  };
+
+  const handleToggleDriverInBase = (baseId, driverId) => {
+    const dId = String(driverId);
+    setBases(prev => prev.map(b => {
+      if (b.id !== baseId) return b;
+      const list = Array.isArray(b.driver_ids) ? b.driver_ids.map(String) : [];
+      const nextList = list.includes(dId) ? list.filter(x => x !== dId) : [...list, dId];
+      return { ...b, driver_ids: nextList };
+    }));
+  };
+
+  const handleUpdateBaseField = (baseId, field, value) => {
+    setBases(prev => prev.map(b => (b.id === baseId ? { ...b, [field]: value } : b)));
   };
 
   const handleApplyTemplate = (tpl) => {
@@ -269,13 +308,15 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setSaving(true);
     try {
       const updated = await saveAgencyCoverage(agency.id, {
-        hub_lat: hub.lat,
-        hub_lng: hub.lng,
-        hub_address: hub.address,
+        hub_lat: activeOrigin.lat,
+        hub_lng: activeOrigin.lng,
+        hub_address: activeBase?.name || hub.address,
         max_radius_km: maxRadiusKm,
         pricing_mode: pricingMode,
         distance_rings: rings,
-        coverage_polygons: polygons
+        coverage_polygons: polygons,
+        bases,
+        working_hours: agency?.working_hours || {}
       });
       if (onAgencyUpdated) onAgencyUpdated(updated);
       toast.success('Alcance y tarifas por zona guardados.');
@@ -353,13 +394,17 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           <div className="flex flex-wrap gap-1.5">
             {[
               { id: 'quote', label: 'Cotizar', icon: Navigation },
-              { id: 'hub', label: 'Mover Base', icon: Crosshair },
+              { id: 'add_base', label: '+ Base', icon: MapPin },
               { id: 'draw', label: 'Dibujar Zona', icon: Pentagon }
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => { setMapMode(id); if (id !== 'draw') setDrawingPoints([]); }}
+                onClick={() => {
+                  setMapMode(id);
+                  if (id !== 'draw') setDrawingPoints([]);
+                  if (id === 'add_base') toast('Elige nombre y color, luego toca el mapa para colocar el puntero.');
+                }}
                 className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                   mapMode === id ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
                 }`}
@@ -437,6 +482,35 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
 
+        {/* Barra contextual para crear nueva Base / Punto de Reunión */}
+        {mapMode === 'add_base' && (
+          <div className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-3 ${sub}`}>
+            <input
+              type="text"
+              placeholder="Nombre del punto (ej. Plaza Bolívar, CC Cagua)"
+              value={baseDraft.name}
+              onChange={e => setBaseDraft(prev => ({ ...prev, name: e.target.value }))}
+              className={`flex-1 px-3 py-2 rounded-lg border text-xs ${input}`}
+            />
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`text-[11px] font-bold ${muted}`}>Color:</span>
+              {BASE_COLORS.map(c => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => setBaseDraft(prev => ({ ...prev, color: c.hex }))}
+                  className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${baseDraft.color === c.hex ? 'scale-115 ring-2 ring-offset-1 ring-blue-500' : 'opacity-80 hover:opacity-100'}`}
+                  style={{ backgroundColor: c.hex }}
+                  title={c.label}
+                />
+              ))}
+            </div>
+            <span className="text-[11px] font-bold text-blue-500 shrink-0">
+              👆 Haz clic en el mapa para fijar
+            </span>
+          </div>
+        )}
+
         {/* Barra contextual dibujo */}
         {mapMode === 'draw' && (
           <div className={`border rounded-xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${sub}`}>
@@ -452,9 +526,12 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
 
-        {/* Mapa Dual con Ruta Real + Leyenda Flotante + Pines Arrastrables */}
+        {/* Mapa Dual con Ruta Real + Punteros de Bases de Colores + Leyenda Flotante */}
         <CoverageMapCanvas
-          hub={hub}
+          hub={activeOrigin}
+          bases={bases}
+          selectedBaseId={selectedBaseId}
+          drivers={drivers}
           maxRadiusKm={maxRadiusKm}
           rings={rings}
           polygons={polygons}
@@ -468,9 +545,15 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           pricingMode={pricingMode}
           isDark={isDark}
           onMapClick={handleMapClick}
-          onHubDrag={(p) => { setHub(prev => ({ ...prev, lat: p.lat, lng: p.lng })); if (quotePoint && quoteMode === 'hub') runRouteQuote(p, quotePoint); }}
+          onBaseSelect={(id) => setSelectedBaseId(id)}
+          onBaseDrag={(id, p) => {
+            setBases(prev => prev.map(b => (b.id === id ? { ...b, lat: p.lat, lng: p.lng } : b)));
+            if (quotePoint && quoteMode === 'hub' && String(id) === String(selectedBaseId)) {
+              runRouteQuote(p, quotePoint);
+            }
+          }}
           onPickupDrag={(p) => { setPickupPoint(p); if (quotePoint) runRouteQuote(p, quotePoint); }}
-          onQuoteDrag={(p) => { setQuotePoint(p); runRouteQuote(quoteMode === 'a2b' && pickupPoint ? pickupPoint : hub, p); }}
+          onQuoteDrag={(p) => { setQuotePoint(p); runRouteQuote(quoteMode === 'a2b' && pickupPoint ? pickupPoint : activeOrigin, p); }}
         />
 
         {/* Tarjeta Ejecutiva Comparativa Moto vs Carro */}
@@ -548,6 +631,137 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                 <AlertTriangle size={14} /> {quoteResult.tier.advice}
               </p>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* Bases / Puntos de Reunión con Color y Motorizados Asignados */}
+      <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+              <Users size={16} className="text-blue-500" />
+              <span>Bases y Puntos de Reunión ({bases.length})</span>
+            </h2>
+            <p className={`text-xs mt-0.5 ${muted}`}>
+              Crea punteros de colores en el mapa y asigna qué motorizados o carros hacen base en cada punto.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setMapMode('add_base'); toast('Elige nombre y color, luego toca el mapa.'); }}
+            className="px-3.5 py-2 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          >
+            <Plus size={14} /> Nueva Base en Mapa
+          </button>
+        </div>
+
+        {bases.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${muted}`}>
+            Aún no has creado puntos de reunión. Pulsa <b>Nueva Base en Mapa</b> para colocar tu primer puntero de color.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {bases.map(b => {
+              const isSelected = String(b.id) === String(selectedBaseId);
+              const assignedIds = Array.isArray(b.driver_ids) ? b.driver_ids.map(String) : [];
+              const assignedDrivers = assignedIds.map(id => drivers.find(d => String(d.id) === id)).filter(Boolean);
+              const availCount = assignedDrivers.filter(d => d.status === 'disponible').length;
+
+              return (
+                <div
+                  key={b.id}
+                  onClick={() => setSelectedBaseId(b.id)}
+                  className={`border rounded-2xl p-4 space-y-3 cursor-pointer transition-all ${sub} ${
+                    isSelected ? 'ring-2 ring-blue-500/40 border-blue-500' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span className="w-4 h-4 rounded-full shrink-0 border-2 border-white shadow" style={{ backgroundColor: b.color || '#2563EB' }} />
+                      <input
+                        type="text"
+                        value={b.name}
+                        onClick={e => e.stopPropagation()}
+                        onChange={e => handleUpdateBaseField(b.id, 'name', e.target.value)}
+                        className={`w-full px-2.5 py-1 rounded-lg border text-sm font-bold ${input}`}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBases(prev => prev.filter(x => x.id !== b.id));
+                        if (String(selectedBaseId) === String(b.id)) setSelectedBaseId(null);
+                      }}
+                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 cursor-pointer"
+                      title="Eliminar base"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+
+                  {/* Selector de color inline */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center gap-1.5">
+                      {BASE_COLORS.map(c => (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => handleUpdateBaseField(b.id, 'color', c.hex)}
+                          className={`w-5 h-5 rounded-full cursor-pointer ${b.color === c.hex ? 'ring-2 ring-offset-1 ring-blue-500 scale-110' : 'opacity-70 hover:opacity-100'}`}
+                          style={{ backgroundColor: c.hex }}
+                          title={c.label}
+                        />
+                      ))}
+                    </div>
+                    <span className={`text-[11px] font-bold ${muted}`}>
+                      {assignedDrivers.length} asignado(s) · <span className="text-emerald-500">{availCount} disp.</span>
+                    </span>
+                  </div>
+
+                  {/* Motorizados asignados / checkboxes */}
+                  <div className={`pt-2 border-t space-y-1.5 ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`} onClick={e => e.stopPropagation()}>
+                    {drivers.length === 0 ? (
+                      <p className={`text-[11px] ${muted}`}>Registra motorizados en <b>Flota</b> para asignarlos aquí.</p>
+                    ) : (
+                      <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                        {drivers.map(d => {
+                          const checked = assignedIds.includes(String(d.id));
+                          const waUrl = formatWhatsAppUrl(d.telefono, `Hola ${d.name}, reportando base ${b.name}.`);
+                          return (
+                            <div
+                              key={d.id}
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs border ${card}`}
+                            >
+                              <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => handleToggleDriverInBase(b.id, d.id)}
+                                  className="accent-blue-500 w-3.5 h-3.5 shrink-0"
+                                />
+                                <span className="truncate font-semibold">
+                                  {d.vehicle_type === 'car' ? '🚗' : '🏍️'} {d.name}
+                                </span>
+                                <span className="text-[10px] shrink-0">
+                                  {d.status === 'disponible' ? '🟢' : d.status === 'ocupado' ? '🔵' : d.status === 'accidentado' ? '⚠️' : '💤'}
+                                </span>
+                              </label>
+                              {waUrl && checked && (
+                                <a href={waUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-500 shrink-0" title="WhatsApp">
+                                  <MessageCircle size={13} />
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

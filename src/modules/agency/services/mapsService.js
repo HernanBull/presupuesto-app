@@ -12,6 +12,23 @@ export const DEFAULT_HUB = {
 
 export const RING_COLORS = ['#10B981', '#2F81F7', '#D29922', '#8B5CF6', '#64748B'];
 
+export const BASE_COLORS = [
+  { hex: '#2563EB', label: 'Azul' },
+  { hex: '#059669', label: 'Verde' },
+  { hex: '#D97706', label: 'Ámbar' },
+  { hex: '#7C3AED', label: 'Violeta' },
+  { hex: '#0891B2', label: 'Cian' },
+  { hex: '#DB2777', label: 'Fucsia' },
+  { hex: '#475569', label: 'Pizarra' }
+];
+
+export function extractAgencyBases(agency) {
+  const fromCol = Array.isArray(agency?.bases) ? agency.bases : null;
+  const fromWh = Array.isArray(agency?.working_hours?.bases) ? agency.working_hours.bases : null;
+  const raw = fromCol || fromWh || [];
+  return raw.filter(b => b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)));
+}
+
 export const DEFAULT_DISTANCE_RINGS = [
   { id: 'ring-1', label: 'Corta / Express', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
   { id: 'ring-2', label: 'Media / Urbana', min_km: 3, max_km: 6, moto_price: 3.0, car_price: 6.0, color: '#2F81F7' },
@@ -500,14 +517,20 @@ export async function saveAgencyCoverage(agencyId, payload) {
     .filter(p => p.active !== false && p.name)
     .map(p => p.name.trim());
 
+  const existingWh = (payload.working_hours && typeof payload.working_hours === 'object') ? payload.working_hours : {};
+  const nextBases = Array.isArray(payload.bases) ? payload.bases : [];
+  const firstBase = nextBases[0];
+
   const updateBody = {
-    hub_lat: Number(payload.hub_lat),
-    hub_lng: Number(payload.hub_lng),
-    hub_address: payload.hub_address || null,
+    hub_lat: Number(firstBase?.lat ?? payload.hub_lat),
+    hub_lng: Number(firstBase?.lng ?? payload.hub_lng),
+    hub_address: firstBase?.name || payload.hub_address || null,
     max_radius_km: Number(payload.max_radius_km) || 10,
-    pricing_mode: payload.pricing_mode || 'hybrid',
+    pricing_mode: payload.pricing_mode || 'polygons',
     distance_rings: Array.isArray(payload.distance_rings) ? payload.distance_rings : [],
     coverage_polygons: Array.isArray(payload.coverage_polygons) ? payload.coverage_polygons : [],
+    // Guardamos las bases múltiples en working_hours.bases (funciona sin migración SQL adicional)
+    working_hours: { ...existingWh, bases: nextBases },
     ...(polygonNames.length > 0 ? { coverage_zones: polygonNames } : {}),
     updated_at: new Date().toISOString()
   };
