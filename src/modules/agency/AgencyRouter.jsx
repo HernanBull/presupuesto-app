@@ -9,6 +9,7 @@ import AgencyDriversPage from './pages/AgencyDriversPage';
 import AgencyTariffsPage from './pages/AgencyTariffsPage';
 import AgencyReportsPage from './pages/AgencyReportsPage';
 import AgencyCoveragePage from './pages/AgencyCoveragePage';
+import AgencyFinancePage from './pages/AgencyFinancePage';
 import { getAgencySession, clearAgencySession, fetchAgencyById } from './services/agencyService';
 import { supabase } from '../../supabaseClient';
 
@@ -113,7 +114,8 @@ export default function AgencyRouter() {
           <Route path="despacho" element={<AgencyDispatchPage />} />
           <Route path="flota" element={<AgencyDriversPage />} />
           <Route path="tarifas" element={<AgencyTariffsPage onAgencyUpdated={setAgency} />} />
-          <Route path="reportes" element={<AgencyReportsPage />} />
+          <Route path="reportes" element={<AgencyReportsPage onAgencyUpdated={setAgency} />} />
+          <Route path="finanzas" element={<AgencyFinancePage onAgencyUpdated={setAgency} />} />
           <Route path="alcance" element={<AgencyCoveragePage onAgencyUpdated={setAgency} />} />
           <Route path="*" element={<Navigate to="/agencia/dashboard" replace />} />
         </Route>

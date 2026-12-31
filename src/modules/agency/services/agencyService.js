@@ -29,6 +29,22 @@ export function clearAgencySession() {
 
 export async function fetchBcvRate() {
   try {
+    const res = await fetch('https://axonmarket-api.onrender.com/api/bcv');
+    if (res.ok) {
+      const json = await res.json();
+      const val = parseFloat(json?.rate);
+      if (Number.isFinite(val) && val > 0) {
+        try { localStorage.setItem('axon_bcv_rate', val.toFixed(2)); } catch {}
+        return val;
+      }
+    }
+  } catch {}
+  try {
+    const { data: appSet } = await supabase.from('app_settings').select('bcv_rate').limit(1).maybeSingle();
+    const r = parseFloat(appSet?.bcv_rate);
+    if (Number.isFinite(r) && r > 0) return r;
+  } catch {}
+  try {
     const { data } = await supabase
       .from('platform_settings')
       .select('value')
@@ -36,7 +52,159 @@ export async function fetchBcvRate() {
     const first = data?.find(d => parseFloat(d.value) > 0);
     if (first) return parseFloat(first.value);
   } catch {}
+  try {
+    const cached = parseFloat(localStorage.getItem('axon_bcv_rate') || '');
+    if (Number.isFinite(cached) && cached > 0) return cached;
+  } catch {}
   return null;
+}
+
+export async function fetchEuroRate(usdBcvHint = null) {
+  // 1. DolarAPI Venezuela (Euro oficial si responde)
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4500);
+    const res = await fetch('https://ve.dolarapi.com/v1/euros/oficial', { signal: ctrl.signal });
+    clearTimeout(t);
+    if (res.ok) {
+      const json = await res.json();
+      const val = parseFloat(json?.promedio ?? json?.venta ?? json?.compra);
+      if (Number.isFinite(val) && val > 0) {
+        try { localStorage.setItem('axon_eur_rate', val.toFixed(2)); } catch {}
+        return val;
+      }
+    }
+  } catch {}
+  // 2. Relación EUR/USD oficial internacional * BCV USD
+  try {
+    const usd = Number(usdBcvHint) || (await fetchBcvRate());
+    if (usd && usd > 0) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const res = await fetch('https://open.er-api.com/v6/latest/EUR', { signal: ctrl.signal });
+      clearTimeout(t);
+      if (res.ok) {
+        const json = await res.json();
+        const eurToUsd = parseFloat(json?.rates?.USD);
+        if (Number.isFinite(eurToUsd) && eurToUsd > 0.5) {
+          const val = Number((usd * eurToUsd).toFixed(2));
+          try { localStorage.setItem('axon_eur_rate', val.toFixed(2)); } catch {}
+          return val;
+        }
+      }
+    }
+  } catch {}
+  try {
+    const cached = parseFloat(localStorage.getItem('axon_eur_rate') || '');
+    if (Number.isFinite(cached) && cached > 0) return cached;
+  } catch {}
+  return null;
+}
+
+export async function fetchLiveExchangeRates() {
+  const usd = await fetchBcvRate();
+  const eur = await fetchEuroRate(usd);
+  return { usd, eur };
+}
+
+export function getVzlaDateKey(dateInput = new Date()) {
+  try {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return getVzlaDateKey(new Date());
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Caracas',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    return fmt.format(d);
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export function getAgencyRatesConfig(agency) {
+  const er = agency?.working_hours?.exchange_rates || {};
+  let cachedUsd = null;
+  let cachedEur = null;
+  try {
+    const u = parseFloat(localStorage.getItem('axon_bcv_rate') || '');
+    if (Number.isFinite(u) && u > 0) cachedUsd = u;
+    const e = parseFloat(localStorage.getItem('axon_eur_rate') || '');
+    if (Number.isFinite(e) && e > 0) cachedEur = e;
+  } catch {}
+  return {
+    bcv_usd: Number(er.bcv_usd) > 0 ? Number(er.bcv_usd) : (cachedUsd || 0),
+    bcv_eur: Number(er.bcv_eur) > 0 ? Number(er.bcv_eur) : (cachedEur || 0),
+    billing_currency: er.billing_currency === 'EUR' ? 'EUR' : 'USD',
+    rate_history: er.rate_history && typeof er.rate_history === 'object' ? er.rate_history : {},
+    updated_at: er.updated_at || null
+  };
+}
+
+export function resolveOrderRateSnapshot(order, ratesConfig = {}) {
+  const si = typeof order?.shipping_info === 'string'
+    ? (() => { try { return JSON.parse(order.shipping_info); } catch { return {}; } })()
+    : (order?.shipping_info || {});
+  const dateKey = getVzlaDateKey(order?.date);
+  const hist = ratesConfig?.rate_history?.[dateKey] || null;
+
+  const orderUsd = parseFloat(si?.bcv_rate ?? si?.exchange_rate ?? si?.tasa_bcv);
+  const orderEur = parseFloat(si?.eur_rate ?? si?.tasa_eur ?? si?.bcv_eur);
+
+  const histUsd = parseFloat(hist?.usd);
+  const histEur = parseFloat(hist?.eur);
+
+  const fallbackUsd = Number(ratesConfig?.bcv_usd) || 0;
+  const fallbackEur = Number(ratesConfig?.bcv_eur) || 0;
+
+  const usdRate = Number.isFinite(orderUsd) && orderUsd > 0
+    ? orderUsd
+    : (Number.isFinite(histUsd) && histUsd > 0 ? histUsd : fallbackUsd);
+
+  const eurRate = Number.isFinite(orderEur) && orderEur > 0
+    ? orderEur
+    : (Number.isFinite(histEur) && histEur > 0 ? histEur : fallbackEur);
+
+  const isFrozen = Boolean(
+    (Number.isFinite(orderUsd) && orderUsd > 0) ||
+    (Number.isFinite(histUsd) && histUsd > 0)
+  );
+
+  return { usdRate, eurRate, dateKey, isFrozen };
+}
+
+export function computeOrderCurrencies(rawFee, snapshot = {}, billingCurrency = 'USD') {
+  const fee = Number(rawFee) || 0;
+  const usdRate = Number(snapshot?.usdRate) || 0;
+  const eurRate = Number(snapshot?.eurRate) || 0;
+
+  if (billingCurrency === 'EUR' && eurRate > 0) {
+    const feeEur = fee;
+    const feeBs = fee * eurRate;
+    const feeUsd = usdRate > 0 ? feeBs / usdRate : fee;
+    return { feeUsd, feeEur, feeBs, usdRate, eurRate, isFrozen: Boolean(snapshot?.isFrozen), dateKey: snapshot?.dateKey };
+  }
+
+  const feeUsd = fee;
+  const feeBs = usdRate > 0 ? fee * usdRate : 0;
+  const feeEur = eurRate > 0 && feeBs > 0 ? feeBs / eurRate : (usdRate > 0 && eurRate > 0 ? (fee * usdRate) / eurRate : 0);
+  return { feeUsd, feeEur, feeBs, usdRate, eurRate, isFrozen: Boolean(snapshot?.isFrozen), dateKey: snapshot?.dateKey };
+}
+
+export async function saveAgencyWorkingHoursPatch(agencyId, currentWorkingHours, patch) {
+  const nextWH = {
+    ...(currentWorkingHours && typeof currentWorkingHours === 'object' ? currentWorkingHours : {}),
+    ...patch
+  };
+  const { data, error } = await supabase
+    .from('delivery_agencies')
+    .update({ working_hours: nextWH })
+    .eq('id', agencyId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 export async function fetchAgencyById(agencyId) {

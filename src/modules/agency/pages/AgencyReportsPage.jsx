@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import {
   BarChart3, Download, Copy, Check, RefreshCw, Loader2,
   TrendingUp, DollarSign, Users, Store, FileText, MessageCircle,
-  Search, Bike, Car, CheckCircle2
+  Search, Bike, Car, CheckCircle2, Lock, Save
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -12,8 +12,13 @@ import {
 import toast from 'react-hot-toast';
 import {
   getVenezuelaRange,
+  getVzlaDateKey,
   fetchAgencyReportOrders,
-  fetchBcvRate,
+  fetchLiveExchangeRates,
+  getAgencyRatesConfig,
+  resolveOrderRateSnapshot,
+  computeOrderCurrencies,
+  saveAgencyWorkingHoursPatch,
   extractDeliveryFee,
   exportReportToCsv,
   formatWhatsAppUrl
@@ -30,7 +35,7 @@ const PRESETS = [
 
 const PIE_COLORS = ['#3FB950', '#2F81F7', '#D29922'];
 
-export default function AgencyReportsPage() {
+export default function AgencyReportsPage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
   const [preset, setPreset] = useState('today');
   const [customStart, setCustomStart] = useState('');
@@ -38,7 +43,15 @@ export default function AgencyReportsPage() {
   const [subTab, setSubTab] = useState('drivers'); // 'drivers' | 'merchants' | 'ledger'
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
-  const [bcvRate, setBcvRate] = useState(null);
+  const [savingRates, setSavingRates] = useState(false);
+
+  const initialRates = useMemo(() => getAgencyRatesConfig(agency), [agency?.working_hours?.exchange_rates]);
+  const [bcvRate, setBcvRate] = useState(initialRates.bcv_usd || null);
+  const [eurRate, setEurRate] = useState(initialRates.bcv_eur || null);
+  const [billingCurrency, setBillingCurrency] = useState(initialRates.billing_currency || 'USD');
+  const [merchantPaidMap, setMerchantPaidMap] = useState(() =>
+    agency?.working_hours?.finance?.merchant_paid || {}
+  );
   const [orders, setOrders] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [wsMap, setWsMap] = useState({});
@@ -79,14 +92,15 @@ export default function AgencyReportsPage() {
     if (preset === 'custom' && !customStart) return;
     setLoading(true);
     try {
-      const [rep, rate] = await Promise.all([
+      const [rep, liveRates] = await Promise.all([
         fetchAgencyReportOrders(agency?.id, range.startIso, range.endIso),
-        fetchBcvRate()
+        (!bcvRate || !eurRate) ? fetchLiveExchangeRates() : Promise.resolve({ usd: null, eur: null })
       ]);
       setOrders(rep.orders);
       setDrivers(rep.drivers);
       setWsMap(rep.wsMap);
-      if (rate) setBcvRate(rate);
+      if (!bcvRate && liveRates?.usd) setBcvRate(Number(liveRates.usd));
+      if (!eurRate && liveRates?.eur) setEurRate(Number(liveRates.eur));
     } catch (e) {
       console.error('Error cargando reportes:', e);
       toast.error('No se pudieron cargar los datos del período.');
@@ -99,20 +113,98 @@ export default function AgencyReportsPage() {
     load();
   }, [agency?.id, range.startIso, range.endIso]);
 
-  const toBs = (usd) => {
-    if (!bcvRate) return null;
-    return `Bs. ${(usd * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const activeRatesConfig = useMemo(() => ({
+    ...initialRates,
+    bcv_usd: Number(bcvRate) || initialRates.bcv_usd || 0,
+    bcv_eur: Number(eurRate) || initialRates.bcv_eur || 0,
+    billing_currency: billingCurrency
+  }), [initialRates, bcvRate, eurRate, billingCurrency]);
+
+  const handleRefreshLiveRates = async () => {
+    try {
+      const { usd, eur } = await fetchLiveExchangeRates();
+      if (usd) setBcvRate(Number(usd.toFixed(2)));
+      if (eur) setEurRate(Number(eur.toFixed(2)));
+      toast.success('Tasas BCV y Euro actualizadas en vivo.');
+    } catch {
+      toast.error('No se pudieron consultar las tasas en vivo.');
+    }
   };
 
-  // Agregaciones principales
+  const handleSaveTodayRates = async () => {
+    if (!agency?.id) return;
+    setSavingRates(true);
+    try {
+      const todayKey = getVzlaDateKey();
+      const usdVal = Number(bcvRate) || 0;
+      const eurVal = Number(eurRate) || 0;
+      const prevER = agency?.working_hours?.exchange_rates || {};
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        exchange_rates: {
+          bcv_usd: usdVal,
+          bcv_eur: eurVal,
+          billing_currency: billingCurrency,
+          rate_history: {
+            ...(prevER.rate_history || {}),
+            ...(usdVal > 0 || eurVal > 0 ? { [todayKey]: { usd: usdVal, eur: eurVal } } : {})
+          },
+          updated_at: new Date().toISOString()
+        }
+      });
+      if (onAgencyUpdated) onAgencyUpdated(updated);
+      toast.success(`Tasas fijadas para hoy (${todayKey}).`);
+    } catch (e) {
+      toast.error('No se pudieron guardar las tasas.');
+    } finally {
+      setSavingRates(false);
+    }
+  };
+
+  const handleToggleMerchantPaid = async (merchantName) => {
+    const key = `${range.startDateStr}_${range.endDateStr}::${merchantName}`;
+    const nextMap = { ...merchantPaidMap, [key]: !merchantPaidMap[key] };
+    setMerchantPaidMap(nextMap);
+    if (!agency?.id) return;
+    try {
+      const prevFin = agency?.working_hours?.finance || {};
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        finance: { ...prevFin, merchant_paid: nextMap }
+      });
+      if (onAgencyUpdated) onAgencyUpdated(updated);
+    } catch {}
+  };
+
+  const fmtBs = (bs) => `Bs. ${(Number(bs) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const toBs = (usd) => {
+    if (!bcvRate) return null;
+    return fmtBs(usd * bcvRate);
+  };
+
+  const computeOrderMoney = (o) => {
+    const fee = extractDeliveryFee(o.shipping_info, fallbackFee);
+    const snap = resolveOrderRateSnapshot(o, activeRatesConfig);
+    return { fee, snap, ...computeOrderCurrencies(fee, snap, billingCurrency) };
+  };
+
+  // Agregaciones principales (con conversión exacta por carrera)
   const metrics = useMemo(() => {
     const delivered = orders.filter(o => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
     const inRoute = orders.filter(o => (o.status === 'Enviado' || o.status === 'En Camino' || o.delivery_telegram_status === 'assigned' || o.delivery_telegram_status === 'picked_up') && o.status !== 'Entregado');
     const aborted = orders.filter(o => o.delivery_telegram_status === 'aborted' || o.status === 'Cancelado');
 
-    const totalRevenue = delivered.reduce((acc, o) => acc + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
+    let totalRevenue = 0;
+    let totalEur = 0;
+    let totalBs = 0;
+    delivered.forEach(o => {
+      const m = computeOrderMoney(o);
+      totalRevenue += m.feeUsd;
+      totalEur += m.feeEur;
+      totalBs += m.feeBs;
+    });
     const driverPayout = totalRevenue * (driverPct / 100);
     const agencyProfit = totalRevenue * (agencyPct / 100);
+    const driverPayoutBs = totalBs * (driverPct / 100);
+    const agencyProfitBs = totalBs * (agencyPct / 100);
     const avgTicket = delivered.length > 0 ? totalRevenue / delivered.length : 0;
     const successRate = (delivered.length + aborted.length) > 0
       ? Math.round((delivered.length / (delivered.length + aborted.length)) * 100)
@@ -124,13 +216,17 @@ export default function AgencyReportsPage() {
       inRouteCount: inRoute.length,
       abortedCount: aborted.length,
       totalRevenue,
+      totalEur,
+      totalBs,
       driverPayout,
       agencyProfit,
+      driverPayoutBs,
+      agencyProfitBs,
       avgTicket,
       successRate,
       delivered
     };
-  }, [orders, driverPct, agencyPct, fallbackFee]);
+  }, [orders, driverPct, agencyPct, fallbackFee, activeRatesConfig, billingCurrency]);
 
   // Datos para gráfico diario
   const dailyChartData = useMemo(() => {
@@ -189,17 +285,20 @@ export default function AgencyReportsPage() {
       .sort((a, b) => b.totalFee - a.totalFee);
   }, [metrics.delivered, drivers, driverPct, agencyPct, fallbackFee]);
 
-  // Resumen por comercio aliado
+  // Resumen por comercio aliado (Cuentas por Cobrar con tasa exacta congelada por carrera)
   const merchantSummary = useMemo(() => {
     const map = {};
     metrics.delivered.forEach(o => {
       const name = o.pickup_store_name || wsMap[o.workspace_id] || 'Comercio';
-      if (!map[name]) map[name] = { name, trips: 0, totalFee: 0 };
+      const m = computeOrderMoney(o);
+      if (!map[name]) map[name] = { name, trips: 0, totalUsd: 0, totalEur: 0, totalBs: 0 };
       map[name].trips += 1;
-      map[name].totalFee += extractDeliveryFee(o.shipping_info, fallbackFee);
+      map[name].totalUsd += m.feeUsd;
+      map[name].totalEur += m.feeEur;
+      map[name].totalBs += m.feeBs;
     });
-    return Object.values(map).sort((a, b) => b.trips - a.trips);
-  }, [metrics.delivered, wsMap, fallbackFee]);
+    return Object.values(map).sort((a, b) => b.totalUsd - a.totalUsd || b.trips - a.trips);
+  }, [metrics.delivered, wsMap, fallbackFee, activeRatesConfig, billingCurrency]);
 
   const filteredLedger = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -214,23 +313,30 @@ export default function AgencyReportsPage() {
 
   const handleExportCsv = () => {
     const rows = orders.map(o => {
-      const fee = extractDeliveryFee(o.shipping_info, fallbackFee);
+      const m = computeOrderMoney(o);
       const isDel = o.status === 'Entregado' || o.delivery_telegram_status === 'delivered';
+      const storeName = o.pickup_store_name || wsMap[o.workspace_id] || 'Comercio';
+      const paidKey = `${range.startDateStr}_${range.endDateStr}::${storeName}`;
       return {
         Pedido: o.id,
         Fecha: new Date(o.date).toLocaleString('es-VE', { timeZone: 'America/Caracas' }),
-        Comercio: o.pickup_store_name || wsMap[o.workspace_id] || 'Comercio',
+        Comercio: storeName,
         Repartidor: o.delivery_driver_name || 'Sin asignar',
         Direccion: o.address || '',
         Estado: o.status || 'Pendiente',
-        Flete_USD: fee.toFixed(2),
-        Flete_Bs: bcvRate ? (fee * bcvRate).toFixed(2) : '',
-        Pago_Chofer_USD: isDel ? (fee * driverPct / 100).toFixed(2) : '0.00',
-        Ganancia_Agencia_USD: isDel ? (fee * agencyPct / 100).toFixed(2) : '0.00'
+        Flete_USD: m.feeUsd.toFixed(2),
+        Flete_EUR: m.feeEur ? m.feeEur.toFixed(2) : '',
+        Tasa_USD_Dia: m.usdRate ? m.usdRate.toFixed(2) : '',
+        Tasa_EUR_Dia: m.eurRate ? m.eurRate.toFixed(2) : '',
+        Flete_Bs: m.feeBs ? m.feeBs.toFixed(2) : '',
+        Tasa_Congelada: m.isFrozen ? 'SI' : 'ACTUAL',
+        Estado_Cobro: merchantPaidMap[paidKey] ? 'COBRADO' : 'PENDIENTE',
+        Pago_Chofer_USD: isDel ? (m.feeUsd * driverPct / 100).toFixed(2) : '0.00',
+        Ganancia_Agencia_USD: isDel ? (m.feeUsd * agencyPct / 100).toFixed(2) : '0.00'
       };
     });
     const ok = exportReportToCsv(rows, `reporte_${(agency?.code || 'agencia').toLowerCase()}_${range.startDateStr}.csv`);
-    if (ok) toast.success('Reporte descargado listo para abrir en Excel.');
+    if (ok) toast.success('Reporte descargado con USD, EUR y Bs. por carrera.');
     else toast.error('No hay carreras en este período para exportar.');
   };
 
@@ -302,6 +408,62 @@ export default function AgencyReportsPage() {
         </div>
       </div>
 
+      {/* Banner de Tasas BCV (USD) y Euro (EUR) para conversiones congeladas */}
+      <div className={`border rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${card}`}>
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider">
+            <DollarSign size={14} className="text-emerald-500" />
+            <span>Tasas de Cambio — BCV &amp; Euro</span>
+          </div>
+          <p className={`text-[11px] ${muted}`}>
+            Cada carrera se convierte con la tasa fijada ese día para que los cobros no cambien mañana.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-1.5">
+            <span className={`font-bold ${muted}`}>BCV $</span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={bcvRate ?? ''}
+              onChange={e => setBcvRate(e.target.value ? Number(e.target.value) : null)}
+              className={`w-24 px-2 py-1.5 rounded-lg border font-mono font-bold ${input}`}
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className={`font-bold ${muted}`}>EUR €</span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={eurRate ?? ''}
+              onChange={e => setEurRate(e.target.value ? Number(e.target.value) : null)}
+              className={`w-24 px-2 py-1.5 rounded-lg border font-mono font-bold ${input}`}
+            />
+          </label>
+          <div className={`inline-flex p-0.5 rounded-lg border ${sub}`}>
+            {['USD', 'EUR'].map(cur => (
+              <button
+                key={cur}
+                type="button"
+                onClick={() => setBillingCurrency(cur)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${billingCurrency === cur ? 'bg-[#2F81F7] text-white' : muted}`}
+              >
+                {cur}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={handleRefreshLiveRates} className={`px-2.5 py-1.5 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer ${sub}`} title="Consultar tasas en vivo">
+            <RefreshCw size={12} /> <span>En vivo</span>
+          </button>
+          <button type="button" onClick={handleSaveTodayRates} disabled={savingRates} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50">
+            {savingRates ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+            <span>Fijar hoy</span>
+          </button>
+        </div>
+      </div>
+
       {/* Filtros de período + reparto % */}
       <div className={`border rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${card}`}>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -357,19 +519,26 @@ export default function AgencyReportsPage() {
         <div className={`border rounded-2xl p-4 ${card}`}>
           <p className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>Fletes Brutos</p>
           <p className="text-2xl font-black font-mono text-blue-500 tabular-nums mt-1">${metrics.totalRevenue.toFixed(2)}</p>
-          <p className={`text-[11px] mt-0.5 ${muted}`}>{toBs(metrics.totalRevenue) || 'USD totales'}</p>
+          <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
+            {metrics.totalBs > 0 ? fmtBs(metrics.totalBs) : (toBs(metrics.totalRevenue) || 'USD totales')}
+            {metrics.totalEur > 0 ? ` · €${metrics.totalEur.toFixed(2)}` : ''}
+          </p>
         </div>
 
         <div className={`border rounded-2xl p-4 ${card}`}>
           <p className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>Pago Choferes ({driverPct}%)</p>
           <p className="text-2xl font-black font-mono text-amber-500 tabular-nums mt-1">${metrics.driverPayout.toFixed(2)}</p>
-          <p className={`text-[11px] mt-0.5 ${muted}`}>{toBs(metrics.driverPayout) || 'A liquidar'}</p>
+          <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
+            {metrics.driverPayoutBs > 0 ? fmtBs(metrics.driverPayoutBs) : (toBs(metrics.driverPayout) || 'A liquidar')}
+          </p>
         </div>
 
         <div className={`border rounded-2xl p-4 ${card}`}>
           <p className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>Ganancia Agencia ({agencyPct}%)</p>
           <p className="text-2xl font-black font-mono text-emerald-500 tabular-nums mt-1">${metrics.agencyProfit.toFixed(2)}</p>
-          <p className={`text-[11px] mt-0.5 ${muted}`}>{toBs(metrics.agencyProfit) || 'Neto agencia'}</p>
+          <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
+            {metrics.agencyProfitBs > 0 ? fmtBs(metrics.agencyProfitBs) : (toBs(metrics.agencyProfit) || 'Neto agencia')}
+          </p>
         </div>
 
         <div className={`border rounded-2xl p-4 col-span-2 lg:col-span-1 ${card}`}>
@@ -530,26 +699,73 @@ export default function AgencyReportsPage() {
             merchantSummary.length === 0 ? (
               <p className={`py-10 text-center text-sm ${muted}`}>Sin despachos completados por comercios en este período.</p>
             ) : (
-              <div className="space-y-2">
-                {merchantSummary.map((m, idx) => (
-                  <div key={m.name} className={`border rounded-xl px-4 py-3 flex items-center justify-between gap-3 ${sub}`}>
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`text-xs font-mono font-bold w-6 ${muted}`}>#{idx + 1}</span>
-                      <span className="font-bold text-sm truncate">{m.name}</span>
+              <div className="space-y-2.5">
+                {merchantSummary.map((m, idx) => {
+                  const paidKey = `${range.startDateStr}_${range.endDateStr}::${m.name}`;
+                  const isPaid = Boolean(merchantPaidMap[paidKey]);
+                  const msg = [
+                    `Hola *${m.name}*, resumen de envíos con *${agency?.name}* (${range.label}):`,
+                    `• Carreras entregadas: *${m.trips}*`,
+                    `• Total USD: *$${m.totalUsd.toFixed(2)}*`,
+                    ...(m.totalEur > 0 ? [`• Total EUR: *€${m.totalEur.toFixed(2)}*`] : []),
+                    ...(m.totalBs > 0 ? [`• Total en Bolívares (tasa del día): *${fmtBs(m.totalBs)}*`] : []),
+                    `Estado: ${isPaid ? '✅ COBRADO' : '⏳ PENDIENTE'}`
+                  ].join('\n');
+                  return (
+                    <div key={m.name} className={`border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${sub}`}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`text-xs font-mono font-bold w-6 shrink-0 ${muted}`}>#{idx + 1}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm truncate">{m.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleMerchantPaid(m.name)}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                isPaid
+                                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                                  : 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+                              }`}
+                            >
+                              {isPaid ? 'Cobrado ✓' : 'Pendiente'}
+                            </button>
+                          </div>
+                          <p className={`text-[11px] ${muted}`}><b>{m.trips}</b> carreras entregadas</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="text-left sm:text-right font-mono">
+                          <div className="text-xs font-black text-emerald-500">
+                            ${m.totalUsd.toFixed(2)} {m.totalEur > 0 ? <span className={muted}>· €{m.totalEur.toFixed(2)}</span> : null}
+                          </div>
+                          {m.totalBs > 0 && (
+                            <div className="text-[11px] font-bold text-blue-500">{fmtBs(m.totalBs)}</div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(msg);
+                            setCopiedKey(paidKey);
+                            toast.success('Estado de cuenta copiado para WhatsApp.');
+                            setTimeout(() => setCopiedKey(null), 2000);
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${card}`}
+                        >
+                          {copiedKey === paidKey ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                          <span>Cobrar</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-4 text-xs shrink-0">
-                      <span className={muted}><b>{m.trips}</b> carreras</span>
-                      <span className="font-mono font-black text-emerald-500">${m.totalFee.toFixed(2)}</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )
           ) : filteredLedger.length === 0 ? (
             <p className={`py-10 text-center text-sm ${muted}`}>No se encontraron carreras en este período.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[650px]">
+              <table className="w-full text-left border-collapse min-w-[780px]">
                 <thead>
                   <tr className={`border-b text-[11px] font-bold uppercase tracking-wider ${muted} ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
                     <th className="py-2.5 px-3">Pedido</th>
@@ -557,12 +773,14 @@ export default function AgencyReportsPage() {
                     <th className="py-2.5 px-3">Comercio</th>
                     <th className="py-2.5 px-3">Repartidor</th>
                     <th className="py-2.5 px-3">Estado</th>
-                    <th className="py-2.5 px-3 text-right">Flete USD</th>
+                    <th className="py-2.5 px-3 text-right">USD / EUR</th>
+                    <th className="py-2.5 px-3 text-right">Bolívares (Bs.)</th>
+                    <th className="py-2.5 px-3 text-right">Tasa día</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredLedger.map(o => {
-                    const fee = extractDeliveryFee(o.shipping_info, fallbackFee);
+                    const m = computeOrderMoney(o);
                     const isDel = o.status === 'Entregado' || o.delivery_telegram_status === 'delivered';
                     return (
                       <tr key={o.id} className={`border-b text-xs ${isDark ? 'border-[#262C36]' : 'border-[#E5E9F0]'}`}>
@@ -578,7 +796,19 @@ export default function AgencyReportsPage() {
                             {o.status || 'Pendiente'}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono font-bold">${fee.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold">
+                          ${m.feeUsd.toFixed(2)}
+                          {m.feeEur > 0 && <div className={`text-[10px] ${muted}`}>€{m.feeEur.toFixed(2)}</div>}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-blue-500">
+                          {m.feeBs > 0 ? fmtBs(m.feeBs) : '—'}
+                        </td>
+                        <td className={`py-3 px-3 text-right font-mono text-[10px] ${muted}`}>
+                          <span className="inline-flex items-center gap-1 justify-end" title={m.isFrozen ? `Tasa fijada (${m.dateKey})` : 'Tasa actual'}>
+                            {m.isFrozen && <Lock size={10} className="text-emerald-500" />}
+                            {m.usdRate > 0 ? `${m.usdRate.toFixed(2)}` : '—'}
+                          </span>
+                        </td>
                       </tr>
                     );
                   })}

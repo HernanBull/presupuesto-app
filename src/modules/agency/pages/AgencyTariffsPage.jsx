@@ -2,15 +2,25 @@ import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Bike, Car, Plus, Trash2, Save, Loader2, MapPin,
-  CloudRain, Moon, Clock, Eye, CheckCircle2, AlertTriangle
+  CloudRain, Moon, Clock, Eye, CheckCircle2, AlertTriangle, RefreshCw, DollarSign
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { saveAgencyTariffs, fetchBcvRate } from '../services/agencyService';
+import {
+  saveAgencyTariffs,
+  fetchLiveExchangeRates,
+  getAgencyRatesConfig,
+  getVzlaDateKey
+} from '../services/agencyService';
 
 export default function AgencyTariffsPage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
   const [saving, setSaving] = useState(false);
-  const [bcvRate, setBcvRate] = useState(null);
+  const [refreshingRates, setRefreshingRates] = useState(false);
+
+  const initialRates = getAgencyRatesConfig(agency);
+  const [bcvRate, setBcvRate] = useState(initialRates.bcv_usd ? String(initialRates.bcv_usd) : '');
+  const [eurRate, setEurRate] = useState(initialRates.bcv_eur ? String(initialRates.bcv_eur) : '');
+  const [billingCurrency, setBillingCurrency] = useState(initialRates.billing_currency || 'USD');
 
   const [motoEnabled, setMotoEnabled] = useState(agency?.moto_enabled !== false);
   const [motoBaseFee, setMotoBaseFee] = useState(String(agency?.moto_base_fee ?? agency?.base_fee ?? '2.00'));
@@ -39,8 +49,25 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
     contingency_usd: String(agency?.surcharges?.contingency_usd ?? '1.00')
   }));
 
+  const handleRefreshRates = async (silent = false) => {
+    setRefreshingRates(true);
+    try {
+      const { usd, eur } = await fetchLiveExchangeRates();
+      if (usd) setBcvRate(Number(usd).toFixed(2));
+      if (eur) setEurRate(Number(eur).toFixed(2));
+      if (!silent) {
+        if (usd || eur) toast.success('Tasas BCV y Euro actualizadas en vivo.');
+        else toast.error('No se pudo consultar en vivo. Puedes escribirlas manualmente.');
+      }
+    } finally {
+      setRefreshingRates(false);
+    }
+  };
+
   useEffect(() => {
-    fetchBcvRate().then(r => { if (r) setBcvRate(r); });
+    if (!initialRates.bcv_usd || !initialRates.bcv_eur) {
+      handleRefreshRates(true);
+    }
   }, []);
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
@@ -50,11 +77,13 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
   const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
 
-  const toBs = (usd) => {
-    const n = Number(usd);
-    if (!bcvRate || !Number.isFinite(n) || n <= 0) return null;
-    return `≈ Bs. ${(n * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const activeRateNum = billingCurrency === 'EUR' ? Number(eurRate) : Number(bcvRate);
+  const toBs = (amount) => {
+    const n = Number(amount);
+    if (!activeRateNum || !Number.isFinite(n) || n <= 0) return null;
+    return `≈ Bs. ${(n * activeRateNum).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
+  const sym = billingCurrency === 'EUR' ? '€' : '$';
 
   const handleAddZone = () => {
     const zName = newZone.zone.trim();
@@ -82,6 +111,15 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
     setSaving(true);
     try {
       const coverageFromZones = zones.map(z => z.zone).filter(Boolean);
+      const todayKey = getVzlaDateKey();
+      const prevWH = agency?.working_hours && typeof agency.working_hours === 'object' ? agency.working_hours : {};
+      const prevER = prevWH.exchange_rates || {};
+      const usdVal = Number(bcvRate) || 0;
+      const eurVal = Number(eurRate) || 0;
+      const nextRateHistory = {
+        ...(prevER.rate_history || {}),
+        ...(usdVal > 0 || eurVal > 0 ? { [todayKey]: { usd: usdVal, eur: eurVal } } : {})
+      };
       const updated = await saveAgencyTariffs(agency.id, {
         moto_enabled: motoEnabled,
         moto_base_fee: motoBaseFee,
@@ -99,10 +137,22 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
           wait_usd: Number(surcharges.wait_usd) || 0,
           contingency_usd: Number(surcharges.contingency_usd) || 0
         },
+        working_hours: {
+          ...prevWH,
+          exchange_rates: {
+            bcv_usd: usdVal,
+            bcv_eur: eurVal,
+            billing_currency: billingCurrency,
+            rate_history: nextRateHistory,
+            updated_at: new Date().toISOString()
+          }
+        },
         coverage_zones: coverageFromZones.length > 0 ? coverageFromZones : agency.coverage_zones
       });
+      if (usdVal > 0) try { localStorage.setItem('axon_bcv_rate', usdVal.toFixed(2)); } catch {}
+      if (eurVal > 0) try { localStorage.setItem('axon_eur_rate', eurVal.toFixed(2)); } catch {}
       if (onAgencyUpdated) onAgencyUpdated(updated);
-      toast.success('Tarifas publicadas. Ya son visibles para los comercios en AxonMarket.');
+      toast.success('Tarifas y tasas BCV / Euro publicadas y fijadas para hoy.');
     } catch (err) {
       console.error(err);
       toast.error('Error guardando tarifas: ' + (err.message || 'Verifica la migración SQL.'));
@@ -118,7 +168,7 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
         <div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight">Tarifas y Zonas de Envío</h1>
           <p className={`text-xs sm:text-sm mt-0.5 ${muted}`}>
-            Configura tus precios de <b>Moto</b> y <b>Carro</b> en USD{bcvRate ? ` (BCV: Bs. ${bcvRate.toFixed(2)})` : ''}. Los comercios verán estos precios en vivo.
+            Configura tus precios de <b>Moto</b> y <b>Carro</b> en <b>{billingCurrency}</b> con conversión automática a Bolívares.
           </p>
         </div>
         <button
@@ -130,6 +180,73 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
           {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
           <span>Guardar y Publicar</span>
         </button>
+      </div>
+
+      {/* Tarjeta de Tasas BCV (USD) y Euro (EUR) */}
+      <div className={`border rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4 ${card}`}>
+        <div className="space-y-1 flex-1">
+          <div className="flex items-center gap-2">
+            <DollarSign size={16} className="text-emerald-500" />
+            <h2 className="font-black text-sm uppercase tracking-wider">Tasas de Cambio del Día (BCV / Euro)</h2>
+          </div>
+          <p className={`text-xs ${muted}`}>
+            Se sellan en el historial diario al guardar para que un cambio mañana no altere lo cobrado hoy.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end w-full lg:w-auto">
+          <div>
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Tasa BCV (USD)</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Ej. 950.00"
+              value={bcvRate}
+              onChange={e => setBcvRate(e.target.value)}
+              className={`w-full sm:w-28 px-2.5 py-2 rounded-xl border text-xs font-mono font-bold ${input}`}
+            />
+          </div>
+          <div>
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Tasa Euro (EUR)</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Ej. 1015.00"
+              value={eurRate}
+              onChange={e => setEurRate(e.target.value)}
+              className={`w-full sm:w-28 px-2.5 py-2 rounded-xl border text-xs font-mono font-bold ${input}`}
+            />
+          </div>
+          <div>
+            <label className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Moneda cobro</label>
+            <div className={`inline-flex p-0.5 rounded-xl border w-full ${sub}`}>
+              {['USD', 'EUR'].map(cur => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setBillingCurrency(cur)}
+                  className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                    billingCurrency === cur ? 'bg-[#2F81F7] text-white' : muted
+                  }`}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleRefreshRates(false)}
+            disabled={refreshingRates}
+            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${sub}`}
+            title="Consultar tasas BCV y Euro en vivo"
+          >
+            <RefreshCw size={13} className={refreshingRates ? 'animate-spin' : ''} />
+            <span>Actualizar</span>
+          </button>
+        </div>
       </div>
 
       {/* Tarjetas Moto & Carro */}
@@ -385,12 +502,12 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
             <div className="flex flex-wrap gap-2 text-xs font-mono">
               {motoEnabled && (
                 <span className="px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-500 font-bold">
-                  🏍️ Moto desde ${Number(motoBaseFee || 0).toFixed(2)}
+                  🏍️ Moto desde {sym}{Number(motoBaseFee || 0).toFixed(2)} {toBs(motoBaseFee) ? `(${toBs(motoBaseFee)})` : ''}
                 </span>
               )}
               {carEnabled && (
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 font-bold">
-                  🚗 Carro desde ${Number(carBaseFee || 0).toFixed(2)}
+                  🚗 Carro desde {sym}{Number(carBaseFee || 0).toFixed(2)} {toBs(carBaseFee) ? `(${toBs(carBaseFee)})` : ''}
                 </span>
               )}
             </div>
