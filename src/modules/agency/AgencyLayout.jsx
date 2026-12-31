@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Radio, Users, DollarSign, LogOut,
   Sun, Moon, Truck, BarChart3, MapPin, Calculator, MessageSquare, Inbox
 } from 'lucide-react';
-import { clearAgencySession, fetchDriverInboxMessages } from './services/agencyService';
+import { clearAgencySession, fetchDriverInboxMessages, sendAgencyHeartbeat } from './services/agencyService';
 import { supabase } from '../../supabaseClient';
 
 const NAV_ITEMS = [
@@ -56,6 +56,16 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
       window.removeEventListener('axon:driver-inbox-count', onCustomCount);
       supabase.removeChannel(ch);
     };
+  }, [agency?.id]);
+
+  // Heartbeat silencioso cada 30s para que los repartidores vean "En línea" en la Mini App
+  useEffect(() => {
+    if (!agency?.id) return undefined;
+    sendAgencyHeartbeat(agency.id);
+    const t = setInterval(() => {
+      if (!document.hidden) sendAgencyHeartbeat(agency.id);
+    }, 30000);
+    return () => clearInterval(t);
   }, [agency?.id]);
 
   const toggleDark = () => {

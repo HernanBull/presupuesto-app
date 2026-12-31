@@ -68,6 +68,7 @@ export default function TelegramDriverMiniApp() {
   const [threadReplies, setThreadReplies] = useState([]);
   const [threadBusy, setThreadBusy] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [supportPresence, setSupportPresence] = useState(null);
 
   // Perfil & Ayuda
   const [profileForm, setProfileForm] = useState({ telefono: '', moto: '', placa: '' });
@@ -539,6 +540,7 @@ export default function TelegramDriverMiniApp() {
       const res = await invokeApi('list_my_messages');
       setMyMessages(res.items || []);
       setUnreadMessagesCount(Number(res.totalUnread || 0));
+      if (res.supportPresence) setSupportPresence(res.supportPresence);
     } catch {}
     finally {
       setMsgLoading(false);
@@ -552,6 +554,8 @@ export default function TelegramDriverMiniApp() {
     try {
       const res = await invokeApi('get_thread', { messageId: msg.id });
       setThreadReplies(res.replies || []);
+      if (res.message) setActiveThreadMsg(res.message);
+      if (res.supportPresence) setSupportPresence(res.supportPresence);
       setMyMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, unread_count: 0 } : m)));
       setUnreadMessagesCount(prev => Math.max(0, prev - Number(msg.unread_count || 0)));
     } catch (e) {
@@ -576,6 +580,8 @@ export default function TelegramDriverMiniApp() {
       try {
         const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
         setThreadReplies(res.replies || []);
+        if (res.message) setActiveThreadMsg(res.message);
+        if (res.supportPresence) setSupportPresence(res.supportPresence);
       } catch {}
     }, 10000);
     return () => clearInterval(t);
@@ -1134,9 +1140,28 @@ export default function TelegramDriverMiniApp() {
           </div>
         )}
 
-        {/* TAB 4: MENSAJES (Chat interno 100% en la App con fotos y audios) */}
-        {tab === 'help' && (
+        {/* TAB 4: MENSAJES (Chat interno 100% en la App con fotos, audios y presencia en vivo) */}
+        {tab === 'help' && (() => {
+          const pAssignedName = activeThreadMsg?.assigned_to_name || supportPresence?.assignedToName || null;
+          const pAssignedOnline = Boolean(supportPresence?.assignedOnline);
+          const pAnyOnline = Boolean(supportPresence?.anyOnline);
+          const presenceDot = pAssignedName
+            ? (pAssignedOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500')
+            : (pAnyOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400');
+          const presenceText = pAssignedName
+            ? (pAssignedOnline ? `En línea · Te atiende ${pAssignedName}` : `Te atiende ${pAssignedName} · ausente ahora`)
+            : (pAnyOnline ? `Central en línea · ${supportPresence?.onlineName || 'Supervisión'} disponible` : 'Sin supervisión en línea · deja tu mensaje');
+          const usedImages = threadReplies.filter(r => r.media_type === 'image' && !r.media_deleted).length;
+          const usedAudios = threadReplies.filter(r => r.media_type === 'audio' && !r.media_deleted).length;
+
+          return (
           <div className="space-y-3">
+            {/* Banner de presencia en vivo */}
+            <div className={`border rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold ${card}`}>
+              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${presenceDot}`} />
+              <span className="truncate">{presenceText}</span>
+            </div>
+
             {activeThreadMsg ? (
               <div className="space-y-3">
                 <div className={`border rounded-2xl p-3 flex items-center justify-between gap-2 ${card}`}>
@@ -1151,7 +1176,11 @@ export default function TelegramDriverMiniApp() {
                     <div className="min-w-0">
                       <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
                       <p className={`text-[10px] ${muted}`}>
-                        {activeThreadMsg.status === 'resolved' ? 'Caso resuelto' : activeThreadMsg.status === 'in_progress' ? 'En atención por Supervisión' : 'Esperando respuesta'}
+                        {activeThreadMsg.status === 'resolved'
+                          ? 'Caso resuelto · resumen guardado'
+                          : activeThreadMsg.assigned_to_name
+                            ? `Atendido por ${activeThreadMsg.assigned_to_name}`
+                            : 'Esperando que Supervisión tome tu caso'}
                       </p>
                     </div>
                   </div>
@@ -1164,6 +1193,12 @@ export default function TelegramDriverMiniApp() {
                     <RefreshCw size={14} className={threadBusy ? 'animate-spin' : ''} />
                   </button>
                 </div>
+
+                {activeThreadMsg.resolution_summary && (
+                  <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-2xl p-3 text-[11px] whitespace-pre-wrap leading-relaxed">
+                    {activeThreadMsg.resolution_summary}
+                  </div>
+                )}
 
                 <div className={`border rounded-2xl p-3 ${card}`}>
                   <DriverChatThread
@@ -1178,6 +1213,10 @@ export default function TelegramDriverMiniApp() {
                   isDark={isDark}
                   busy={threadBusy}
                   placeholder="Escribe a tu supervisor..."
+                  usedImages={usedImages}
+                  usedAudios={usedAudios}
+                  maxImages={5}
+                  maxAudios={5}
                   onSendText={handleSendDriverText}
                   onSendMedia={handleSendDriverMedia}
                 />
@@ -1263,7 +1302,8 @@ export default function TelegramDriverMiniApp() {
               </>
             )}
           </div>
-        )}
+          );
+        })()}
       </main>
 
       {/* Modal Falla / Accidente */}

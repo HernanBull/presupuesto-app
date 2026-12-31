@@ -143,6 +143,14 @@ serve(async (req) => {
       return await handleAgencySendThreadReply(req, body, supabase);
     }
 
+    if (body.type === 'agency_heartbeat') {
+      return await handleAgencyHeartbeat(req, body, supabase);
+    }
+
+    if (body.type === 'agency_claim_message') {
+      return await handleAgencyClaimMessage(req, body, supabase);
+    }
+
     if (body.type === 'setup_menu_button') {
       return await handleSetupMenuButton(body);
     }
@@ -4840,12 +4848,13 @@ async function handleWebAppAction(body: any, supabase: any) {
   // 9. LISTAR MIS MENSAJES / HILOS (repartidor dentro de la Mini App)
   if (action === 'list_my_messages') {
     const agencyId = agency?.id || driver?.agency_id;
-    if (!agencyId) return jsonRes({ success: true, items: [], totalUnread: 0 });
+    if (!agencyId) return jsonRes({ success: true, items: [], totalUnread: 0, supportPresence: null });
     const listRes = await listDriverMessagesForDriver(agencyId, driverId, agency, supabase);
-    return jsonRes({ success: true, ...listRes });
+    const supportPresence = computeSupportPresence(agency, null, null);
+    return jsonRes({ success: true, ...listRes, supportPresence });
   }
 
-  // 10. OBTENER UN HILO COMPLETO + URLs FIRMADAS DE FOTOS/AUDIOS
+  // 10. OBTENER UN HILO COMPLETO + URLs FIRMADAS DE FOTOS/AUDIOS + PRESENCIA EN VIVO
   if (action === 'get_thread') {
     const agencyId = agency?.id || driver?.agency_id;
     const messageId = String(payload.messageId || '').trim();
@@ -4855,18 +4864,28 @@ async function handleWebAppAction(body: any, supabase: any) {
     if (!parent || String(parent.driver_id || '').trim() !== String(driverId).trim()) {
       return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
     }
+    const meta = agency?.working_hours?.driver_inbox_meta?.[messageId] || {};
+    const mergedParent = { ...meta, ...parent };
     const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
     await markThreadRead(agencyId, messageId, 'driver', agency, supabase);
-    return jsonRes({ success: true, message: parent, replies: thread.replies, storageMode: thread.mode });
+    const supportPresence = computeSupportPresence(agency, mergedParent.assigned_to_id || null, mergedParent.assigned_to_name || null);
+    return jsonRes({
+      success: true,
+      message: mergedParent,
+      replies: thread.replies,
+      storageMode: thread.mode,
+      supportPresence,
+      limits: { maxImages: MAX_IMAGES_PER_THREAD, maxAudios: MAX_AUDIOS_PER_THREAD }
+    });
   }
 
-  // 11. FIRMAR SUBIDA DE FOTO O AUDIO (bucket privado driver-chat-media)
+  // 11. FIRMAR SUBIDA DE FOTO O AUDIO (bucket privado driver-chat-media + límites)
   if (action === 'create_media_upload') {
     const agencyId = agency?.id || driver?.agency_id;
     const messageId = String(payload.messageId || 'new').trim();
     const mime = String(payload.mime || '').toLowerCase();
     if (!agencyId) return jsonRes({ success: false, error: 'No tienes agencia asignada.' }, 400);
-    const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
+    const upload = await createSignedChatUpload(agencyId, messageId, mime, agency, supabase);
     if (!upload.ok) return jsonRes({ success: false, error: upload.error });
     return jsonRes({ success: true, ...upload });
   }
@@ -5265,39 +5284,34 @@ async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase
 
   const actor = auth.agencyUser?.full_name || auth.user?.email || 'Supervisión';
   const nowIso = new Date().toISOString();
-  const patch: any = {
+  const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
+
+  const corePatch: any = {
     status: nextStatus,
     resolved_at: nextStatus === 'resolved' ? nowIso : null,
     resolved_by: nextStatus === 'resolved' ? actor : null
   };
+  let extraPatch: any = {};
 
-  const { data: updatedRows, error } = await supabase
-    .from('delivery_driver_messages')
-    .update(patch)
-    .eq('id', messageId)
-    .eq('agency_id', agencyId)
-    .select('id');
-
-  const needFallback = Boolean(error && isMissingInboxTableError(error)) || (!error && (!updatedRows || updatedRows.length === 0));
-  if (error && !isMissingInboxTableError(error)) return jsonRes({ success: false, error: error.message });
-  if (needFallback) {
-    const { data: agency } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-    const wh = (agency?.working_hours && typeof agency.working_hours === 'object') ? agency.working_hours : {};
-    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
-    const nextList = list.map((m: any) => (String(m.id) === messageId ? { ...m, ...patch } : m));
-    await supabase
-      .from('delivery_agencies')
-      .update({ working_hours: { ...wh, driver_inbox: nextList } })
-      .eq('id', agencyId);
+  if (nextStatus === 'resolved') {
+    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, actor, supabase);
+    extraPatch = {
+      resolution_summary: cleanup.summary,
+      media_cleaned_at: cleanup.cleanedAt,
+      media_deleted_count: cleanup.deletedCount
+    };
   }
 
-  return jsonRes({ success: true, status: nextStatus, patch });
+  await safeUpdateDriverMessage(agencyId, messageId, corePatch, extraPatch, supabase);
+  return jsonRes({ success: true, status: nextStatus, patch: { ...corePatch, ...extraPatch } });
 }
 
 // ==============================================================================
 // CHAT INTERNO CON HILOS, FOTOS Y NOTAS DE VOZ (100% EN LA APP, SIN TELEGRAM)
 // ==============================================================================
 const CHAT_MEDIA_BUCKET = 'driver-chat-media';
+const MAX_IMAGES_PER_THREAD = 5;
+const MAX_AUDIOS_PER_THREAD = 5;
 const ALLOWED_CHAT_MIMES: Record<string, { type: 'image' | 'audio'; ext: string }> = {
   'image/jpeg': { type: 'image', ext: 'jpg' },
   'image/png': { type: 'image', ext: 'png' },
@@ -5317,12 +5331,26 @@ function isMissingRepliesTableError(err: any): boolean {
   return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_message_replies');
 }
 
-async function createSignedChatUpload(agencyId: string, messageId: string, rawMime: string, supabase: any) {
+async function createSignedChatUpload(agencyId: string, messageId: string, rawMime: string, agency: any, supabase: any) {
   const cleanMime = String(rawMime || '').split(';')[0].trim().toLowerCase();
   const meta = ALLOWED_CHAT_MIMES[cleanMime];
   if (!meta) {
     return { ok: false, error: `Formato de archivo no permitido (${cleanMime || 'desconocido'}).` };
   }
+
+  // Verificar límites por conversación (máx. 5 fotos y 5 audios) cuando ya existe un hilo
+  if (messageId && messageId !== 'new' && messageId !== 'incident') {
+    const existing = await readThreadReplies(agencyId, messageId, agency, supabase);
+    const imgCount = existing.replies.filter((r: any) => r.media_type === 'image' && !r.media_deleted).length;
+    const audCount = existing.replies.filter((r: any) => r.media_type === 'audio' && !r.media_deleted).length;
+    if (meta.type === 'image' && imgCount >= MAX_IMAGES_PER_THREAD) {
+      return { ok: false, error: `Límite alcanzado: máximo ${MAX_IMAGES_PER_THREAD} fotos por conversación.` };
+    }
+    if (meta.type === 'audio' && audCount >= MAX_AUDIOS_PER_THREAD) {
+      return { ok: false, error: `Límite alcanzado: máximo ${MAX_AUDIOS_PER_THREAD} notas de voz por conversación.` };
+    }
+  }
+
   const safeMsg = messageId.replace(/[^a-zA-Z0-9_-]/g, '') || 'new';
   const path = `${agencyId}/${safeMsg}/${crypto.randomUUID()}.${meta.ext}`;
   const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).createSignedUploadUrl(path);
@@ -5597,7 +5625,8 @@ async function handleAgencyCreateMediaUpload(req: Request, body: any, supabase: 
   const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
   if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
 
-  const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
+  const { data: agency } = await supabase.from('delivery_agencies').select('id, working_hours').eq('id', agencyId).maybeSingle();
+  const upload = await createSignedChatUpload(agencyId, messageId, mime, agency, supabase);
   if (!upload.ok) return jsonRes({ success: false, error: upload.error });
   return jsonRes({ success: true, ...upload });
 }
@@ -5620,6 +5649,7 @@ async function handleAgencySendThreadReply(req: Request, body: any, supabase: an
 
   const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
   const senderLabel = auth.agencyUser?.full_name || auth.user?.email || 'Supervisión';
+  const senderId = String(auth.user?.id || auth.agencyUser?.id || '');
 
   const saved = await appendThreadReply({
     agency,
@@ -5636,32 +5666,240 @@ async function handleAgencySendThreadReply(req: Request, body: any, supabase: an
 
   const nowIso = new Date().toISOString();
   const previewText = textBody || (mediaType === 'audio' ? '🎤 Nota de voz' : '📷 Foto');
-  const patch: any = {
+  const corePatch: any = {
     reply_text: previewText,
     replied_at: nowIso,
     status: nextStatus
   };
+  let extraPatch: any = {
+    assigned_to_id: senderId,
+    assigned_to_name: senderLabel,
+    assigned_at: nowIso
+  };
   if (nextStatus === 'resolved') {
-    patch.resolved_at = nowIso;
-    patch.resolved_by = senderLabel;
+    corePatch.resolved_at = nowIso;
+    corePatch.resolved_by = senderLabel;
+    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, senderLabel, supabase);
+    extraPatch = {
+      ...extraPatch,
+      resolution_summary: cleanup.summary,
+      media_cleaned_at: cleanup.cleanedAt,
+      media_deleted_count: cleanup.deletedCount
+    };
   }
 
-  const { data: updRows, error: updErr } = await supabase
+  await safeUpdateDriverMessage(agencyId, messageId, corePatch, extraPatch, supabase);
+  return jsonRes({
+    success: true,
+    reply: saved.reply,
+    status: nextStatus,
+    repliedAt: nowIso,
+    resolvedBy: corePatch.resolved_by || null,
+    assignedToName: senderLabel,
+    resolutionSummary: extraPatch.resolution_summary || null,
+    mediaDeletedCount: extraPatch.media_deleted_count || 0
+  });
+}
+
+// ==============================================================================
+// HELPERS DE AUTO-RESUMEN, LIMPIEZA DE STORAGE Y PRESENCIA EN VIVO
+// ==============================================================================
+async function safeUpdateDriverMessage(agencyId: string, messageId: string, corePatch: any, extraPatch: any, supabase: any) {
+  const fullPatch = { ...corePatch, ...(extraPatch || {}) };
+  let { data: rows, error } = await supabase
     .from('delivery_driver_messages')
-    .update(patch)
+    .update(fullPatch)
     .eq('id', messageId)
     .eq('agency_id', agencyId)
     .select('id');
 
-  const needFbUpd = Boolean(updErr && isMissingInboxTableError(updErr)) || (!updErr && (!updRows || updRows.length === 0));
-  if (needFbUpd) {
-    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
-    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
-    const nextList = list.map((m: any) => (String(m.id) === messageId ? { ...m, ...patch } : m));
-    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+  if (error && String(error.code || '') === '42703') {
+    // Columnas opcionales aún no creadas: guardar solo corePatch en tabla y extraPatch en working_hours.driver_inbox_meta
+    const retry = await supabase
+      .from('delivery_driver_messages')
+      .update(corePatch)
+      .eq('id', messageId)
+      .eq('agency_id', agencyId)
+      .select('id');
+    rows = retry.data;
+    error = retry.error;
   }
 
-  return jsonRes({ success: true, reply: saved.reply, status: nextStatus, repliedAt: nowIso, resolvedBy: patch.resolved_by || null });
+  const needFbRow = Boolean(error && isMissingInboxTableError(error)) || (!error && (!rows || rows.length === 0));
+  const hasExtra = extraPatch && Object.keys(extraPatch).length > 0;
+  if (needFbRow || hasExtra) {
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const nextWH: any = { ...wh };
+    if (needFbRow) {
+      const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+      nextWH.driver_inbox = list.map((m: any) => (String(m.id) === String(messageId) ? { ...m, ...fullPatch } : m));
+    }
+    if (hasExtra) {
+      const metaMap = (wh.driver_inbox_meta && typeof wh.driver_inbox_meta === 'object') ? { ...wh.driver_inbox_meta } : {};
+      metaMap[messageId] = { ...(metaMap[messageId] || {}), ...extraPatch };
+      nextWH.driver_inbox_meta = metaMap;
+    }
+    await supabase.from('delivery_agencies').update({ working_hours: nextWH }).eq('id', agencyId);
+  }
+}
+
+async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId: string, agency: any, actor: string, supabase: any) {
+  const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
+  const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
+  const replies = thread.replies || [];
+
+  const imgPaths = replies.filter((r: any) => r.media_type === 'image' && r.media_path).map((r: any) => String(r.media_path));
+  const audPaths = replies.filter((r: any) => r.media_type === 'audio' && r.media_path).map((r: any) => String(r.media_path));
+  const allPaths = Array.from(new Set([...imgPaths, ...audPaths]));
+  let deletedCount = 0;
+
+  if (allPaths.length > 0) {
+    try {
+      const { error: rmErr } = await supabase.storage.from(CHAT_MEDIA_BUCKET).remove(allPaths);
+      if (!rmErr) deletedCount = allPaths.length;
+    } catch (e) {
+      console.error('Error limpiando Storage:', e);
+    }
+
+    // Marcar replies como limpiados (media_path = null, media_deleted = true)
+    const { error: repUpdErr } = await supabase
+      .from('delivery_driver_message_replies')
+      .update({ media_path: null, media_deleted: true })
+      .eq('message_id', messageId)
+      .eq('agency_id', agencyId)
+      .not('media_path', 'is', null);
+
+    if (repUpdErr && String(repUpdErr.code || '') === '42703') {
+      await supabase
+        .from('delivery_driver_message_replies')
+        .update({ media_path: null })
+        .eq('message_id', messageId)
+        .eq('agency_id', agencyId)
+        .not('media_path', 'is', null);
+    }
+
+    // Limpiar también en respaldo working_hours.driver_inbox[].thread si existiera
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    if (Array.isArray(wh.driver_inbox)) {
+      const nextList = wh.driver_inbox.map((m: any) => {
+        if (String(m.id) !== String(messageId) || !Array.isArray(m.thread)) return m;
+        return {
+          ...m,
+          thread: m.thread.map((r: any) => (r.media_path ? { ...r, media_path: null, media_deleted: true } : r))
+        };
+      });
+      await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+    }
+  }
+
+  const createdMs = parent?.created_at ? new Date(parent.created_at).getTime() : Date.now();
+  const durationMin = Math.max(1, Math.round((Date.now() - createdMs) / 60000));
+  const vzClose = new Date().toLocaleString('es-VE', {
+    timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+  const totalImgs = replies.filter((r: any) => r.media_type === 'image').length;
+  const totalAuds = replies.filter((r: any) => r.media_type === 'audio').length;
+  const lastSup = [...replies].reverse().find((r: any) => r.sender_role === 'supervisor' && r.body);
+  const clip = (s: any, max = 140) => {
+    const t = String(s || '').trim().replace(/\s+/g, ' ');
+    return t.length > max ? t.slice(0, max - 1) + '…' : t;
+  };
+
+  const lines = [
+    `Resumen de cierre (${vzClose})`,
+    `• Caso: ${parent?.title || parent?.type || 'Soporte'} — ${parent?.driver_name || 'Repartidor'}${parent?.driver_code ? ` (${parent.driver_code})` : ''}`,
+    `• Atendido por: ${actor} · Tiempo: ${durationMin} min`,
+    `• Intercambio: ${replies.length} mensaje(s)${(totalImgs || totalAuds) ? ` (${totalImgs} foto(s), ${totalAuds} audio(s) — ${deletedCount} archivo(s) liberado(s))` : ''}`,
+    parent?.message ? `• Inicio: "${clip(parent.message)}"` : null,
+    lastSup?.body ? `• Cierre: "${clip(lastSup.body)}"` : null
+  ].filter(Boolean);
+
+  return {
+    summary: lines.join('\n'),
+    cleanedAt: deletedCount > 0 ? new Date().toISOString() : null,
+    deletedCount
+  };
+}
+
+function computeSupportPresence(agency: any, assignedToId: string | null, assignedToName: string | null) {
+  const now = Date.now();
+  const sups = agency?.working_hours?.support_presence?.supervisors || {};
+  const ONLINE_WINDOW_MS = 75 * 1000;
+  const onlineList = Object.entries(sups)
+    .map(([id, s]: [string, any]) => ({
+      id,
+      name: String(s?.name || 'Supervisión'),
+      lastSeenMs: s?.last_seen_at ? new Date(s.last_seen_at).getTime() : 0
+    }))
+    .filter(s => now - s.lastSeenMs <= ONLINE_WINDOW_MS)
+    .sort((a, b) => b.lastSeenMs - a.lastSeenMs);
+
+  const assignedOnline = assignedToId
+    ? onlineList.some(s => String(s.id) === String(assignedToId))
+    : false;
+
+  return {
+    anyOnline: onlineList.length > 0,
+    onlineCount: onlineList.length,
+    onlineName: onlineList[0]?.name || null,
+    assignedToId: assignedToId || null,
+    assignedToName: assignedToName || null,
+    assignedOnline,
+    checkedAt: new Date().toISOString()
+  };
+}
+
+async function handleAgencyHeartbeat(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  if (!agencyId) return jsonRes({ success: false }, 400);
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false }, auth.status || 403);
+
+  const userId = String(auth.user?.id || auth.agencyUser?.id || '');
+  const name = String(auth.agencyUser?.full_name || auth.user?.email || 'Supervisión');
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const prevPresence = (wh.support_presence && typeof wh.support_presence === 'object') ? wh.support_presence : {};
+  const supervisors = (prevPresence.supervisors && typeof prevPresence.supervisors === 'object') ? { ...prevPresence.supervisors } : {};
+
+  // Limpiar registros viejos (> 24 h)
+  const cutoff = Date.now() - 24 * 3600 * 1000;
+  Object.keys(supervisors).forEach(k => {
+    const ts = supervisors[k]?.last_seen_at ? new Date(supervisors[k].last_seen_at).getTime() : 0;
+    if (ts < cutoff) delete supervisors[k];
+  });
+  supervisors[userId] = { name, role: auth.agencyUser?.role || 'dispatcher', last_seen_at: new Date().toISOString() };
+
+  await supabase
+    .from('delivery_agencies')
+    .update({ working_hours: { ...wh, support_presence: { supervisors } } })
+    .eq('id', agencyId);
+
+  return jsonRes({ success: true, name });
+}
+
+async function handleAgencyClaimMessage(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  if (!agencyId || !messageId) return jsonRes({ success: false, error: 'Faltan parámetros.' }, 400);
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const actorId = String(auth.user?.id || auth.agencyUser?.id || '');
+  const actorName = String(auth.agencyUser?.full_name || auth.user?.email || 'Supervisión');
+  const nowIso = new Date().toISOString();
+
+  await safeUpdateDriverMessage(
+    agencyId,
+    messageId,
+    { status: 'in_progress' },
+    { assigned_to_id: actorId, assigned_to_name: actorName, assigned_at: nowIso },
+    supabase
+  );
+  return jsonRes({ success: true, assigned_to_id: actorId, assigned_to_name: actorName, assigned_at: nowIso, status: 'in_progress' });
 }
 

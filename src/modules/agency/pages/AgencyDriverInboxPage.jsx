@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Inbox, RefreshCw, Loader2, Search, KeyRound, HelpCircle, AlertTriangle,
-  ShieldAlert, MapPin, MessageCircle, CheckCircle2, RotateCcw, Clock, MessageSquare
+  ShieldAlert, MapPin, MessageCircle, CheckCircle2, RotateCcw, Clock, MessageSquare,
+  UserCheck, FileText, Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -13,6 +14,7 @@ import {
   fetchAgencyThread,
   createAgencyChatMediaUpload,
   sendAgencyThreadReply,
+  claimDriverInboxMessage,
   formatWhatsAppUrl,
   getVzlaDateKey
 } from '../services/agencyService';
@@ -151,19 +153,67 @@ export default function AgencyDriverInboxPage() {
   }, [messages, typeFilter, statusFilter, search]);
 
   const handleStatusChange = async (msg, nextStatus) => {
+    if (nextStatus === 'resolved') {
+      const loadedReplies = threadMap[msg.id] || [];
+      const activeMediaCount = loadedReplies.filter(r => r.media_path && !r.media_deleted).length;
+      const confirmText = activeMediaCount > 0
+        ? `¿Marcar este caso como resuelto?\n\nSe guardará un resumen en texto y se eliminarán automáticamente ${activeMediaCount} archivo(s) (fotos/audios) para ahorrar espacio en Supabase.`
+        : '¿Marcar este caso como resuelto?\n\nSe guardará automáticamente un resumen de texto y cualquier foto o audio del hilo será eliminado para ahorrar espacio.';
+      if (!window.confirm(confirmText)) return;
+    }
     setBusyId(msg.id);
     try {
-      await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: nextStatus });
+      const res = await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: nextStatus });
+      const patch = res?.patch || {};
       setMessages(prev => {
         const next = prev.map(x => (x.id === msg.id ? {
           ...x,
           status: nextStatus,
-          resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : null
+          resolved_at: nextStatus === 'resolved' ? (patch.resolved_at || new Date().toISOString()) : null,
+          resolved_by: patch.resolved_by ?? x.resolved_by,
+          resolution_summary: nextStatus === 'resolved' ? (patch.resolution_summary || x.resolution_summary) : x.resolution_summary,
+          media_deleted_count: nextStatus === 'resolved' ? (patch.media_deleted_count ?? x.media_deleted_count) : x.media_deleted_count,
+          media_cleaned_at: nextStatus === 'resolved' ? (patch.media_cleaned_at || x.media_cleaned_at) : x.media_cleaned_at
         } : x));
         emitPendingCount(next);
         return next;
       });
-      toast.success(nextStatus === 'resolved' ? 'Marcado como resuelto.' : 'Aviso reabierto.');
+      if (nextStatus === 'resolved' && threadMap[msg.id]) {
+        setThreadMap(prev => ({
+          ...prev,
+          [msg.id]: (prev[msg.id] || []).map(r => (r.media_path ? { ...r, media_path: null, media_url: null, media_deleted: true } : r))
+        }));
+      }
+      toast.success(
+        nextStatus === 'resolved'
+          ? (patch.media_deleted_count > 0
+              ? `Resuelto · resumen guardado y ${patch.media_deleted_count} archivo(s) liberado(s).`
+              : 'Caso resuelto y resumen guardado.')
+          : 'Aviso reabierto.'
+      );
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleClaimCase = async (msg) => {
+    setBusyId(msg.id);
+    try {
+      const res = await claimDriverInboxMessage(agency.id, msg.id);
+      setMessages(prev => {
+        const next = prev.map(x => (x.id === msg.id ? {
+          ...x,
+          status: 'in_progress',
+          assigned_to_id: res.assigned_to_id,
+          assigned_to_name: res.assigned_to_name,
+          assigned_at: res.assigned_at
+        } : x));
+        emitPendingCount(next);
+        return next;
+      });
+      toast.success(`Tomaste el caso de ${msg.driver_name}.`);
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -190,7 +240,15 @@ export default function AgencyDriverInboxPage() {
 
   const applyReplyToState = (msg, res, previewText, nextStatus) => {
     if (res.reply) {
-      setThreadMap(prev => ({ ...prev, [msg.id]: [...(prev[msg.id] || []), res.reply] }));
+      setThreadMap(prev => {
+        const cur = [...(prev[msg.id] || []), res.reply];
+        return {
+          ...prev,
+          [msg.id]: nextStatus === 'resolved'
+            ? cur.map(r => (r.media_path ? { ...r, media_path: null, media_url: null, media_deleted: true } : r))
+            : cur
+        };
+      });
     }
     setMessages(prev => {
       const next = prev.map(x => (x.id === msg.id ? {
@@ -198,8 +256,11 @@ export default function AgencyDriverInboxPage() {
         reply_text: previewText,
         replied_at: res.repliedAt || new Date().toISOString(),
         status: nextStatus,
+        assigned_to_name: res.assignedToName || x.assigned_to_name,
         resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : x.resolved_at,
-        resolved_by: res.resolvedBy || x.resolved_by
+        resolved_by: res.resolvedBy || x.resolved_by,
+        resolution_summary: res.resolutionSummary || x.resolution_summary,
+        media_deleted_count: res.mediaDeletedCount ?? x.media_deleted_count
       } : x));
       emitPendingCount(next);
       return next;
@@ -400,6 +461,9 @@ export default function AgencyDriverInboxPage() {
             const waUrl = formatWhatsAppUrl(msg.driver_phone, `Hola ${msg.driver_name}, te escribo desde la central de ${agency?.name} sobre tu solicitud: ${msg.title || tm.label}.`);
             const isBusy = busyId === msg.id;
             const isChatOpen = openChatId === msg.id;
+            const threadReplies = threadMap[msg.id] || [];
+            const usedImages = threadReplies.filter(r => r.media_type === 'image' && !r.media_deleted).length;
+            const usedAudios = threadReplies.filter(r => r.media_type === 'audio' && !r.media_deleted).length;
 
             return (
               <div key={msg.id} className={`border rounded-2xl p-4 space-y-3 ${card}`}>
@@ -422,6 +486,12 @@ export default function AgencyDriverInboxPage() {
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${sm.cls}`}>
                           {sm.label}
                         </span>
+                        {msg.assigned_to_name && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            Atiende: {msg.assigned_to_name}
+                          </span>
+                        )}
                       </div>
                       <p className={`text-[11px] font-mono mt-0.5 ${muted}`}>
                         TG: {msg.driver_id}
@@ -441,7 +511,23 @@ export default function AgencyDriverInboxPage() {
                   <p className={muted}>{msg.message}</p>
                 </div>
 
-                {msg.reply_text && !isChatOpen && (
+                {msg.resolution_summary && (
+                  <div className={`border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-3 text-xs space-y-1`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-[11px] text-emerald-500 flex items-center gap-1">
+                        <FileText size={13} /> Resumen de cierre
+                      </span>
+                      {Number(msg.media_deleted_count) > 0 && (
+                        <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${card} flex items-center gap-1`}>
+                          <Trash2 size={10} className="text-emerald-500" /> {msg.media_deleted_count} archivo(s) liberado(s)
+                        </span>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap text-[11px] leading-relaxed">{msg.resolution_summary}</p>
+                  </div>
+                )}
+
+                {msg.reply_text && !isChatOpen && !msg.resolution_summary && (
                   <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-2.5 text-xs space-y-0.5">
                     <p className="font-bold text-emerald-500 text-[11px]">
                       Última respuesta en la App {msg.replied_at ? `· ${fmtDate(msg.replied_at)}` : ''}
@@ -483,6 +569,10 @@ export default function AgencyDriverInboxPage() {
                       busy={isBusy}
                       placeholder={`Responder a ${msg.driver_name} dentro de la App...`}
                       allowResolveButton={msg.status !== 'resolved'}
+                      usedImages={usedImages}
+                      usedAudios={usedAudios}
+                      maxImages={5}
+                      maxAudios={5}
                       onSendText={(txt) => handleSendTextReply(msg, txt, false)}
                       onSendTextAndResolve={(txt) => handleSendTextReply(msg, txt, true)}
                       onSendMedia={(m) => handleSendMediaReply(msg, m)}
@@ -512,6 +602,17 @@ export default function AgencyDriverInboxPage() {
                     >
                       <MapPin size={13} /> Ver GPS
                     </a>
+                  )}
+
+                  {msg.status !== 'resolved' && !msg.assigned_to_name && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleClaimCase(msg)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <UserCheck size={13} /> Tomar caso
+                    </button>
                   )}
 
                   <button

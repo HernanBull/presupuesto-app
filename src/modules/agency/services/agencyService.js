@@ -513,9 +513,13 @@ export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = nu
     if (!byId.has(String(item.id))) byId.set(String(item.id), item);
   });
 
-  const merged = Array.from(byId.values()).sort(
-    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-  );
+  const metaMap = (wh?.driver_inbox_meta && typeof wh.driver_inbox_meta === 'object') ? wh.driver_inbox_meta : {};
+  const merged = Array.from(byId.values())
+    .map(item => {
+      const m = metaMap[item.id];
+      return m ? { ...m, ...item, resolution_summary: item.resolution_summary || m.resolution_summary, assigned_to_name: item.assigned_to_name || m.assigned_to_name, assigned_to_id: item.assigned_to_id || m.assigned_to_id, media_deleted_count: item.media_deleted_count ?? m.media_deleted_count ?? 0, media_cleaned_at: item.media_cleaned_at || m.media_cleaned_at } : item;
+    })
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
   return { items: merged, source };
 }
 
@@ -629,6 +633,34 @@ export async function sendAgencyThreadReply({
     throw new Error(msg || 'No se pudo enviar el mensaje.');
   }
   if (data?.success === false) throw new Error(data.error || 'No se pudo enviar el mensaje.');
+  return data;
+}
+
+export async function sendAgencyHeartbeat(agencyId) {
+  if (!agencyId) return null;
+  try {
+    const { data } = await supabase.functions.invoke('telegram-bot', {
+      body: { type: 'agency_heartbeat', agencyId }
+    });
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function claimDriverInboxMessage(agencyId, messageId) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: { type: 'agency_claim_message', agencyId, messageId }
+  });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) msg = ctx.error;
+    } catch {}
+    throw new Error(msg || 'No se pudo tomar el caso.');
+  }
+  if (data?.success === false) throw new Error(data.error || 'No se pudo tomar el caso.');
   return data;
 }
 

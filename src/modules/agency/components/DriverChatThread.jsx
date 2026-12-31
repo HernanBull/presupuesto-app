@@ -159,7 +159,11 @@ export default function DriverChatThread({
               </p>
 
               {r.media_type === 'image' && (
-                r.media_url ? (
+                r.media_deleted ? (
+                  <div className="flex items-center gap-1.5 text-[11px] opacity-75 italic">
+                    <ImageIcon size={13} /> Foto eliminada al resolver · resumen guardado
+                  </div>
+                ) : r.media_url ? (
                   <img
                     src={r.media_url}
                     alt="Foto adjunta"
@@ -174,7 +178,11 @@ export default function DriverChatThread({
               )}
 
               {r.media_type === 'audio' && (
-                r.media_url ? (
+                r.media_deleted ? (
+                  <div className="flex items-center gap-1.5 text-[11px] opacity-75 italic">
+                    <Mic size={13} /> Audio eliminado al resolver · resumen guardado
+                  </div>
+                ) : r.media_url ? (
                   <AudioBubblePlayer
                     src={r.media_url}
                     durationSec={r.media_duration_sec}
