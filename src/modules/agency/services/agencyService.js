@@ -454,3 +454,17 @@ export function exportReportToCsv(rows, filename) {
   return true;
 }
 
+export async function sendAgencyTelegramMessage({ agencyId, target = 'group', driverId = null, message }) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'agency_broadcast',
+      agencyId,
+      target,
+      driverId,
+      message
+    }
+  });
+  if (error) throw error;
+  return data;
+}
+

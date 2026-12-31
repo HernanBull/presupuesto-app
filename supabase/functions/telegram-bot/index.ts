@@ -110,6 +110,10 @@ serve(async (req) => {
       return await handleSuperuserGreeting(body, supabase);
     }
 
+    if (body.type === 'agency_broadcast') {
+      return await handleAgencyBroadcast(body, supabase);
+    }
+
     // Otherwise, assume it's an Update from Telegram Webhook
     return await handleTelegramUpdate(body, supabase);
   } catch (err: any) {
@@ -866,8 +870,14 @@ async function handleTelegramUpdate(update, supabase) {
     if (text === "🌙 Cierre de Jornada" || cleanCmd === "/cierre" || cleanCmd === "/cierre_nocturno" || cleanCmd === "/medianoche") {
       return await handleGerenciaAutoCierreMidnight(chatId, agencySuperuser, supabase);
     }
+    if (cleanCmd.startsWith('/gasto')) {
+      return await handleGerenciaAddExpense(chatId, text, agencySuperuser, supabase);
+    }
+    if (cleanCmd === '/formula' || cleanCmd === '/balance_mes' || cleanCmd === '/finanzas') {
+      return await handleGerenciaFormulaReport(chatId, agencySuperuser, supabase);
+    }
     if (text === "❓ Ayuda Gerencial" || cleanCmd === "/gerencia_ayuda" || cleanCmd === "/ayuda") {
-      const helpMsg = `👔 <b>CONSOLA GERENCIAL ${agencySuperuser.agency_name || 'AXONMARKET'}</b> 📋\n\nTienes acceso autorizado como <b>${agencySuperuser.role === 'owner' ? 'Dueño General' : 'Supervisor'}</b>.\nUsa los botones directos del teclado inferior o escribe:\n\n📊 <b>Balance Hoy</b>: Resumen de fletes, entregas y pedidos de hoy.\n⏮️ <b>Ayer</b>: Balance del día anterior.\n📈 <b>Esta Semana</b>: Auditoría acumulada de los últimos 7 días.\n🗓️ <b>Mes en Curso</b>: Despachos y fletes del mes actual.\n📍 <b>Rutas y Sectores</b>: Tabulación de destinos y enlaces GPS a Google Maps para cálculo de tarifas.\n🛵 <b>Flota en Vivo</b>: Monitoreo en vivo de repartidores (en ruta, libres, descansando).\n🏬 <b>Comercios Activos</b>: Ranking de comercios por volumen de despachos.\n⏱️ <b>Tiempos de Entrega</b>: Desempeño y velocidad de despacho.\n🚨 <b>Novedades / Alertas</b>: Historial de abortos de viaje e incidencias.\n🔍 <b>/buscar [ID]</b>: Ficha en vivo de una orden (ej. <code>/buscar 702892</code>).\n🗓️ <b>[Fecha]</b>: Escribe cualquier fecha como <code>05/11/2026</code> o <code>05/11</code> para auditar ese día.\n\n<i>🚨 Como Superusuario recibirás alertas push automáticas en este chat si un chofer se accidenta o cancela un viaje.</i>`;
+      const helpMsg = `👔 <b>CONSOLA GERENCIAL ${agencySuperuser.agency_name || 'AXONMARKET'}</b> 📋\n\nTienes acceso autorizado como <b>${agencySuperuser.role === 'owner' ? 'Dueño General' : 'Supervisor'}</b>.\nUsa los botones directos del teclado inferior o escribe:\n\n📊 <b>Balance Hoy</b>: Resumen de fletes, entregas y pedidos de hoy.\n⏮️ <b>Ayer</b>: Balance del día anterior.\n📈 <b>Esta Semana</b>: Auditoría acumulada de los últimos 7 días.\n🗓️ <b>Mes en Curso</b>: Despachos y fletes del mes actual.\n📍 <b>Rutas y Sectores</b>: Tabulación de destinos y enlaces GPS a Google Maps para cálculo de tarifas.\n🛵 <b>Flota en Vivo</b>: Monitoreo en vivo de repartidores (en ruta, libres, descansando).\n🏬 <b>Comercios Activos</b>: Ranking de comercios por volumen de despachos.\n⏱️ <b>Tiempos de Entrega</b>: Desempeño y velocidad de despacho.\n🚨 <b>Novedades / Alertas</b>: Historial de abortos de viaje e incidencias.\n💸 <b>/gasto [monto] [usd|eur|bs] [detalle]</b>: Registra un gasto directo en Fórmula &amp; Gastos (ej. <code>/gasto 15 usd gasolina moto 2</code>).\n🧮 <b>/formula</b>: Balance real del mes (ingreso agencia, gastos, publicidad, utilidad neta y punto de equilibrio).\n🔍 <b>/buscar [ID]</b>: Ficha en vivo de una orden (ej. <code>/buscar 702892</code>).\n🗓️ <b>[Fecha]</b>: Escribe cualquier fecha como <code>05/11/2026</code> o <code>05/11</code> para auditar ese día.\n\n<i>🚨 Como Superusuario recibirás alertas push automáticas en este chat si un chofer se accidenta o cancela un viaje.</i>`;
       await sendMessageToChat(chatId, helpMsg, SUPERUSER_KEYBOARD);
       return new Response("OK", { headers: corsHeaders });
     }
@@ -3657,17 +3667,276 @@ async function handleGerenciaAutoCierreMidnight(chatId: string, superuser: any, 
     totalFletes += cost;
   });
 
+  // Complemento financiero (gastos del día y tasas BCV/EUR) desde Fórmula & Gastos
+  let financeBlock = '';
+  try {
+    const ag = await resolveAgencyForSuperuser(superuser, supabase);
+    if (ag?.working_hours) {
+      const er = ag.working_hours.exchange_rates || {};
+      const expenses = Array.isArray(ag.working_hours.finance?.expenses) ? ag.working_hours.finance.expenses : [];
+      const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const todayExp = expenses
+        .filter((x: any) => String(x.date || '') === todayKey)
+        .reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+      const usdRate = Number(er.bcv_usd) || 0;
+      const eurRate = Number(er.bcv_eur) || 0;
+      const rateLine = usdRate > 0 || eurRate > 0
+        ? `\n• 💱 <b>Tasas hoy:</b> ${usdRate > 0 ? `BCV Bs. ${usdRate.toFixed(2)}` : ''}${usdRate > 0 && eurRate > 0 ? ' · ' : ''}${eurRate > 0 ? `EUR Bs. ${eurRate.toFixed(2)}` : ''}`
+        : '';
+      financeBlock = `\n• 💸 <b>Gastos hoy:</b> $${todayExp.toFixed(2)} USD${rateLine}`;
+    }
+  } catch {}
+
   const msg = `🌙 <b>CIERRE FORMAL DE JORNADA — AXONMARKET DELIVERY</b> 🛵
 ━━━━━━━━━━━━━━━━━━━━━━
 📅 <b>Fecha Cerrada:</b> <code>${range.label}</code>
 • ✅ <b>Despachos Entregados:</b> ${delivered.length} viajes completados
-• 💰 <b>Fletes Recaudados:</b> $${totalFletes.toFixed(2)} USD
+• 💰 <b>Fletes Recaudados:</b> $${totalFletes.toFixed(2)} USD${financeBlock}
 • 📦 <b>Subastas Expiradas Cerradas:</b> ${closedCount} órdenes
 ━━━━━━━━━━━━━━━━━━━━━━
 ✨ <i>La jornada ha sido archivada con éxito en el histórico. A partir de las 00:00 hrs, el botón "📊 Balance Hoy" iniciará en 0 para la nueva jornada. Puedes consultar este resumen en cualquier momento tocando "⏮️ Ayer".</i>`;
 
   await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
   await logEvent('INFO', `Cierre de Jornada AxonMarket (${range.label}) ejecutado por ${chatId}: ${delivered.length} entregados, $${totalFletes} fletes`, {}, supabase);
+  return new Response("OK", { headers: corsHeaders });
+}
+
+// === CONEXIÓN BIDIRECCIONAL: FÓRMULA DE NEGOCIO & GASTOS ↔ TELEGRAM ===
+
+async function resolveAgencyForSuperuser(superuser: any, supabase: any) {
+  if (superuser?.agency_id) {
+    const { data } = await supabase.from('delivery_agencies').select('*').eq('id', superuser.agency_id).maybeSingle();
+    if (data) return data;
+  }
+  const { data: first } = await supabase.from('delivery_agencies').select('*').eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  return first || null;
+}
+
+function classifyExpenseFromText(rawText: string): { id: string; label: string; group: string } {
+  const t = String(rawText || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rules = [
+    { id: 'accidentes', group: 'salud_legal', label: 'Accidentes / clínicas / emergencias', kw: ['accidente', 'choque', 'clinica', 'emergencia', 'hospital', 'lesion', 'herida', 'caida'] },
+    { id: 'medicina', group: 'salud_legal', label: 'Medicina y farmacia', kw: ['medicina', 'farmacia', 'pastilla', 'medicamento', 'receta', 'remedio', 'salud'] },
+    { id: 'multas', group: 'salud_legal', label: 'Multas de tránsito / sanciones', kw: ['multa', 'transito', 'policia', 'sancion', 'infraccion', 'fiscal'] },
+    { id: 'rcv_permisos', group: 'salud_legal', label: 'RCV, seguros y permisos legales', kw: ['rcv', 'seguro', 'permiso', 'licencia', 'carnet', 'papel'] },
+    { id: 'robos_perdidas', group: 'salud_legal', label: 'Robos, pérdidas o daños de paquete', kw: ['robo', 'hurto', 'perdida', 'dano', 'extravio'] },
+    { id: 'gasolina', group: 'mantenimiento', label: 'Gasolina / combustible', kw: ['gasolina', 'combustible', 'litro', 'tanque', 'gasoil'] },
+    { id: 'aceite_lubricantes', group: 'mantenimiento', label: 'Aceite, filtros y lubricantes', kw: ['aceite', 'lubricante', 'filtro'] },
+    { id: 'cauchos_frenos', group: 'mantenimiento', label: 'Cauchos, tripas y frenos', kw: ['caucho', 'tripa', 'freno', 'pastilla freno', 'llanta', 'pinchazo', 'vulcanizadora'] },
+    { id: 'auxilio_grua', group: 'mantenimiento', label: 'Auxilio vial / remolque / grúa', kw: ['grua', 'auxilio', 'remolque', 'varado'] },
+    { id: 'taller_repuestos', group: 'mantenimiento', label: 'Taller mecánico y repuestos', kw: ['taller', 'mecanico', 'repuesto', 'bujia', 'cadena', 'bateria', 'moto', 'carro'] },
+    { id: 'bolsos_termicos', group: 'flota', label: 'Bolsos térmicos / mochilas', kw: ['bolso', 'termico', 'mochila', 'maleta', 'cava'] },
+    { id: 'cascos_seguridad', group: 'flota', label: 'Cascos, chalecos y guantes', kw: ['casco', 'chaleco', 'guante', 'proteccion'] },
+    { id: 'gorras_impermeables', group: 'flota', label: 'Gorras, impermeables y botas', kw: ['gorra', 'impermeable', 'poncho', 'bota', 'capa'] },
+    { id: 'cajas_canastas', group: 'flota', label: 'Cajas, parrillas y sujetadores', kw: ['caja', 'parrilla', 'canasta', 'liga', 'sujetador'] },
+    { id: 'uniformes', group: 'flota', label: 'Uniformes (franelas / camisas / pantalones)', kw: ['uniforme', 'franela', 'camisa', 'pantalon', 'ropa', 'chemise'] },
+    { id: 'imprenta_volantes', group: 'marketing', label: 'Volantes, flyers y pendones', kw: ['volante', 'flyer', 'pendon', 'imprenta', 'afiche', 'sticker'] },
+    { id: 'diseno_contenido', group: 'marketing', label: 'Diseño gráfico, fotos y videos', kw: ['diseno', 'video', 'foto', 'edicion', 'logo', 'reel'] },
+    { id: 'promos_alianzas', group: 'marketing', label: 'Promociones, influencers y envíos gratis', kw: ['promo', 'influencer', 'alianza', 'gratis', 'sorteo'] },
+    { id: 'publicidad_digital', group: 'marketing', label: 'Publicidad digital (IG / TikTok / Ads)', kw: ['publicidad', 'ads', 'instagram', 'tiktok', 'facebook', 'pauta', 'campana'] },
+    { id: 'sueldos_bonos', group: 'admin', label: 'Bonos, incentivos y adelantos', kw: ['bono', 'incentivo', 'adelanto', 'sueldo', 'quincena', 'pago'] },
+    { id: 'sede_servicios', group: 'admin', label: 'Alquiler, internet, teléfono y servicios', kw: ['alquiler', 'internet', 'wifi', 'telefono', 'saldo', 'luz', 'agua', 'sede'] },
+    { id: 'comisiones_banco', group: 'admin', label: 'Comisiones bancarias / Pago Móvil', kw: ['comision', 'banco', 'pago movil', 'transferencia', 'cambio'] }
+  ];
+  for (const r of rules) {
+    if (r.kw.some(k => t.includes(k))) return { id: r.id, label: r.label, group: r.group };
+  }
+  return { id: 'otros', label: 'Otros gastos imprevistos', group: 'admin' };
+}
+
+async function handleAgencyBroadcast(body: any, supabase: any) {
+  const { agencyId, target = 'group', driverId, message } = body || {};
+  const text = String(message || '').trim();
+  if (!agencyId || !text) {
+    return new Response(JSON.stringify({ success: false, error: 'Falta agencyId o mensaje.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  const { data: agency } = await supabase.from('delivery_agencies').select('*').eq('id', agencyId).maybeSingle();
+  if (!agency) {
+    return new Response(JSON.stringify({ success: false, error: 'Agencia no encontrada.' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  const chatIds = new Set<string>();
+  if (target === 'group') {
+    if (agency.telegram_group_id) chatIds.add(String(agency.telegram_group_id));
+  } else if (target === 'directors') {
+    const allSuper = await getAgencySuperusers(supabase);
+    allSuper
+      .filter((u: any) => !u.agency_id || String(u.agency_id) === String(agencyId))
+      .forEach((u: any) => { if (u.telegram_user_id) chatIds.add(String(u.telegram_user_id)); });
+  } else if (target === 'driver') {
+    if (driverId) chatIds.add(String(driverId));
+  } else if (target === 'all_drivers') {
+    const { data: drvs } = await supabase
+      .from('delivery_drivers')
+      .select('id, banned')
+      .eq('agency_id', agencyId);
+    (drvs || [])
+      .filter((d: any) => !d.banned && d.id)
+      .forEach((d: any) => chatIds.add(String(d.id)));
+  }
+
+  const targets = Array.from(chatIds);
+  if (targets.length === 0) {
+    return new Response(JSON.stringify({ success: false, error: 'No hay destinatarios configurados para esa opción.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  let sent = 0;
+  let failed = 0;
+  for (const cid of targets) {
+    try {
+      const res = await sendMessageToChat(cid, text);
+      if (res?.ok !== false) sent++;
+      else failed++;
+    } catch {
+      failed++;
+    }
+    if (targets.length > 1) await new Promise(r => setTimeout(r, 80));
+  }
+
+  await logEvent('INFO', `Broadcast Fórmula & Gastos (${target}) agencia ${agency.name}: ${sent} enviados, ${failed} fallidos`, {}, supabase);
+  return new Response(JSON.stringify({ success: sent > 0, sent, failed, total: targets.length }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
+
+async function handleGerenciaAddExpense(chatId: string, rawText: string, superuser: any, supabase: any) {
+  const args = String(rawText || '').replace(/^\/gasto(@\w+)?\s*/i, '').trim();
+  const match = args.match(/^(\d+(?:[.,]\d{1,2})?)\s*(usd|\$|eur|€|bs|ves)?\s+(.+)$/i);
+  if (!match) {
+    await sendMessageToChat(
+      chatId,
+      `ℹ️ <b>Uso correcto del comando /gasto:</b>\n\n<code>/gasto 15 usd gasolina moto 2</code>\n<code>/gasto 23 medicina accidente Yender</code>\n<code>/gasto 8500 bs multa transito</code>\n<code>/gasto 40 eur bolsos termicos</code>\n\nEl bot detecta la categoría automáticamente y lo guarda en <b>Fórmula &amp; Gastos</b>.`,
+      SUPERUSER_KEYBOARD
+    );
+    return new Response("OK", { headers: corsHeaders });
+  }
+
+  const amountOrig = parseFloat(match[1].replace(',', '.'));
+  const curRaw = (match[2] || 'usd').toLowerCase();
+  const currency = (curRaw === 'bs' || curRaw === 'ves') ? 'BS' : (curRaw === 'eur' || curRaw === '€') ? 'EUR' : 'USD';
+  const description = match[3].trim();
+
+  const agency = await resolveAgencyForSuperuser(superuser, supabase);
+  if (!agency) {
+    await sendMessageToChat(chatId, "⚠️ No se encontró una agencia vinculada a tu usuario.", SUPERUSER_KEYBOARD);
+    return new Response("OK", { headers: corsHeaders });
+  }
+
+  const prevWH = agency.working_hours && typeof agency.working_hours === 'object' ? agency.working_hours : {};
+  const er = prevWH.exchange_rates || {};
+  const usdRate = Number(er.bcv_usd) || 0;
+  const eurRate = Number(er.bcv_eur) || 0;
+
+  let amountUsd = amountOrig;
+  let amountBs = usdRate > 0 ? amountOrig * usdRate : 0;
+  let rateUsed = usdRate;
+  if (currency === 'BS') {
+    amountBs = amountOrig;
+    amountUsd = usdRate > 0 ? amountOrig / usdRate : 0;
+    rateUsed = usdRate;
+  } else if (currency === 'EUR') {
+    amountBs = eurRate > 0 ? amountOrig * eurRate : 0;
+    amountUsd = usdRate > 0 && amountBs > 0 ? amountBs / usdRate : amountOrig;
+    rateUsed = eurRate;
+  }
+
+  const cat = classifyExpenseFromText(description);
+  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const prevFin = prevWH.finance && typeof prevWH.finance === 'object' ? prevWH.finance : {};
+  const prevExpenses = Array.isArray(prevFin.expenses) ? prevFin.expenses : [];
+
+  const newExpense = {
+    id: `exp-tg-${Date.now()}`,
+    date: todayKey,
+    category: cat.id,
+    description,
+    driver_name: '',
+    amount_original: amountOrig,
+    currency,
+    amount_usd: Number(amountUsd.toFixed(2)),
+    amount_bs: Number(amountBs.toFixed(2)),
+    rate_used: rateUsed,
+    status: 'pagado',
+    notes: `Registrado por Telegram (${superuser.name || chatId})`,
+    source: 'telegram',
+    created_by: superuser.name || String(chatId)
+  };
+
+  const nextExpenses = [newExpense, ...prevExpenses];
+  await supabase
+    .from('delivery_agencies')
+    .update({
+      working_hours: {
+        ...prevWH,
+        finance: {
+          ...prevFin,
+          expenses: nextExpenses,
+          updated_at: new Date().toISOString()
+        }
+      }
+    })
+    .eq('id', agency.id);
+
+  // Calcular nuevo punto de equilibrio del mes
+  const monthPrefix = todayKey.slice(0, 7);
+  const monthExpTotal = nextExpenses
+    .filter((x: any) => String(x.date || '').startsWith(monthPrefix))
+    .reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const monthCampTotal = (Array.isArray(prevFin.campaigns) ? prevFin.campaigns : [])
+    .filter((c: any) => String(c.start_date || '').startsWith(monthPrefix))
+    .reduce((a: number, c: any) => a + (Number(c.budget_usd) || 0), 0);
+  const avgKeep = Math.max(0.05, (Number(agency.moto_base_fee || 2.5) * 0.25));
+  const breakEven = Math.ceil((monthExpTotal + monthCampTotal) / avgKeep);
+
+  await sendMessageToChat(
+    chatId,
+    `✅ <b>Gasto registrado en Fórmula &amp; Gastos</b>\n━━━━━━━━━━━━━━━━━━\n📂 <b>Categoría:</b> ${cat.label}\n💵 <b>Monto:</b> $${newExpense.amount_usd.toFixed(2)} USD${newExpense.amount_bs > 0 ? ` (Bs. ${newExpense.amount_bs.toLocaleString('es-VE', { minimumFractionDigits: 2 })})` : ''}\n📝 <b>Detalle:</b> ${description}\n📅 <b>Fecha:</b> ${todayKey}\n🎯 <b>Punto de equilibrio estimado:</b> ${breakEven} carreras/mes\n<i>Ya aparece reflejado en tu panel web.</i>`,
+    SUPERUSER_KEYBOARD
+  );
+  return new Response("OK", { headers: corsHeaders });
+}
+
+async function handleGerenciaFormulaReport(chatId: string, superuser: any, supabase: any) {
+  const agency = await resolveAgencyForSuperuser(superuser, supabase);
+  if (!agency) {
+    await sendMessageToChat(chatId, "⚠️ No se encontró una agencia vinculada a tu usuario.", SUPERUSER_KEYBOARD);
+    return new Response("OK", { headers: corsHeaders });
+  }
+
+  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const monthPrefix = todayKey.slice(0, 7);
+  const startIso = new Date(`${monthPrefix}-01T00:00:00-04:00`).toISOString();
+  const [y, m] = monthPrefix.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const endIso = new Date(`${monthPrefix}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
+
+  const { data: ordData } = await supabase
+    .from('ecommerce_orders_v2')
+    .select('status, delivery_telegram_status, shipping_info, order_type, delivery_driver_id')
+    .eq('agency_id', agency.id)
+    .gte('date', startIso)
+    .lte('date', endIso);
+
+  const delivered = (ordData || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
+  const fallbackFee = Number(agency.moto_base_fee || agency.base_fee || 2.0);
+  const grossFreight = delivered.reduce((a: number, o: any) => a + (Number((o.shipping_info as any)?.cost || fallbackFee)), 0);
+  const agencyIncome = grossFreight * 0.25;
+
+  const wh = agency.working_hours || {};
+  const er = wh.exchange_rates || {};
+  const usdRate = Number(er.bcv_usd) || 0;
+  const eurRate = Number(er.bcv_eur) || 0;
+  const fin = wh.finance || {};
+  const expenses = (Array.isArray(fin.expenses) ? fin.expenses : []).filter((x: any) => String(x.date || '').startsWith(monthPrefix));
+  const campaigns = (Array.isArray(fin.campaigns) ? fin.campaigns : []).filter((c: any) => String(c.start_date || '').startsWith(monthPrefix));
+  const expSum = expenses.reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const campSum = campaigns.reduce((a: number, c: any) => a + (Number(c.budget_usd) || 0), 0);
+  const totalOut = expSum + campSum;
+  const net = agencyIncome - totalOut;
+  const breakEven = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * 0.25)) : 0;
+
+  const msg = `🧮 <b>FÓRMULA DE NEGOCIO — ${agency.name}</b>\n📅 Mes: <code>${monthPrefix}</code>\n━━━━━━━━━━━━━━━━━━\n✅ <b>Carreras entregadas:</b> ${delivered.length}\n💰 <b>Ingreso agencia (est. 25%):</b> $${agencyIncome.toFixed(2)} USD\n🧾 <b>Gastos + Imprevistos:</b> $${expSum.toFixed(2)} USD (${expenses.length} reg.)\n📣 <b>Publicidad:</b> $${campSum.toFixed(2)} USD (${campaigns.length} camp.)\n━━━━━━━━━━━━━━━━━━\n📊 <b>Utilidad Neta Real:</b> <b>$${net.toFixed(2)} USD</b>${usdRate > 0 ? ` (Bs. ${(net * usdRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })})` : ''}\n🎯 <b>Punto de Equilibrio:</b> ${breakEven} carreras${delivered.length >= breakEven ? ' ✅ ¡Superado!' : ` (faltan ${breakEven - delivered.length})`}\n${usdRate > 0 || eurRate > 0 ? `💱 BCV: Bs. ${usdRate.toFixed(2)} · EUR: Bs. ${eurRate.toFixed(2)}\n` : ''}\n<i>Usa /gasto [monto] [usd|eur|bs] [detalle] para registrar un nuevo gasto.</i>`;
+
+  await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
   return new Response("OK", { headers: corsHeaders });
 }
 
