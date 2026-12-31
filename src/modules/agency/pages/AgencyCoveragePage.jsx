@@ -63,7 +63,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [quoting, setQuoting] = useState(false);
 
   // Recargos rápidos en vivo
-  const [activeConditions, setActiveConditions] = useState({ rain: false, night: false, wait: false });
+  const [activeConditions, setActiveConditions] = useState({ rain: false, night: false, wait: false, contingency: false });
   const [copiedQuote, setCopiedQuote] = useState(false);
 
   // Capa On-Time en vivo
@@ -78,9 +78,23 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [loadingStores, setLoadingStores] = useState(false);
   const [focusCenter, setFocusCenter] = useState(null);
 
-  // Dibujo de polígonos
+  // Dibujo de polígonos (con km extra, lluvia, nocturno y contingencia por zona)
+  const makeDefaultZoneDraft = (color = '#2F81F7') => ({
+    name: '',
+    moto_price: '2.50',
+    moto_km_incl: '3',
+    moto_extra_per_km: '0.50',
+    car_price: '5.00',
+    car_km_incl: '3',
+    car_extra_per_km: '1.00',
+    rain_usd: String(agency?.surcharges?.rain_usd ?? '0.50'),
+    night_usd: String(agency?.surcharges?.night_usd ?? '0.50'),
+    contingency_usd: String(agency?.surcharges?.contingency_usd ?? '1.00'),
+    estimated_min: '25',
+    color
+  });
   const [drawingPoints, setDrawingPoints] = useState([]);
-  const [zoneDraft, setZoneDraft] = useState({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: '#2F81F7' });
+  const [zoneDraft, setZoneDraft] = useState(() => makeDefaultZoneDraft('#2F81F7'));
 
   // Buscador de base
   const [searchQuery, setSearchQuery] = useState('');
@@ -304,7 +318,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       id: `poly-${Date.now()}`,
       name: zoneDraft.name.trim(),
       moto_price: Number(zoneDraft.moto_price) || 0,
+      moto_km_incl: Number(zoneDraft.moto_km_incl) || 0,
+      moto_extra_per_km: Number(zoneDraft.moto_extra_per_km) || 0,
       car_price: Number(zoneDraft.car_price) || 0,
+      car_km_incl: Number(zoneDraft.car_km_incl) || 0,
+      car_extra_per_km: Number(zoneDraft.car_extra_per_km) || 0,
+      rain_usd: zoneDraft.rain_usd === '' ? null : (Number(zoneDraft.rain_usd) || 0),
+      night_usd: zoneDraft.night_usd === '' ? null : (Number(zoneDraft.night_usd) || 0),
+      contingency_usd: zoneDraft.contingency_usd === '' ? null : (Number(zoneDraft.contingency_usd) || 0),
       estimated_min: Number(zoneDraft.estimated_min) || 25,
       color: zoneDraft.color || '#2F81F7',
       active: true,
@@ -312,13 +333,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     };
     setPolygons(prev => [...prev, newPoly]);
     setDrawingPoints([]);
-    setZoneDraft({ name: '', moto_price: '2.50', car_price: '5.00', estimated_min: '25', color: RING_COLORS[(polygons.length + 1) % RING_COLORS.length] });
+    setZoneDraft(makeDefaultZoneDraft(RING_COLORS[(polygons.length + 1) % RING_COLORS.length]));
     setMapMode('explore');
     toast.success(`Zona "${newPoly.name}" creada. Mapa bloqueado en Explorar.`);
   };
 
   const handleUpdatePolygonField = (id, field, val) => {
-    setPolygons(prev => prev.map(p => (p.id === id ? { ...p, [field]: field === 'name' ? val : Number(val) } : p)));
+    setPolygons(prev => prev.map(p => (p.id === id ? { ...p, [field]: field === 'name' ? val : (val === '' ? '' : Number(val)) } : p)));
   };
 
   const handleAddRing = () => {
@@ -350,8 +371,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       `🚚 *COTIZACIÓN DE ENVÍO — ${agency?.name || 'AXONMARKET'}*`,
       `📍 ${quoteResult.tier.label} (${quoteResult.distanceKm} km)`,
       `━━━━━━━━━━━━━━━━━━`,
-      `🏍️ *Moto:* $${quoteResult.motoPrice.toFixed(2)} USD${toBs(quoteResult.motoPrice) ? ` (${toBs(quoteResult.motoPrice)})` : ''} · ~${quoteResult.motoDurationMin || quoteResult.durationMin} min`,
-      `🚗 *Carro:* $${quoteResult.carPrice.toFixed(2)} USD${toBs(quoteResult.carPrice) ? ` (${toBs(quoteResult.carPrice)})` : ''} · ~${quoteResult.carDurationMin || quoteResult.durationMin} min`,
+      `🏍️ *Moto:* $${quoteResult.motoPrice.toFixed(2)} USD${toBs(quoteResult.motoPrice) ? ` (${toBs(quoteResult.motoPrice)})` : ''} · ~${quoteResult.motoDurationMin || quoteResult.durationMin} min${quoteResult.motoExtraKmCharge > 0 ? ` (incl. +$${quoteResult.motoExtraKmCharge.toFixed(2)} por ${quoteResult.motoExtraDist} km extra)` : ''}`,
+      `🚗 *Carro:* $${quoteResult.carPrice.toFixed(2)} USD${toBs(quoteResult.carPrice) ? ` (${toBs(quoteResult.carPrice)})` : ''} · ~${quoteResult.carDurationMin || quoteResult.durationMin} min${quoteResult.carExtraKmCharge > 0 ? ` (incl. +$${quoteResult.carExtraKmCharge.toFixed(2)} por ${quoteResult.carExtraDist} km extra)` : ''}`,
       ...(quoteResult.extrasList.length > 0 ? [`➕ Incluye: ${quoteResult.extrasList.map(e => `${e.label} (+$${e.amount.toFixed(2)})`).join(', ')}`] : []),
       `🗺️ Origen: https://maps.google.com/?q=${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}`,
       `🏁 Destino: https://maps.google.com/?q=${quotePoint.lat.toFixed(5)},${quotePoint.lng.toFixed(5)}`
@@ -508,7 +529,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           {[
             { key: 'rain', icon: CloudRain, label: 'Lluvia' },
             { key: 'night', icon: Moon, label: 'Nocturno' },
-            { key: 'wait', icon: Clock, label: 'Espera' }
+            { key: 'wait', icon: Clock, label: 'Espera' },
+            { key: 'contingency', icon: AlertTriangle, label: 'Contingencia' }
           ].map(({ key, icon: Icon, label }) => {
             const on = activeConditions[key];
             return (
@@ -648,18 +670,86 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
 
-        {/* Barra contextual dibujo */}
+        {/* Barra contextual dibujo de zona con etiquetas claras, km extra y contingencias */}
         {mapMode === 'draw' && (
-          <div className={`border rounded-xl p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${sub}`}>
-            <input type="text" placeholder="Nombre zona (ej. Fundacagua)" value={zoneDraft.name} onChange={e => setZoneDraft({ ...zoneDraft, name: e.target.value })} className={`sm:col-span-4 px-3 py-2 rounded-lg border text-xs ${input}`} />
-            <input type="number" step="0.10" min="0" placeholder="Moto $" value={zoneDraft.moto_price} onChange={e => setZoneDraft({ ...zoneDraft, moto_price: e.target.value })} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`} />
-            <input type="number" step="0.10" min="0" placeholder="Carro $" value={zoneDraft.car_price} onChange={e => setZoneDraft({ ...zoneDraft, car_price: e.target.value })} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-mono ${input}`} />
-            <button type="button" onClick={() => setDrawingPoints(p => p.slice(0, -1))} disabled={drawingPoints.length === 0} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}>
-              <Undo2 size={13} /> Atrás ({drawingPoints.length})
-            </button>
-            <button type="button" onClick={handleFinishPolygon} className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
-              Cerrar Zona
-            </button>
+          <div className={`border rounded-xl p-3 space-y-2.5 ${sub}`}>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-8">
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Nombre de la zona</label>
+                <input type="text" placeholder="Ej. Fundacagua, La Segundera..." value={zoneDraft.name} onChange={e => setZoneDraft({ ...zoneDraft, name: e.target.value })} className={`w-full px-3 py-2 rounded-lg border text-xs ${input}`} />
+              </div>
+              <button type="button" onClick={() => setDrawingPoints(p => p.slice(0, -1))} disabled={drawingPoints.length === 0} className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}>
+                <Undo2 size={13} /> Atrás ({drawingPoints.length})
+              </button>
+              <button type="button" onClick={handleFinishPolygon} className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                Cerrar Zona
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
+              {/* Tarifa Moto */}
+              <div className={`border rounded-lg p-2 space-y-1.5 ${card}`}>
+                <div className="text-[10px] font-black uppercase tracking-wider text-blue-500 flex items-center gap-1">
+                  <Bike size={12} /> Moto
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Base $</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.moto_price} onChange={e => setZoneDraft({ ...zoneDraft, moto_price: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Km incl.</label>
+                    <input type="number" step="0.5" min="0" value={zoneDraft.moto_km_incl} onChange={e => setZoneDraft({ ...zoneDraft, moto_km_incl: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Extra $/km</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.moto_extra_per_km} onChange={e => setZoneDraft({ ...zoneDraft, moto_extra_per_km: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Tarifa Carro */}
+              <div className={`border rounded-lg p-2 space-y-1.5 ${card}`}>
+                <div className="text-[10px] font-black uppercase tracking-wider text-emerald-500 flex items-center gap-1">
+                  <Car size={12} /> Carro
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Base $</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.car_price} onChange={e => setZoneDraft({ ...zoneDraft, car_price: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Km incl.</label>
+                    <input type="number" step="0.5" min="0" value={zoneDraft.car_km_incl} onChange={e => setZoneDraft({ ...zoneDraft, car_km_incl: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Extra $/km</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.car_extra_per_km} onChange={e => setZoneDraft({ ...zoneDraft, car_extra_per_km: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Recargos / Contingencias */}
+              <div className={`border rounded-lg p-2 space-y-1.5 ${card}`}>
+                <div className="text-[10px] font-black uppercase tracking-wider text-amber-500 flex items-center gap-1">
+                  <AlertTriangle size={12} /> Recargos / Contingencia
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Lluvia $</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.rain_usd} onChange={e => setZoneDraft({ ...zoneDraft, rain_usd: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Nocturno $</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.night_usd} onChange={e => setZoneDraft({ ...zoneDraft, night_usd: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                  <div>
+                    <label className={`block text-[9px] font-bold mb-0.5 ${muted}`}>Conting. $</label>
+                    <input type="number" step="0.10" min="0" value={zoneDraft.contingency_usd} onChange={e => setZoneDraft({ ...zoneDraft, contingency_usd: e.target.value })} className={`w-full px-2 py-1 rounded border text-xs font-mono ${input}`} />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -741,7 +831,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     <span className="text-lg font-black font-mono">${quoteResult.motoPrice.toFixed(2)}</span>
                   </div>
                   <div className={`flex items-center justify-between text-[11px] ${muted}`}>
-                    <span>Base ${quoteResult.motoBase.toFixed(2)}{quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}</span>
+                    <span>
+                      Base ${quoteResult.motoBase.toFixed(2)}
+                      {quoteResult.motoExtraKmCharge > 0 ? ` + ${quoteResult.motoExtraDist}km ($${quoteResult.motoExtraKmCharge.toFixed(2)})` : ''}
+                      {quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}
+                    </span>
                     <span className="font-mono">{toBs(quoteResult.motoPrice) || 'USD'}</span>
                   </div>
                   <div className={`text-[10px] pt-1.5 border-t flex justify-between ${muted} ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
@@ -759,7 +853,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     <span className="text-lg font-black font-mono">${quoteResult.carPrice.toFixed(2)}</span>
                   </div>
                   <div className={`flex items-center justify-between text-[11px] ${muted}`}>
-                    <span>Base ${quoteResult.carBase.toFixed(2)}{quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}</span>
+                    <span>
+                      Base ${quoteResult.carBase.toFixed(2)}
+                      {quoteResult.carExtraKmCharge > 0 ? ` + ${quoteResult.carExtraDist}km ($${quoteResult.carExtraKmCharge.toFixed(2)})` : ''}
+                      {quoteResult.extraTotal > 0 ? ` + Extras $${quoteResult.extraTotal.toFixed(2)}` : ''}
+                    </span>
                     <span className="font-mono">{toBs(quoteResult.carPrice) || 'USD'}</span>
                   </div>
                   <div className={`text-[10px] pt-1.5 border-t flex justify-between ${muted} ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
@@ -1078,7 +1176,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         )}
       </div>
 
-      {/* Zonas Dibujadas (edición inline de precios Moto/Carro) */}
+      {/* Zonas Dibujadas (edición inline de Base, Km extra y Recargos Moto/Carro) */}
       <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-sm uppercase tracking-wider">Zonas Dibujadas ({polygons.length})</h2>
@@ -1089,21 +1187,71 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         {polygons.length === 0 ? (
           <p className={`text-xs py-5 text-center ${muted}`}>Dibuja sectores específicos en el mapa para fijar precios exactos.</p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
             {polygons.map(p => (
-              <div key={p.id} className={`border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 ${sub}`}>
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div key={p.id} className={`border rounded-xl p-3.5 space-y-2.5 ${sub}`}>
+                <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: p.color || '#2F81F7' }} />
-                  <input type="text" value={p.name} onChange={e => handleUpdatePolygonField(p.id, 'name', e.target.value)} className={`w-full px-2 py-1 rounded-lg border text-xs font-bold ${input}`} />
-                </div>
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className={muted}>🏍</span>
-                  <input type="number" step="0.1" min="0" value={p.moto_price} onChange={e => handleUpdatePolygonField(p.id, 'moto_price', e.target.value)} className={`w-16 px-2 py-1 rounded-lg border font-mono ${input}`} />
-                  <span className={muted}>🚗</span>
-                  <input type="number" step="0.1" min="0" value={p.car_price} onChange={e => handleUpdatePolygonField(p.id, 'car_price', e.target.value)} className={`w-16 px-2 py-1 rounded-lg border font-mono ${input}`} />
-                  <button type="button" onClick={() => setPolygons(prev => prev.filter(x => x.id !== p.id))} className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 cursor-pointer">
+                  <input type="text" value={p.name} onChange={e => handleUpdatePolygonField(p.id, 'name', e.target.value)} className={`flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold ${input}`} />
+                  <button type="button" onClick={() => setPolygons(prev => prev.filter(x => x.id !== p.id))} className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/15 cursor-pointer shrink-0" title="Eliminar zona">
                     <Trash2 size={14} />
                   </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className={`border rounded-lg p-2 space-y-1 ${card}`}>
+                    <div className="text-[10px] font-black text-blue-500 flex items-center gap-1"><Bike size={11} /> Moto</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Base $</label>
+                        <input type="number" step="0.1" min="0" value={p.moto_price ?? ''} onChange={e => handleUpdatePolygonField(p.id, 'moto_price', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Km incl.</label>
+                        <input type="number" step="0.5" min="0" value={p.moto_km_incl ?? 0} onChange={e => handleUpdatePolygonField(p.id, 'moto_km_incl', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>+$/km</label>
+                        <input type="number" step="0.1" min="0" value={p.moto_extra_per_km ?? 0} onChange={e => handleUpdatePolygonField(p.id, 'moto_extra_per_km', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`border rounded-lg p-2 space-y-1 ${card}`}>
+                    <div className="text-[10px] font-black text-emerald-500 flex items-center gap-1"><Car size={11} /> Carro</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Base $</label>
+                        <input type="number" step="0.1" min="0" value={p.car_price ?? ''} onChange={e => handleUpdatePolygonField(p.id, 'car_price', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Km incl.</label>
+                        <input type="number" step="0.5" min="0" value={p.car_km_incl ?? 0} onChange={e => handleUpdatePolygonField(p.id, 'car_km_incl', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>+$/km</label>
+                        <input type="number" step="0.1" min="0" value={p.car_extra_per_km ?? 0} onChange={e => handleUpdatePolygonField(p.id, 'car_extra_per_km', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`border rounded-lg p-2 space-y-1 ${card}`}>
+                    <div className="text-[10px] font-black text-amber-500 flex items-center gap-1"><AlertTriangle size={11} /> Recargos</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Lluvia</label>
+                        <input type="number" step="0.1" min="0" placeholder={String(agency?.surcharges?.rain_usd ?? '0.5')} value={p.rain_usd ?? ''} onChange={e => handleUpdatePolygonField(p.id, 'rain_usd', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Noche</label>
+                        <input type="number" step="0.1" min="0" placeholder={String(agency?.surcharges?.night_usd ?? '0.5')} value={p.night_usd ?? ''} onChange={e => handleUpdatePolygonField(p.id, 'night_usd', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                      <div>
+                        <label className={`block text-[9px] ${muted}`}>Conting.</label>
+                        <input type="number" step="0.1" min="0" placeholder={String(agency?.surcharges?.contingency_usd ?? '1.0')} value={p.contingency_usd ?? ''} onChange={e => handleUpdatePolygonField(p.id, 'contingency_usd', e.target.value)} className={`w-full px-1.5 py-1 rounded border text-[11px] font-mono ${input}`} />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}

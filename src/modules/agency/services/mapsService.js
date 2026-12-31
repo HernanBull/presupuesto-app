@@ -369,31 +369,61 @@ export function quoteDeliveryFromConfig({
   distanceRings = [],
   coveragePolygons = [],
   surcharges = {},
-  activeConditions = { rain: false, night: false, wait: false },
+  activeConditions = { rain: false, night: false, wait: false, contingency: false },
   driverPct = 75
 }) {
   const tier = classifyRouteTier(distanceKm, maxRadiusKm);
-  const rainAdd = activeConditions.rain ? (Number(surcharges?.rain_usd) || 0.5) : 0;
-  const nightAdd = activeConditions.night ? (Number(surcharges?.night_usd) || 0.5) : 0;
-  const waitAdd = activeConditions.wait ? (Number(surcharges?.wait_usd) || 0.5) : 0;
-  const extraTotal = rainAdd + nightAdd + waitAdd;
 
-  const extrasList = [
-    ...(rainAdd > 0 ? [{ label: 'Recargo lluvia', amount: rainAdd }] : []),
-    ...(nightAdd > 0 ? [{ label: 'Recargo nocturno', amount: nightAdd }] : []),
-    ...(waitAdd > 0 ? [{ label: 'Espera en tienda', amount: waitAdd }] : [])
-  ];
+  const resolveAmount = (enabled, polyVal, globalVal, fallback) => {
+    if (!enabled) return 0;
+    if (polyVal !== undefined && polyVal !== null && polyVal !== '' && Number.isFinite(Number(polyVal))) {
+      return Math.max(0, Number(polyVal));
+    }
+    if (globalVal !== undefined && globalVal !== null && globalVal !== '' && Number.isFinite(Number(globalVal))) {
+      return Math.max(0, Number(globalVal));
+    }
+    return fallback;
+  };
 
-  const decorate = (baseMoto, baseCar, extra) => {
-    const motoTotal = Number((baseMoto + extraTotal).toFixed(2));
-    const carTotal = Number((baseCar + extraTotal).toFixed(2));
+  const decorate = (baseMoto, baseCar, extra, poly = null) => {
+    const rainAdd = resolveAmount(activeConditions.rain, poly?.rain_usd, surcharges?.rain_usd, 0.5);
+    const nightAdd = resolveAmount(activeConditions.night, poly?.night_usd, surcharges?.night_usd, 0.5);
+    const waitAdd = resolveAmount(activeConditions.wait, poly?.wait_usd, surcharges?.wait_usd, 0.5);
+    const contAdd = resolveAmount(activeConditions.contingency, poly?.contingency_usd, surcharges?.contingency_usd, 1.0);
+    const extraTotal = Number((rainAdd + nightAdd + waitAdd + contAdd).toFixed(2));
+
+    const motoKmIncl = poly ? (Number(poly.moto_km_incl) || 0) : 0;
+    const motoExtraRate = poly ? (Number(poly.moto_extra_per_km) || 0) : 0;
+    const motoExtraDist = (motoExtraRate > 0 && distanceKm > motoKmIncl) ? Number((distanceKm - motoKmIncl).toFixed(2)) : 0;
+    const motoExtraKmCharge = Number((motoExtraDist * motoExtraRate).toFixed(2));
+
+    const carKmIncl = poly ? (Number(poly.car_km_incl) || 0) : 0;
+    const carExtraRate = poly ? (Number(poly.car_extra_per_km) || 0) : 0;
+    const carExtraDist = (carExtraRate > 0 && distanceKm > carKmIncl) ? Number((distanceKm - carKmIncl).toFixed(2)) : 0;
+    const carExtraKmCharge = Number((carExtraDist * carExtraRate).toFixed(2));
+
+    const extrasList = [
+      ...(rainAdd > 0 ? [{ label: 'Recargo lluvia', amount: rainAdd }] : []),
+      ...(nightAdd > 0 ? [{ label: 'Recargo nocturno', amount: nightAdd }] : []),
+      ...(waitAdd > 0 ? [{ label: 'Espera en tienda', amount: waitAdd }] : []),
+      ...(contAdd > 0 ? [{ label: 'Contingencia', amount: contAdd }] : [])
+    ];
+
+    const motoTotal = Number((baseMoto + motoExtraKmCharge + extraTotal).toFixed(2));
+    const carTotal = Number((baseCar + carExtraKmCharge + extraTotal).toFixed(2));
     return {
       ...extra,
       tier,
       inCoverage: true,
       motoBase: Number(baseMoto.toFixed(2)),
       carBase: Number(baseCar.toFixed(2)),
-      extraTotal: Number(extraTotal.toFixed(2)),
+      motoExtraDist,
+      motoExtraRate,
+      motoExtraKmCharge,
+      carExtraDist,
+      carExtraRate,
+      carExtraKmCharge,
+      extraTotal,
       extrasList,
       motoPrice: motoTotal,
       carPrice: carTotal,
@@ -413,7 +443,8 @@ export function quoteDeliveryFromConfig({
     return decorate(
       Number(matchedPolygon.moto_price) || 0,
       Number(matchedPolygon.car_price) || 0,
-      { matchType: 'polygon', label: `Zona: ${matchedPolygon.name}`, estimatedMin: Number(matchedPolygon.estimated_min) || null }
+      { matchType: 'polygon', label: `Zona: ${matchedPolygon.name}`, estimatedMin: Number(matchedPolygon.estimated_min) || null },
+      matchedPolygon
     );
   }
 

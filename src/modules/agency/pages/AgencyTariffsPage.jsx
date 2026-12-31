@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Bike, Car, Plus, Trash2, Save, Loader2, MapPin,
-  CloudRain, Moon, Clock, Eye, CheckCircle2
+  CloudRain, Moon, Clock, Eye, CheckCircle2, AlertTriangle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { saveAgencyTariffs, fetchBcvRate } from '../services/agencyService';
@@ -34,7 +34,9 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
     night_usd: String(agency?.surcharges?.night_usd ?? '0.50'),
     night_start: agency?.surcharges?.night_start || '20:00',
     wait_enabled: Boolean(agency?.surcharges?.wait_enabled),
-    wait_usd: String(agency?.surcharges?.wait_usd ?? '0.50')
+    wait_usd: String(agency?.surcharges?.wait_usd ?? '0.50'),
+    contingency_enabled: Boolean(agency?.surcharges?.contingency_enabled),
+    contingency_usd: String(agency?.surcharges?.contingency_usd ?? '1.00')
   }));
 
   useEffect(() => {
@@ -94,7 +96,8 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
           ...surcharges,
           rain_usd: Number(surcharges.rain_usd) || 0,
           night_usd: Number(surcharges.night_usd) || 0,
-          wait_usd: Number(surcharges.wait_usd) || 0
+          wait_usd: Number(surcharges.wait_usd) || 0,
+          contingency_usd: Number(surcharges.contingency_usd) || 0
         },
         coverage_zones: coverageFromZones.length > 0 ? coverageFromZones : agency.coverage_zones
       });
@@ -336,7 +339,8 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
           {[
             { key: 'rain', icon: CloudRain, label: 'Recargo por lluvia' },
             { key: 'night', icon: Moon, label: 'Recargo nocturno' },
-            { key: 'wait', icon: Clock, label: 'Espera > 10 min en tienda' }
+            { key: 'wait', icon: Clock, label: 'Espera > 10 min en tienda' },
+            { key: 'contingency', icon: AlertTriangle, label: 'Contingencia (combustible, vía, feriado)' }
           ].map(({ key, icon: Icon, label }) => (
             <div key={key} className={`border rounded-xl p-3 flex items-center justify-between gap-3 ${sub}`}>
               <label className="flex items-center gap-2.5 text-xs font-bold cursor-pointer">
