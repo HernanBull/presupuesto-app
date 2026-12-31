@@ -482,6 +482,9 @@ export async function triggerAutoFinanceReport({ agencyId, force = true }) {
 
 export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = null) {
   if (!agencyId) return { items: [], source: 'none' };
+  const byId = new Map();
+  let source = 'table';
+
   const { data, error } = await supabase
     .from('delivery_driver_messages')
     .select('*')
@@ -490,10 +493,12 @@ export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = nu
     .limit(150);
 
   if (!error && Array.isArray(data)) {
-    return { items: data, source: 'table' };
+    data.forEach(item => byId.set(String(item.id), item));
+  } else {
+    source = 'agency_fallback';
   }
 
-  // Fallback si todavía no se ha ejecutado supabase/fase_driver_inbox_messages.sql
+  // Fusionar también mensajes antiguos guardados en working_hours.driver_inbox (sin duplicados)
   let wh = agencyWorkingHours;
   if (!wh) {
     const { data: ag } = await supabase
@@ -503,8 +508,15 @@ export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = nu
       .maybeSingle();
     wh = ag?.working_hours;
   }
-  const items = Array.isArray(wh?.driver_inbox) ? wh.driver_inbox : [];
-  return { items, source: 'agency_fallback' };
+  const fbItems = Array.isArray(wh?.driver_inbox) ? wh.driver_inbox : [];
+  fbItems.forEach(item => {
+    if (!byId.has(String(item.id))) byId.set(String(item.id), item);
+  });
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  );
+  return { items: merged, source };
 }
 
 export async function replyDriverInboxMessage({ agencyId, messageId, driverId, replyText, status = 'in_progress' }) {

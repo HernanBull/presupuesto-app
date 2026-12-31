@@ -627,18 +627,19 @@ export default function TelegramDriverMiniApp() {
         };
       }
       const res = await invokeApi('contact_supervisor', { note: text || media?.caption || '', ...mediaPayload });
+      if (!res?.messageId) {
+        throw new Error('No se pudo crear la conversación. Intenta de nuevo.');
+      }
       toast.success('Mensaje enviado a Supervisión.');
       setNewChatOpen(false);
       await loadMyMessages();
-      if (res.messageId) {
-        await openThread({
-          id: res.messageId,
-          title: 'Consulta a Supervisión',
-          message: text || media?.caption || '',
-          created_at: new Date().toISOString(),
-          unread_count: 0
-        });
-      }
+      await openThread({
+        id: res.messageId,
+        title: 'Consulta a Supervisión',
+        message: text || media?.caption || '',
+        created_at: new Date().toISOString(),
+        unread_count: 0
+      });
     } finally {
       setThreadBusy(false);
     }

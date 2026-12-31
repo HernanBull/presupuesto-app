@@ -4849,9 +4849,10 @@ async function handleWebAppAction(body: any, supabase: any) {
   if (action === 'get_thread') {
     const agencyId = agency?.id || driver?.agency_id;
     const messageId = String(payload.messageId || '').trim();
-    if (!agencyId || !messageId) return jsonRes({ success: false, error: 'Falta messageId.' }, 400);
+    if (!agencyId) return jsonRes({ success: false, error: 'Tu usuario no tiene agencia asignada.' }, 400);
+    if (!messageId) return jsonRes({ success: false, error: 'ID de conversación inválido.' }, 400);
     const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
-    if (!parent || String(parent.driver_id) !== driverId) {
+    if (!parent || String(parent.driver_id || '').trim() !== String(driverId).trim()) {
       return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
     }
     const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
@@ -4881,7 +4882,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       return jsonRes({ success: false, error: 'Escribe un mensaje o adjunta una foto/audio.' }, 400);
     }
     const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
-    if (!parent || String(parent.driver_id) !== driverId) {
+    if (!parent || String(parent.driver_id || '').trim() !== String(driverId).trim()) {
       return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
     }
     const saved = await appendThreadReply({
@@ -5270,14 +5271,16 @@ async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase
     resolved_by: nextStatus === 'resolved' ? actor : null
   };
 
-  const { error } = await supabase
+  const { data: updatedRows, error } = await supabase
     .from('delivery_driver_messages')
     .update(patch)
     .eq('id', messageId)
-    .eq('agency_id', agencyId);
+    .eq('agency_id', agencyId)
+    .select('id');
 
-  if (error) {
-    if (!isMissingInboxTableError(error)) return jsonRes({ success: false, error: error.message });
+  const needFallback = Boolean(error && isMissingInboxTableError(error)) || (!error && (!updatedRows || updatedRows.length === 0));
+  if (error && !isMissingInboxTableError(error)) return jsonRes({ success: false, error: error.message });
+  if (needFallback) {
     const { data: agency } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
     const wh = (agency?.working_hours && typeof agency.working_hours === 'object') ? agency.working_hours : {};
     const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
@@ -5351,6 +5354,18 @@ async function attachSignedUrls(replies: any[], supabase: any): Promise<any[]> {
   return replies.map(r => (r?.media_path ? { ...r, media_url: urlMap[r.media_path] || null } : r));
 }
 
+async function readFallbackInboxList(agencyId: string, agency: any, supabase: any): Promise<any[]> {
+  try {
+    const { data: freshAg } = await supabase
+      .from('delivery_agencies')
+      .select('working_hours')
+      .eq('id', agencyId)
+      .maybeSingle();
+    if (Array.isArray(freshAg?.working_hours?.driver_inbox)) return freshAg.working_hours.driver_inbox;
+  } catch {}
+  return Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : [];
+}
+
 async function findDriverMessageById(agencyId: string, messageId: string, agency: any, supabase: any): Promise<any | null> {
   const { data, error } = await supabase
     .from('delivery_driver_messages')
@@ -5358,14 +5373,18 @@ async function findDriverMessageById(agencyId: string, messageId: string, agency
     .eq('id', messageId)
     .eq('agency_id', agencyId)
     .maybeSingle();
-  if (!error) return data || null;
-  if (!isMissingInboxTableError(error)) return null;
-  const list = Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : [];
-  return list.find((m: any) => String(m.id) === messageId) || null;
+  if (!error && data) return { ...data, __source: 'table' };
+  if (error && !isMissingInboxTableError(error)) {
+    console.error('findDriverMessageById table error:', error);
+  }
+  const list = await readFallbackInboxList(agencyId, agency, supabase);
+  const found = list.find((m: any) => String(m.id) === String(messageId));
+  return found ? { ...found, __source: 'agency_fallback' } : null;
 }
 
 async function listDriverMessagesForDriver(agencyId: string, driverId: string, agency: any, supabase: any) {
-  let items: any[] = [];
+  const byId = new Map<string, any>();
+
   const { data, error } = await supabase
     .from('delivery_driver_messages')
     .select('*')
@@ -5375,7 +5394,7 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
     .limit(50);
 
   if (!error && Array.isArray(data)) {
-    items = data;
+    let items = data;
     const ids = items.map(i => i.id);
     if (ids.length > 0) {
       const { data: repData, error: rErr } = await supabase
@@ -5404,30 +5423,38 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
         }));
       }
     }
-  } else if (isMissingInboxTableError(error)) {
-    const all = Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : [];
-    items = all
-      .filter((m: any) => String(m.driver_id) === driverId)
-      .map((m: any) => {
-        const th = Array.isArray(m.thread) ? m.thread : [];
-        const unread = th.filter((r: any) => r.sender_role === 'supervisor' && !r.read_by_driver).length;
-        const last = th[th.length - 1];
-        return {
-          ...m,
-          unread_count: unread,
-          reply_count: th.length,
-          last_reply_preview: last
-            ? (last.media_type === 'audio' ? '🎤 Nota de voz' : last.media_type === 'image' ? '📷 Foto' : last.body)
-            : (m.reply_text || null)
-        };
-      });
+    items.forEach(i => byId.set(String(i.id), i));
   }
 
-  const totalUnread = items.reduce((a, x) => a + Number(x.unread_count || 0), 0);
-  return { items, totalUnread };
+  const fallbackAll = await readFallbackInboxList(agencyId, agency, supabase);
+  fallbackAll
+    .filter((m: any) => String(m.driver_id || '').trim() === String(driverId).trim())
+    .forEach((m: any) => {
+      if (byId.has(String(m.id))) return;
+      const th = Array.isArray(m.thread) ? m.thread : [];
+      const unread = th.filter((r: any) => r.sender_role === 'supervisor' && !r.read_by_driver).length;
+      const last = th[th.length - 1];
+      byId.set(String(m.id), {
+        ...m,
+        unread_count: unread,
+        reply_count: th.length,
+        last_reply_preview: last
+          ? (last.media_type === 'audio' ? '🎤 Nota de voz' : last.media_type === 'image' ? '📷 Foto' : last.body)
+          : (m.reply_text || null)
+      });
+    });
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  );
+  const totalUnread = merged.reduce((a, x) => a + Number(x.unread_count || 0), 0);
+  return { items: merged, totalUnread };
 }
 
 async function readThreadReplies(agencyId: string, messageId: string, agency: any, supabase: any) {
+  const byId = new Map<string, any>();
+  let mode = 'table';
+
   const { data, error } = await supabase
     .from('delivery_driver_message_replies')
     .select('*')
@@ -5436,16 +5463,22 @@ async function readThreadReplies(agencyId: string, messageId: string, agency: an
     .order('created_at', { ascending: true });
 
   if (!error && Array.isArray(data)) {
-    return { mode: 'table', replies: await attachSignedUrls(data, supabase) };
+    data.forEach(r => byId.set(String(r.id), r));
+  } else if (error && isMissingRepliesTableError(error)) {
+    mode = 'agency_fallback';
   }
-  if (error && !isMissingRepliesTableError(error)) {
-    return { mode: 'error', replies: [] };
-  }
-  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-  const list = Array.isArray(freshAg?.working_hours?.driver_inbox) ? freshAg.working_hours.driver_inbox : (Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : []);
-  const parent = list.find((m: any) => String(m.id) === messageId);
+
+  const list = await readFallbackInboxList(agencyId, agency, supabase);
+  const parent = list.find((m: any) => String(m.id) === String(messageId));
   const th = Array.isArray(parent?.thread) ? parent.thread : [];
-  return { mode: 'agency_fallback', replies: await attachSignedUrls(th, supabase) };
+  th.forEach((r: any) => {
+    if (!byId.has(String(r.id))) byId.set(String(r.id), r);
+  });
+
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()
+  );
+  return { mode, replies: await attachSignedUrls(merged, supabase) };
 }
 
 async function appendThreadReply(input: {
@@ -5476,39 +5509,51 @@ async function appendThreadReply(input: {
     created_at: new Date().toISOString()
   };
 
-  const { data: ins, error } = await supabase
+  let { data: ins, error } = await supabase
     .from('delivery_driver_message_replies')
     .insert(row)
     .select('*')
     .single();
 
+  if (error && String(error.code || '') === '23503') {
+    const fbList = await readFallbackInboxList(agencyId, input.agency, supabase);
+    const parent = fbList.find((m: any) => String(m.id) === String(input.messageId));
+    if (parent) {
+      const { thread: _th, __source: _src, unread_count: _u, reply_count: _c, last_reply_preview: _p, ...parentClean } = parent;
+      await supabase.from('delivery_driver_messages').upsert(parentClean, { onConflict: 'id' });
+      const retry = await supabase.from('delivery_driver_message_replies').insert(row).select('*').single();
+      ins = retry.data;
+      error = retry.error;
+    }
+  }
+
   if (!error && ins) {
     const signed = await attachSignedUrls([ins], supabase);
     return { ok: true, reply: signed[0] };
   }
-  if (error && !isMissingRepliesTableError(error)) {
-    return { ok: false, error: error.message };
+
+  if (error && (isMissingRepliesTableError(error) || String(error.code || '') === '23503')) {
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+    const replyWithId = { id: crypto.randomUUID(), ...row };
+    const nextList = list.map((m: any) => {
+      if (String(m.id) !== String(input.messageId)) return m;
+      const prevThread = Array.isArray(m.thread) ? m.thread : [];
+      return { ...m, thread: [...prevThread, replyWithId] };
+    });
+    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+    const signed = await attachSignedUrls([replyWithId], supabase);
+    return { ok: true, reply: signed[0] };
   }
 
-  // Fallback en working_hours.driver_inbox[].thread
-  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
-  const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
-  const replyWithId = { id: crypto.randomUUID(), ...row };
-  const nextList = list.map((m: any) => {
-    if (String(m.id) !== input.messageId) return m;
-    const prevThread = Array.isArray(m.thread) ? m.thread : [];
-    return { ...m, thread: [...prevThread, replyWithId] };
-  });
-  await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
-  const signed = await attachSignedUrls([replyWithId], supabase);
-  return { ok: true, reply: signed[0] };
+  return { ok: false, error: error?.message || 'No se pudo guardar el mensaje.' };
 }
 
 async function markThreadRead(agencyId: string, messageId: string, reader: 'driver' | 'agency', agency: any, supabase: any) {
   const field = reader === 'driver' ? 'read_by_driver' : 'read_by_agency';
   const senderFilter = reader === 'driver' ? 'supervisor' : 'driver';
-  const { error } = await supabase
+  await supabase
     .from('delivery_driver_message_replies')
     .update({ [field]: true })
     .eq('message_id', messageId)
@@ -5516,17 +5561,17 @@ async function markThreadRead(agencyId: string, messageId: string, reader: 'driv
     .eq('sender_role', senderFilter)
     .eq(field, false);
 
-  if (!error) return;
-  if (!isMissingRepliesTableError(error)) return;
-
-  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
-  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
-  const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : (Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : []);
-  const nextList = list.map((m: any) => {
-    if (String(m.id) !== messageId || !Array.isArray(m.thread)) return m;
-    return { ...m, thread: m.thread.map((r: any) => (r.sender_role === senderFilter ? { ...r, [field]: true } : r)) };
-  });
-  await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+  const list = await readFallbackInboxList(agencyId, agency, supabase);
+  const idx = list.findIndex((m: any) => String(m.id) === String(messageId) && Array.isArray(m.thread));
+  if (idx >= 0) {
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const nextList = (Array.isArray(wh.driver_inbox) ? wh.driver_inbox : list).map((m: any) => {
+      if (String(m.id) !== String(messageId) || !Array.isArray(m.thread)) return m;
+      return { ...m, thread: m.thread.map((r: any) => (r.sender_role === senderFilter ? { ...r, [field]: true } : r)) };
+    });
+    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+  }
 }
 
 async function handleAgencyGetThread(req: Request, body: any, supabase: any) {
@@ -5601,13 +5646,15 @@ async function handleAgencySendThreadReply(req: Request, body: any, supabase: an
     patch.resolved_by = senderLabel;
   }
 
-  const { error: updErr } = await supabase
+  const { data: updRows, error: updErr } = await supabase
     .from('delivery_driver_messages')
     .update(patch)
     .eq('id', messageId)
-    .eq('agency_id', agencyId);
+    .eq('agency_id', agencyId)
+    .select('id');
 
-  if (updErr && isMissingInboxTableError(updErr)) {
+  const needFbUpd = Boolean(updErr && isMissingInboxTableError(updErr)) || (!updErr && (!updRows || updRows.length === 0));
+  if (needFbUpd) {
     const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
     const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
     const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
