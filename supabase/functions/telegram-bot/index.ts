@@ -131,6 +131,18 @@ serve(async (req) => {
       return await handleUpdateDriverMessageStatus(req, body, supabase);
     }
 
+    if (body.type === 'agency_get_thread') {
+      return await handleAgencyGetThread(req, body, supabase);
+    }
+
+    if (body.type === 'agency_create_media_upload') {
+      return await handleAgencyCreateMediaUpload(req, body, supabase);
+    }
+
+    if (body.type === 'agency_send_thread_reply') {
+      return await handleAgencySendThreadReply(req, body, supabase);
+    }
+
     if (body.type === 'setup_menu_button') {
       return await handleSetupMenuButton(body);
     }
@@ -4638,7 +4650,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       mapLink +
       `\n\n<i>Enviado desde la App de Repartidor. Su estado pasó a Falla/Accidente.</i>`;
 
-    await recordDriverMessage({
+    const createdId = await recordDriverMessage({
       agency,
       driver,
       tgUser,
@@ -4651,8 +4663,22 @@ async function handleWebAppAction(body: any, supabase: any) {
       lng: hasGps ? lng : null
     }, supabase);
 
+    if (createdId && payload.media_path && (payload.media_type === 'image' || payload.media_type === 'audio')) {
+      await appendThreadReply({
+        agency,
+        messageId: createdId,
+        senderRole: 'driver',
+        senderName: String(driver?.name || tgUser.first_name || 'Repartidor'),
+        body: note || '',
+        mediaType: payload.media_type,
+        mediaPath: String(payload.media_path),
+        mediaMime: String(payload.media_mime || ''),
+        mediaDurationSec: Number.isFinite(Number(payload.media_duration_sec)) ? Math.round(Number(payload.media_duration_sec)) : null
+      }, supabase);
+    }
+
     // Las alertas van exclusivamente a Bandeja de Flota (/agencia/mensajes), sin spam en Telegram.
-    return new Response(JSON.stringify({ success: true, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, messageId: createdId, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   // 4. ACTUALIZAR UBICACIÓN GPS EN VIVO
@@ -4782,20 +4808,95 @@ async function handleWebAppAction(body: any, supabase: any) {
     return new Response(JSON.stringify({ success: true, driver: upd || driver }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
-  // 8. AVISO RÁPIDO A SUPERVISOR (solo en Bandeja de Flota, sin Telegram grupo/privado)
+  // 8. AVISO RÁPIDO A SUPERVISOR (solo en Bandeja de Flota + hilo interno en la App)
   if (action === 'contact_supervisor') {
-    const note = String(payload.note || 'Solicita asistencia desde la App de Repartidor.').trim();
-    await recordDriverMessage({
+    const note = String(payload.note || (payload.media_type === 'audio' ? 'Nota de voz' : payload.media_type === 'image' ? 'Foto adjunta' : 'Solicita asistencia desde la App de Repartidor.')).trim();
+    const createdId = await recordDriverMessage({
       agency,
       driver,
       tgUser,
       type: 'help',
-      title: 'Solicitud de ayuda',
+      title: 'Consulta a Supervisión',
       message: note,
       reason: 'Ayuda desde la App',
       platform
     }, supabase);
-    return new Response(JSON.stringify({ success: true, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    if (createdId && payload.media_path && (payload.media_type === 'image' || payload.media_type === 'audio')) {
+      await appendThreadReply({
+        agency,
+        messageId: createdId,
+        senderRole: 'driver',
+        senderName: String(driver?.name || tgUser.first_name || 'Repartidor'),
+        body: String(payload.note || '').trim(),
+        mediaType: payload.media_type,
+        mediaPath: String(payload.media_path),
+        mediaMime: String(payload.media_mime || ''),
+        mediaDurationSec: Number.isFinite(Number(payload.media_duration_sec)) ? Math.round(Number(payload.media_duration_sec)) : null
+      }, supabase);
+    }
+    return new Response(JSON.stringify({ success: true, messageId: createdId, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 9. LISTAR MIS MENSAJES / HILOS (repartidor dentro de la Mini App)
+  if (action === 'list_my_messages') {
+    const agencyId = agency?.id || driver?.agency_id;
+    if (!agencyId) return jsonRes({ success: true, items: [], totalUnread: 0 });
+    const listRes = await listDriverMessagesForDriver(agencyId, driverId, agency, supabase);
+    return jsonRes({ success: true, ...listRes });
+  }
+
+  // 10. OBTENER UN HILO COMPLETO + URLs FIRMADAS DE FOTOS/AUDIOS
+  if (action === 'get_thread') {
+    const agencyId = agency?.id || driver?.agency_id;
+    const messageId = String(payload.messageId || '').trim();
+    if (!agencyId || !messageId) return jsonRes({ success: false, error: 'Falta messageId.' }, 400);
+    const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
+    if (!parent || String(parent.driver_id) !== driverId) {
+      return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
+    }
+    const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
+    await markThreadRead(agencyId, messageId, 'driver', agency, supabase);
+    return jsonRes({ success: true, message: parent, replies: thread.replies, storageMode: thread.mode });
+  }
+
+  // 11. FIRMAR SUBIDA DE FOTO O AUDIO (bucket privado driver-chat-media)
+  if (action === 'create_media_upload') {
+    const agencyId = agency?.id || driver?.agency_id;
+    const messageId = String(payload.messageId || 'new').trim();
+    const mime = String(payload.mime || '').toLowerCase();
+    if (!agencyId) return jsonRes({ success: false, error: 'No tienes agencia asignada.' }, 400);
+    const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
+    if (!upload.ok) return jsonRes({ success: false, error: upload.error });
+    return jsonRes({ success: true, ...upload });
+  }
+
+  // 12. ENVIAR RESPUESTA DEL REPARTIDOR EN EL HILO INTERNO (texto / foto / audio)
+  if (action === 'send_thread_reply') {
+    const agencyId = agency?.id || driver?.agency_id;
+    const messageId = String(payload.messageId || '').trim();
+    const textBody = String(payload.body || '').trim();
+    const mediaType = (payload.media_type === 'image' || payload.media_type === 'audio') ? payload.media_type : null;
+    const mediaPath = payload.media_path ? String(payload.media_path).trim() : null;
+    if (!agencyId || !messageId || (!textBody && !mediaPath)) {
+      return jsonRes({ success: false, error: 'Escribe un mensaje o adjunta una foto/audio.' }, 400);
+    }
+    const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
+    if (!parent || String(parent.driver_id) !== driverId) {
+      return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
+    }
+    const saved = await appendThreadReply({
+      agency,
+      messageId,
+      senderRole: 'driver',
+      senderName: String(driver?.name || tgUser.first_name || 'Repartidor'),
+      body: textBody,
+      mediaType,
+      mediaPath,
+      mediaMime: String(payload.media_mime || ''),
+      mediaDurationSec: Number.isFinite(Number(payload.media_duration_sec)) ? Math.round(Number(payload.media_duration_sec)) : null
+    }, supabase);
+    if (!saved.ok) return jsonRes({ success: false, error: saved.error });
+    return jsonRes({ success: true, reply: saved.reply });
   }
 
   return new Response(JSON.stringify({ success: false, error: 'Acción no soportada.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -5008,10 +5109,10 @@ async function recordDriverMessage(input: {
   platform?: string;
   lat?: number | null;
   lng?: number | null;
-}, supabase: any): Promise<void> {
+}, supabase: any): Promise<string | null> {
   try {
     const agencyId = input.agency?.id || input.driver?.agency_id;
-    if (!agencyId) return;
+    if (!agencyId) return null;
     const vehicleParts = [input.driver?.moto, input.driver?.placa].filter(Boolean).join(' · ');
     const record = {
       agency_id: agencyId,
@@ -5031,11 +5132,15 @@ async function recordDriverMessage(input: {
       created_at: new Date().toISOString()
     };
 
-    const { error } = await supabase.from('delivery_driver_messages').insert(record);
-    if (!error) return;
-    if (!isMissingInboxTableError(error)) {
+    const { data: ins, error } = await supabase
+      .from('delivery_driver_messages')
+      .insert(record)
+      .select('id')
+      .single();
+    if (!error && ins?.id) return String(ins.id);
+    if (error && !isMissingInboxTableError(error)) {
       console.error('Error guardando mensaje de repartidor:', error);
-      return;
+      return null;
     }
 
     // Fallback resiliente antes de ejecutar supabase/fase_driver_inbox_messages.sql
@@ -5046,13 +5151,16 @@ async function recordDriverMessage(input: {
       .maybeSingle();
     const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
     const prevList = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
-    const nextList = [{ id: crypto.randomUUID(), ...record }, ...prevList].slice(0, 100);
+    const newId = crypto.randomUUID();
+    const nextList = [{ id: newId, thread: [], ...record }, ...prevList].slice(0, 100);
     await supabase
       .from('delivery_agencies')
       .update({ working_hours: { ...wh, driver_inbox: nextList } })
       .eq('id', agencyId);
+    return newId;
   } catch (e) {
     console.error('recordDriverMessage exception:', e);
+    return null;
   }
 }
 
@@ -5181,5 +5289,332 @@ async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase
   }
 
   return jsonRes({ success: true, status: nextStatus, patch });
+}
+
+// ==============================================================================
+// CHAT INTERNO CON HILOS, FOTOS Y NOTAS DE VOZ (100% EN LA APP, SIN TELEGRAM)
+// ==============================================================================
+const CHAT_MEDIA_BUCKET = 'driver-chat-media';
+const ALLOWED_CHAT_MIMES: Record<string, { type: 'image' | 'audio'; ext: string }> = {
+  'image/jpeg': { type: 'image', ext: 'jpg' },
+  'image/png': { type: 'image', ext: 'png' },
+  'image/webp': { type: 'image', ext: 'webp' },
+  'audio/webm': { type: 'audio', ext: 'webm' },
+  'audio/mp4': { type: 'audio', ext: 'm4a' },
+  'audio/x-m4a': { type: 'audio', ext: 'm4a' },
+  'audio/ogg': { type: 'audio', ext: 'ogg' },
+  'audio/mpeg': { type: 'audio', ext: 'mp3' },
+  'audio/aac': { type: 'audio', ext: 'aac' }
+};
+
+function isMissingRepliesTableError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_message_replies');
+}
+
+async function createSignedChatUpload(agencyId: string, messageId: string, rawMime: string, supabase: any) {
+  const cleanMime = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  const meta = ALLOWED_CHAT_MIMES[cleanMime];
+  if (!meta) {
+    return { ok: false, error: `Formato de archivo no permitido (${cleanMime || 'desconocido'}).` };
+  }
+  const safeMsg = messageId.replace(/[^a-zA-Z0-9_-]/g, '') || 'new';
+  const path = `${agencyId}/${safeMsg}/${crypto.randomUUID()}.${meta.ext}`;
+  const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).createSignedUploadUrl(path);
+  if (error || !data?.signedUrl) {
+    return {
+      ok: false,
+      error: `No se pudo preparar la subida de ${meta.type === 'image' ? 'la foto' : 'el audio'}. Ejecuta supabase/fase_driver_chat_media.sql en Supabase.`
+    };
+  }
+  return {
+    ok: true,
+    path,
+    token: data.token,
+    signedUrl: data.signedUrl,
+    mediaType: meta.type,
+    mime: cleanMime
+  };
+}
+
+async function attachSignedUrls(replies: any[], supabase: any): Promise<any[]> {
+  const paths = Array.from(new Set(replies.map(r => r?.media_path).filter(Boolean)));
+  if (paths.length === 0) return replies;
+  const { data, error } = await supabase.storage.from(CHAT_MEDIA_BUCKET).createSignedUrls(paths, 3600);
+  if (error || !Array.isArray(data)) return replies;
+  const urlMap: Record<string, string> = {};
+  data.forEach((entry: any) => {
+    if (entry?.path && entry?.signedUrl) urlMap[entry.path] = entry.signedUrl;
+  });
+  return replies.map(r => (r?.media_path ? { ...r, media_url: urlMap[r.media_path] || null } : r));
+}
+
+async function findDriverMessageById(agencyId: string, messageId: string, agency: any, supabase: any): Promise<any | null> {
+  const { data, error } = await supabase
+    .from('delivery_driver_messages')
+    .select('*')
+    .eq('id', messageId)
+    .eq('agency_id', agencyId)
+    .maybeSingle();
+  if (!error) return data || null;
+  if (!isMissingInboxTableError(error)) return null;
+  const list = Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : [];
+  return list.find((m: any) => String(m.id) === messageId) || null;
+}
+
+async function listDriverMessagesForDriver(agencyId: string, driverId: string, agency: any, supabase: any) {
+  let items: any[] = [];
+  const { data, error } = await supabase
+    .from('delivery_driver_messages')
+    .select('*')
+    .eq('agency_id', agencyId)
+    .eq('driver_id', driverId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (!error && Array.isArray(data)) {
+    items = data;
+    const ids = items.map(i => i.id);
+    if (ids.length > 0) {
+      const { data: repData, error: rErr } = await supabase
+        .from('delivery_driver_message_replies')
+        .select('message_id, sender_role, read_by_driver, body, media_type, created_at')
+        .in('message_id', ids)
+        .order('created_at', { ascending: true });
+      if (!rErr && Array.isArray(repData)) {
+        const unreadMap: Record<string, number> = {};
+        const lastMap: Record<string, any> = {};
+        const countMap: Record<string, number> = {};
+        repData.forEach((r: any) => {
+          countMap[r.message_id] = (countMap[r.message_id] || 0) + 1;
+          lastMap[r.message_id] = r;
+          if (r.sender_role === 'supervisor' && !r.read_by_driver) {
+            unreadMap[r.message_id] = (unreadMap[r.message_id] || 0) + 1;
+          }
+        });
+        items = items.map(i => ({
+          ...i,
+          unread_count: unreadMap[i.id] || 0,
+          reply_count: countMap[i.id] || 0,
+          last_reply_preview: lastMap[i.id]
+            ? (lastMap[i.id].media_type === 'audio' ? '🎤 Nota de voz' : lastMap[i.id].media_type === 'image' ? '📷 Foto' : lastMap[i.id].body)
+            : (i.reply_text || null)
+        }));
+      }
+    }
+  } else if (isMissingInboxTableError(error)) {
+    const all = Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : [];
+    items = all
+      .filter((m: any) => String(m.driver_id) === driverId)
+      .map((m: any) => {
+        const th = Array.isArray(m.thread) ? m.thread : [];
+        const unread = th.filter((r: any) => r.sender_role === 'supervisor' && !r.read_by_driver).length;
+        const last = th[th.length - 1];
+        return {
+          ...m,
+          unread_count: unread,
+          reply_count: th.length,
+          last_reply_preview: last
+            ? (last.media_type === 'audio' ? '🎤 Nota de voz' : last.media_type === 'image' ? '📷 Foto' : last.body)
+            : (m.reply_text || null)
+        };
+      });
+  }
+
+  const totalUnread = items.reduce((a, x) => a + Number(x.unread_count || 0), 0);
+  return { items, totalUnread };
+}
+
+async function readThreadReplies(agencyId: string, messageId: string, agency: any, supabase: any) {
+  const { data, error } = await supabase
+    .from('delivery_driver_message_replies')
+    .select('*')
+    .eq('message_id', messageId)
+    .eq('agency_id', agencyId)
+    .order('created_at', { ascending: true });
+
+  if (!error && Array.isArray(data)) {
+    return { mode: 'table', replies: await attachSignedUrls(data, supabase) };
+  }
+  if (error && !isMissingRepliesTableError(error)) {
+    return { mode: 'error', replies: [] };
+  }
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const list = Array.isArray(freshAg?.working_hours?.driver_inbox) ? freshAg.working_hours.driver_inbox : (Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : []);
+  const parent = list.find((m: any) => String(m.id) === messageId);
+  const th = Array.isArray(parent?.thread) ? parent.thread : [];
+  return { mode: 'agency_fallback', replies: await attachSignedUrls(th, supabase) };
+}
+
+async function appendThreadReply(input: {
+  agency: any;
+  messageId: string;
+  senderRole: 'driver' | 'supervisor';
+  senderName: string;
+  body: string;
+  mediaType?: 'image' | 'audio' | null;
+  mediaPath?: string | null;
+  mediaMime?: string | null;
+  mediaDurationSec?: number | null;
+}, supabase: any) {
+  const agencyId = input.agency?.id;
+  if (!agencyId) return { ok: false, error: 'Falta agencyId.' };
+  const row = {
+    message_id: input.messageId,
+    agency_id: agencyId,
+    sender_role: input.senderRole,
+    sender_name: input.senderName,
+    body: input.body || null,
+    media_type: input.mediaType || null,
+    media_path: input.mediaPath || null,
+    media_mime: input.mediaMime || null,
+    media_duration_sec: input.mediaDurationSec ?? null,
+    read_by_driver: input.senderRole === 'driver',
+    read_by_agency: input.senderRole === 'supervisor',
+    created_at: new Date().toISOString()
+  };
+
+  const { data: ins, error } = await supabase
+    .from('delivery_driver_message_replies')
+    .insert(row)
+    .select('*')
+    .single();
+
+  if (!error && ins) {
+    const signed = await attachSignedUrls([ins], supabase);
+    return { ok: true, reply: signed[0] };
+  }
+  if (error && !isMissingRepliesTableError(error)) {
+    return { ok: false, error: error.message };
+  }
+
+  // Fallback en working_hours.driver_inbox[].thread
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+  const replyWithId = { id: crypto.randomUUID(), ...row };
+  const nextList = list.map((m: any) => {
+    if (String(m.id) !== input.messageId) return m;
+    const prevThread = Array.isArray(m.thread) ? m.thread : [];
+    return { ...m, thread: [...prevThread, replyWithId] };
+  });
+  await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+  const signed = await attachSignedUrls([replyWithId], supabase);
+  return { ok: true, reply: signed[0] };
+}
+
+async function markThreadRead(agencyId: string, messageId: string, reader: 'driver' | 'agency', agency: any, supabase: any) {
+  const field = reader === 'driver' ? 'read_by_driver' : 'read_by_agency';
+  const senderFilter = reader === 'driver' ? 'supervisor' : 'driver';
+  const { error } = await supabase
+    .from('delivery_driver_message_replies')
+    .update({ [field]: true })
+    .eq('message_id', messageId)
+    .eq('agency_id', agencyId)
+    .eq('sender_role', senderFilter)
+    .eq(field, false);
+
+  if (!error) return;
+  if (!isMissingRepliesTableError(error)) return;
+
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : (Array.isArray(agency?.working_hours?.driver_inbox) ? agency.working_hours.driver_inbox : []);
+  const nextList = list.map((m: any) => {
+    if (String(m.id) !== messageId || !Array.isArray(m.thread)) return m;
+    return { ...m, thread: m.thread.map((r: any) => (r.sender_role === senderFilter ? { ...r, [field]: true } : r)) };
+  });
+  await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+}
+
+async function handleAgencyGetThread(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  if (!agencyId || !messageId) return jsonRes({ success: false, error: 'Faltan parámetros.' }, 400);
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
+  const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
+  await markThreadRead(agencyId, messageId, 'agency', agency, supabase);
+  return jsonRes({ success: true, replies: thread.replies, storageMode: thread.mode });
+}
+
+async function handleAgencyCreateMediaUpload(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  const mime = String(body?.mime || '').trim();
+  if (!agencyId || !messageId) return jsonRes({ success: false, error: 'Faltan parámetros.' }, 400);
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const upload = await createSignedChatUpload(agencyId, messageId, mime, supabase);
+  if (!upload.ok) return jsonRes({ success: false, error: upload.error });
+  return jsonRes({ success: true, ...upload });
+}
+
+// Respuesta 100% INTERNA (App ↔ Bandeja de Flota). NO envía mensaje al chat de Telegram.
+async function handleAgencySendThreadReply(req: Request, body: any, supabase: any) {
+  const jsonRes = (obj: any, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  const agencyId = String(body?.agencyId || '').trim();
+  const messageId = String(body?.messageId || '').trim();
+  const textBody = String(body?.body || '').trim();
+  const mediaType = (body?.media_type === 'image' || body?.media_type === 'audio') ? body.media_type : null;
+  const mediaPath = body?.media_path ? String(body.media_path).trim() : null;
+  const nextStatus = body?.status === 'resolved' ? 'resolved' : 'in_progress';
+
+  if (!agencyId || !messageId || (!textBody && !mediaPath)) {
+    return jsonRes({ success: false, error: 'Escribe un mensaje o adjunta una foto/audio.' }, 400);
+  }
+  const auth = await verifyAgencyAdminRequest(req, agencyId, supabase);
+  if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
+
+  const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
+  const senderLabel = auth.agencyUser?.full_name || auth.user?.email || 'Supervisión';
+
+  const saved = await appendThreadReply({
+    agency,
+    messageId,
+    senderRole: 'supervisor',
+    senderName: senderLabel,
+    body: textBody,
+    mediaType,
+    mediaPath,
+    mediaMime: String(body?.media_mime || ''),
+    mediaDurationSec: Number.isFinite(Number(body?.media_duration_sec)) ? Math.round(Number(body.media_duration_sec)) : null
+  }, supabase);
+  if (!saved.ok) return jsonRes({ success: false, error: saved.error });
+
+  const nowIso = new Date().toISOString();
+  const previewText = textBody || (mediaType === 'audio' ? '🎤 Nota de voz' : '📷 Foto');
+  const patch: any = {
+    reply_text: previewText,
+    replied_at: nowIso,
+    status: nextStatus
+  };
+  if (nextStatus === 'resolved') {
+    patch.resolved_at = nowIso;
+    patch.resolved_by = senderLabel;
+  }
+
+  const { error: updErr } = await supabase
+    .from('delivery_driver_messages')
+    .update(patch)
+    .eq('id', messageId)
+    .eq('agency_id', agencyId);
+
+  if (updErr && isMissingInboxTableError(updErr)) {
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
+    const nextList = list.map((m: any) => (String(m.id) === messageId ? { ...m, ...patch } : m));
+    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox: nextList } }).eq('id', agencyId);
+  }
+
+  return jsonRes({ success: true, reply: saved.reply, status: nextStatus, repliedAt: nowIso, resolvedBy: patch.resolved_by || null });
 }
 

@@ -567,3 +567,56 @@ export async function resetDriverPinByAdmin(driverId) {
   return data;
 }
 
+export async function fetchAgencyThread(agencyId, messageId) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: { type: 'agency_get_thread', agencyId, messageId }
+  });
+  if (error) throw new Error(error.message || 'No se pudo cargar el chat.');
+  if (data?.success === false) throw new Error(data.error || 'No se pudo cargar el chat.');
+  return data;
+}
+
+export async function createAgencyChatMediaUpload(agencyId, messageId, mime) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: { type: 'agency_create_media_upload', agencyId, messageId, mime }
+  });
+  if (error) throw new Error(error.message || 'No se pudo preparar la subida.');
+  if (data?.success === false) throw new Error(data.error || 'No se pudo preparar la subida.');
+  return data;
+}
+
+export async function sendAgencyThreadReply({
+  agencyId,
+  messageId,
+  body = '',
+  media_type = null,
+  media_path = null,
+  media_mime = null,
+  media_duration_sec = null,
+  status = 'in_progress'
+}) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'agency_send_thread_reply',
+      agencyId,
+      messageId,
+      body,
+      media_type,
+      media_path,
+      media_mime,
+      media_duration_sec,
+      status
+    }
+  });
+  if (error) {
+    let msg = error.message;
+    try {
+      const ctx = await error.context?.json?.();
+      if (ctx?.error) msg = ctx.error;
+    } catch {}
+    throw new Error(msg || 'No se pudo enviar el mensaje.');
+  }
+  if (data?.success === false) throw new Error(data.error || 'No se pudo enviar el mensaje.');
+  return data;
+}
+

@@ -2,18 +2,22 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Inbox, RefreshCw, Loader2, Search, KeyRound, HelpCircle, AlertTriangle,
-  ShieldAlert, MapPin, MessageCircle, Send, CheckCircle2, RotateCcw, Clock
+  ShieldAlert, MapPin, MessageCircle, CheckCircle2, RotateCcw, Clock, MessageSquare
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
 import {
   fetchDriverInboxMessages,
-  replyDriverInboxMessage,
   updateDriverInboxStatus,
   resetDriverPinByAdmin,
+  fetchAgencyThread,
+  createAgencyChatMediaUpload,
+  sendAgencyThreadReply,
   formatWhatsAppUrl,
   getVzlaDateKey
 } from '../services/agencyService';
+import DriverChatThread from '../components/DriverChatThread';
+import DriverChatComposer, { uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 
 const TYPE_META = {
   help: {
@@ -53,8 +57,9 @@ export default function AgencyDriverInboxPage() {
   const [statusFilter, setStatusFilter] = useState('active'); // active | pending | in_progress | resolved | all
   const [search, setSearch] = useState('');
 
-  const [replyOpenId, setReplyOpenId] = useState(null);
-  const [replyDraft, setReplyDraft] = useState('');
+  const [openChatId, setOpenChatId] = useState(null);
+  const [threadMap, setThreadMap] = useState({}); // { [messageId]: replies[] }
+  const [threadLoadingId, setThreadLoadingId] = useState('');
   const [busyId, setBusyId] = useState('');
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
@@ -91,7 +96,7 @@ export default function AgencyDriverInboxPage() {
     load();
   }, [load]);
 
-  // Escucha en vivo si la tabla delivery_driver_messages ya está creada
+  // Escucha en vivo de nuevos avisos y respuestas del repartidor
   useEffect(() => {
     if (!agency?.id || source !== 'table') return;
     const ch = supabase
@@ -101,9 +106,22 @@ export default function AgencyDriverInboxPage() {
         { event: '*', schema: 'public', table: 'delivery_driver_messages', filter: `agency_id=eq.${agency.id}` },
         () => { load(); }
       )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'delivery_driver_message_replies', filter: `agency_id=eq.${agency.id}` },
+        async (payload) => {
+          const mid = payload?.new?.message_id;
+          if (mid && openChatId === mid) {
+            try {
+              const t = await fetchAgencyThread(agency.id, mid);
+              setThreadMap(prev => ({ ...prev, [mid]: t.replies || [] }));
+            } catch {}
+          }
+        }
+      )
       .subscribe();
     return () => { supabase.removeChannel(ch); };
-  }, [agency?.id, source, load]);
+  }, [agency?.id, source, load, openChatId]);
 
   const todayKey = getVzlaDateKey();
   const stats = useMemo(() => {
@@ -153,39 +171,77 @@ export default function AgencyDriverInboxPage() {
     }
   };
 
-  const handleSendReply = async (msg, markResolved = false) => {
-    const text = replyDraft.trim();
-    if (!text) {
-      toast.error('Escribe una respuesta para el repartidor.');
+  const handleToggleChat = async (msg) => {
+    if (openChatId === msg.id) {
+      setOpenChatId(null);
       return;
     }
+    setOpenChatId(msg.id);
+    setThreadLoadingId(msg.id);
+    try {
+      const res = await fetchAgencyThread(agency.id, msg.id);
+      setThreadMap(prev => ({ ...prev, [msg.id]: res.replies || [] }));
+    } catch (e) {
+      toast.error(e.message || 'No se pudo abrir el chat.');
+    } finally {
+      setThreadLoadingId('');
+    }
+  };
+
+  const applyReplyToState = (msg, res, previewText, nextStatus) => {
+    if (res.reply) {
+      setThreadMap(prev => ({ ...prev, [msg.id]: [...(prev[msg.id] || []), res.reply] }));
+    }
+    setMessages(prev => {
+      const next = prev.map(x => (x.id === msg.id ? {
+        ...x,
+        reply_text: previewText,
+        replied_at: res.repliedAt || new Date().toISOString(),
+        status: nextStatus,
+        resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : x.resolved_at,
+        resolved_by: res.resolvedBy || x.resolved_by
+      } : x));
+      emitPendingCount(next);
+      return next;
+    });
+  };
+
+  const handleSendTextReply = async (msg, textBody, markResolved = false) => {
     setBusyId(msg.id);
     try {
       const nextStatus = markResolved ? 'resolved' : 'in_progress';
-      const res = await replyDriverInboxMessage({
+      const res = await sendAgencyThreadReply({
         agencyId: agency.id,
         messageId: msg.id,
-        driverId: msg.driver_id,
-        replyText: text,
+        body: textBody,
         status: nextStatus
       });
-      setMessages(prev => {
-        const next = prev.map(x => (x.id === msg.id ? {
-          ...x,
-          reply_text: text,
-          replied_at: res.repliedAt || new Date().toISOString(),
-          status: nextStatus,
-          resolved_at: nextStatus === 'resolved' ? new Date().toISOString() : x.resolved_at,
-          resolved_by: res.resolvedBy || x.resolved_by
-        } : x));
-        emitPendingCount(next);
-        return next;
+      applyReplyToState(msg, res, textBody, nextStatus);
+      toast.success(markResolved ? 'Respuesta enviada y caso resuelto.' : 'Respuesta guardada en la App del repartidor.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleSendMediaReply = async (msg, { blob, mime, mediaType, durationSec, caption, resolveToo }) => {
+    setBusyId(msg.id);
+    try {
+      const up = await createAgencyChatMediaUpload(agency.id, msg.id, mime);
+      await uploadBlobToSignedUrl(up.signedUrl, blob, up.mime);
+      const nextStatus = resolveToo ? 'resolved' : 'in_progress';
+      const res = await sendAgencyThreadReply({
+        agencyId: agency.id,
+        messageId: msg.id,
+        body: caption || '',
+        media_type: mediaType,
+        media_path: up.path,
+        media_mime: up.mime,
+        media_duration_sec: durationSec,
+        status: nextStatus
       });
-      setReplyOpenId(null);
-      setReplyDraft('');
-      toast.success(`Respuesta enviada por Telegram a ${msg.driver_name}.`);
-    } catch (e) {
-      toast.error(e.message);
+      const preview = caption || (mediaType === 'audio' ? '🎤 Nota de voz' : '📷 Foto');
+      applyReplyToState(msg, res, preview, nextStatus);
+      toast.success(mediaType === 'audio' ? 'Nota de voz enviada a la App.' : 'Foto enviada a la App.');
     } finally {
       setBusyId('');
     }
@@ -343,7 +399,7 @@ export default function AgencyDriverInboxPage() {
             const hasGps = Number.isFinite(Number(msg.lat)) && Number.isFinite(Number(msg.lng)) && msg.lat !== null && msg.lng !== null;
             const waUrl = formatWhatsAppUrl(msg.driver_phone, `Hola ${msg.driver_name}, te escribo desde la central de ${agency?.name} sobre tu solicitud: ${msg.title || tm.label}.`);
             const isBusy = busyId === msg.id;
-            const isReplyOpen = replyOpenId === msg.id;
+            const isChatOpen = openChatId === msg.id;
 
             return (
               <div key={msg.id} className={`border rounded-2xl p-4 space-y-3 ${card}`}>
@@ -385,49 +441,52 @@ export default function AgencyDriverInboxPage() {
                   <p className={muted}>{msg.message}</p>
                 </div>
 
-                {msg.reply_text && (
+                {msg.reply_text && !isChatOpen && (
                   <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-2.5 text-xs space-y-0.5">
                     <p className="font-bold text-emerald-500 text-[11px]">
-                      Respuesta enviada por Telegram {msg.replied_at ? `· ${fmtDate(msg.replied_at)}` : ''}
+                      Última respuesta en la App {msg.replied_at ? `· ${fmtDate(msg.replied_at)}` : ''}
                     </p>
-                    <p>{msg.reply_text}</p>
+                    <p className="truncate">{msg.reply_text}</p>
                   </div>
                 )}
 
-                {isReplyOpen && (
-                  <div className={`border rounded-xl p-3 space-y-2 ${sub}`}>
-                    <textarea
-                      rows={2}
-                      placeholder={`Escribe una respuesta para ${msg.driver_name}...`}
-                      value={replyDraft}
-                      onChange={e => setReplyDraft(e.target.value)}
-                      className={`w-full px-3 py-2 rounded-xl border text-xs ${input}`}
-                    />
-                    <div className="flex flex-wrap justify-end gap-2">
+                {isChatOpen && (
+                  <div className={`border rounded-2xl p-3 space-y-2.5 ${sub}`}>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-blue-500">Chat interno (solo dentro de la App)</span>
                       <button
                         type="button"
-                        onClick={() => { setReplyOpenId(null); setReplyDraft(''); }}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${card}`}
+                        onClick={async () => {
+                          setThreadLoadingId(msg.id);
+                          try {
+                            const res = await fetchAgencyThread(agency.id, msg.id);
+                            setThreadMap(prev => ({ ...prev, [msg.id]: res.replies || [] }));
+                          } catch {} finally { setThreadLoadingId(''); }
+                        }}
+                        className={`font-semibold cursor-pointer hover:underline ${muted}`}
                       >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleSendReply(msg, false)}
-                        className="px-3 py-1.5 rounded-lg bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <Send size={12} /> Enviar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleSendReply(msg, true)}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      >
-                        <CheckCircle2 size={12} /> Enviar y Resolver
+                        Refrescar
                       </button>
                     </div>
+                    {threadLoadingId === msg.id ? (
+                      <div className="py-6 text-center"><Loader2 size={20} className="animate-spin mx-auto text-blue-500" /></div>
+                    ) : (
+                      <DriverChatThread
+                        replies={threadMap[msg.id] || []}
+                        viewerRole="supervisor"
+                        isDark={isDark}
+                        initialMessage={msg}
+                      />
+                    )}
+                    <DriverChatComposer
+                      isDark={isDark}
+                      busy={isBusy}
+                      placeholder={`Responder a ${msg.driver_name} dentro de la App...`}
+                      allowResolveButton={msg.status !== 'resolved'}
+                      onSendText={(txt) => handleSendTextReply(msg, txt, false)}
+                      onSendTextAndResolve={(txt) => handleSendTextReply(msg, txt, true)}
+                      onSendMedia={(m) => handleSendMediaReply(msg, m)}
+                    />
                   </div>
                 )}
 
@@ -458,10 +517,13 @@ export default function AgencyDriverInboxPage() {
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => { setReplyOpenId(isReplyOpen ? null : msg.id); setReplyDraft(''); }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${sub}`}
+                    onClick={() => handleToggleChat(msg)}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      isChatOpen ? 'bg-[#2F81F7] text-white border-[#2F81F7]' : sub
+                    }`}
                   >
-                    <Send size={13} className="text-blue-500" /> Responder por Telegram
+                    <MessageSquare size={13} />
+                    <span>{isChatOpen ? 'Cerrar Chat' : 'Abrir Chat (Texto/Foto/Audio)'}</span>
                   </button>
 
                   {waUrl && (

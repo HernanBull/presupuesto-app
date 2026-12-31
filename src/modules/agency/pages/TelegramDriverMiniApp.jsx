@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Bike, Calendar, User, HelpCircle, MapPin, Phone, CheckCircle2,
+  Bike, Calendar, User, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
-  X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck
+  X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck,
+  MessageSquare, ArrowLeft, Plus, Camera
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
 import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
+import DriverChatThread from '../components/DriverChatThread';
+import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 
 const SESSION_STORAGE_KEY = 'axon_tg_driver_session';
 const DESKTOP_PLATFORMS = new Set(['tdesktop', 'macos', 'web', 'weba', 'webk', 'unigram']);
@@ -50,11 +53,21 @@ export default function TelegramDriverMiniApp() {
   const [histTotalUsd, setHistTotalUsd] = useState(0);
   const [histLoading, setHistLoading] = useState(false);
 
-  // Modal Falla / Accidente
+  // Modal Falla / Accidente (+ foto opcional)
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [incidentReason, setIncidentReason] = useState(INCIDENT_REASONS[0]);
   const [incidentNote, setIncidentNote] = useState('');
   const [includeGps, setIncludeGps] = useState(true);
+  const [incidentPhoto, setIncidentPhoto] = useState(null); // { url, blob, mime }
+
+  // Mensajes internos con Supervisión (hilos tipo WhatsApp con fotos y audios)
+  const [myMessages, setMyMessages] = useState([]);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [activeThreadMsg, setActiveThreadMsg] = useState(null);
+  const [threadReplies, setThreadReplies] = useState([]);
+  const [threadBusy, setThreadBusy] = useState(false);
+  const [newChatOpen, setNewChatOpen] = useState(false);
 
   // Perfil & Ayuda
   const [profileForm, setProfileForm] = useState({ telefono: '', moto: '', placa: '' });
@@ -420,16 +433,26 @@ export default function TelegramDriverMiniApp() {
     setBusy(true);
     try {
       const coords = includeGps ? await getCurrentCoords() : null;
+      let mediaPayload = {};
+      if (incidentPhoto?.blob) {
+        const up = await invokeApi('create_media_upload', { messageId: 'incident', mime: incidentPhoto.mime });
+        await uploadBlobToSignedUrl(up.signedUrl, incidentPhoto.blob, up.mime);
+        mediaPayload = { media_type: 'image', media_path: up.path, media_mime: up.mime };
+      }
       await invokeApi('report_incident', {
         reason: incidentReason,
         note: incidentNote,
         lat: coords?.lat,
-        lng: coords?.lng
+        lng: coords?.lng,
+        ...mediaPayload
       });
       setDriver(prev => (prev ? { ...prev, status: 'accidentado' } : prev));
       setIncidentOpen(false);
       setIncidentNote('');
-      toast.success('Alerta enviada a los directores y grupo.');
+      if (incidentPhoto?.url) URL.revokeObjectURL(incidentPhoto.url);
+      setIncidentPhoto(null);
+      toast.success('Reporte enviado a Bandeja de Flota.');
+      loadMyMessages().catch(() => {});
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -509,13 +532,141 @@ export default function TelegramDriverMiniApp() {
     }
   };
 
+  const loadMyMessages = useCallback(async () => {
+    if (!initData || !sessionToken || !registered) return;
+    setMsgLoading(true);
+    try {
+      const res = await invokeApi('list_my_messages');
+      setMyMessages(res.items || []);
+      setUnreadMessagesCount(Number(res.totalUnread || 0));
+    } catch {}
+    finally {
+      setMsgLoading(false);
+    }
+  }, [initData, sessionToken, registered, invokeApi]);
+
+  const openThread = useCallback(async (msg) => {
+    setActiveThreadMsg(msg);
+    setNewChatOpen(false);
+    setThreadBusy(true);
+    try {
+      const res = await invokeApi('get_thread', { messageId: msg.id });
+      setThreadReplies(res.replies || []);
+      setMyMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, unread_count: 0 } : m)));
+      setUnreadMessagesCount(prev => Math.max(0, prev - Number(msg.unread_count || 0)));
+    } catch (e) {
+      toast.error(e.message || 'No se pudo cargar la conversación.');
+    } finally {
+      setThreadBusy(false);
+    }
+  }, [invokeApi]);
+
+  // Refrescar lista de mensajes y conteo de no leídos al desbloquear o cambiar a Mensajes
+  useEffect(() => {
+    if (!sessionToken || !registered) return;
+    loadMyMessages();
+    const t = setInterval(loadMyMessages, 15000);
+    return () => clearInterval(t);
+  }, [sessionToken, registered, loadMyMessages]);
+
+  // Refresco en vivo del hilo abierto cada 10s
+  useEffect(() => {
+    if (tab !== 'help' || !activeThreadMsg?.id || !sessionToken) return;
+    const t = setInterval(async () => {
+      try {
+        const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
+        setThreadReplies(res.replies || []);
+      } catch {}
+    }, 10000);
+    return () => clearInterval(t);
+  }, [tab, activeThreadMsg?.id, sessionToken, invokeApi]);
+
+  const handleSendDriverText = async (textBody) => {
+    if (!activeThreadMsg?.id) return;
+    setThreadBusy(true);
+    try {
+      const res = await invokeApi('send_thread_reply', { messageId: activeThreadMsg.id, body: textBody });
+      if (res.reply) setThreadReplies(prev => [...prev, res.reply]);
+    } finally {
+      setThreadBusy(false);
+    }
+  };
+
+  const handleSendDriverMedia = async ({ blob, mime, mediaType, durationSec, caption }) => {
+    if (!activeThreadMsg?.id) return;
+    setThreadBusy(true);
+    try {
+      const up = await invokeApi('create_media_upload', { messageId: activeThreadMsg.id, mime });
+      await uploadBlobToSignedUrl(up.signedUrl, blob, up.mime);
+      const res = await invokeApi('send_thread_reply', {
+        messageId: activeThreadMsg.id,
+        body: caption || '',
+        media_type: mediaType,
+        media_path: up.path,
+        media_mime: up.mime,
+        media_duration_sec: durationSec
+      });
+      if (res.reply) setThreadReplies(prev => [...prev, res.reply]);
+    } finally {
+      setThreadBusy(false);
+    }
+  };
+
+  const handleStartNewConversation = async ({ text = '', media = null }) => {
+    setThreadBusy(true);
+    try {
+      let mediaPayload = {};
+      if (media?.blob) {
+        const up = await invokeApi('create_media_upload', { messageId: 'new', mime: media.mime });
+        await uploadBlobToSignedUrl(up.signedUrl, media.blob, up.mime);
+        mediaPayload = {
+          media_type: media.mediaType,
+          media_path: up.path,
+          media_mime: up.mime,
+          media_duration_sec: media.durationSec ?? null
+        };
+      }
+      const res = await invokeApi('contact_supervisor', { note: text || media?.caption || '', ...mediaPayload });
+      toast.success('Mensaje enviado a Supervisión.');
+      setNewChatOpen(false);
+      await loadMyMessages();
+      if (res.messageId) {
+        await openThread({
+          id: res.messageId,
+          title: 'Consulta a Supervisión',
+          message: text || media?.caption || '',
+          created_at: new Date().toISOString(),
+          unread_count: 0
+        });
+      }
+    } finally {
+      setThreadBusy(false);
+    }
+  };
+
+  const handlePickIncidentPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const { blob, mime } = await compressChatImage(file);
+      if (incidentPhoto?.url) URL.revokeObjectURL(incidentPhoto.url);
+      setIncidentPhoto({ url: URL.createObjectURL(blob), blob, mime });
+    } catch (err) {
+      toast.error(err.message || 'No se pudo procesar la foto.');
+    }
+  };
+
   const handleContactSupervisor = async () => {
+    if (!helpNote.trim()) {
+      toast.error('Escribe tu mensaje.');
+      return;
+    }
     haptic('medium');
     setBusy(true);
     try {
-      await invokeApi('contact_supervisor', { note: helpNote || 'Solicito apoyo desde la App.' });
+      await handleStartNewConversation({ text: helpNote.trim() });
       setHelpNote('');
-      toast.success('Aviso enviado a tu supervisor.');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -982,43 +1133,133 @@ export default function TelegramDriverMiniApp() {
           </div>
         )}
 
-        {/* TAB 4: AYUDA */}
+        {/* TAB 4: MENSAJES (Chat interno 100% en la App con fotos y audios) */}
         {tab === 'help' && (
-          <div className="space-y-4">
-            <div className={`border rounded-2xl p-4 space-y-2.5 text-xs ${card}`}>
-              <h2 className="font-black text-sm">Guía Rápida</h2>
-              <p className={muted}><b>1. Ponte Disponible:</b> pulsa el botón verde en <b>Inicio</b> para recibir carreras del grupo.</p>
-              <p className={muted}><b>2. Durante el viaje:</b> comparte tu <b>GPS</b>, llama al cliente o abre la ruta en Google Maps.</p>
-              <p className={muted}><b>3. Cierra o reporta:</b> pulsa <b>Entregado</b> al finalizar o <b>Falla / Accidente</b> si ocurre un imprevisto.</p>
-            </div>
+          <div className="space-y-3">
+            {activeThreadMsg ? (
+              <div className="space-y-3">
+                <div className={`border rounded-2xl p-3 flex items-center justify-between gap-2 ${card}`}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => { setActiveThreadMsg(null); setThreadReplies([]); loadMyMessages(); }}
+                      className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
+                    >
+                      <ArrowLeft size={16} />
+                    </button>
+                    <div className="min-w-0">
+                      <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
+                      <p className={`text-[10px] ${muted}`}>
+                        {activeThreadMsg.status === 'resolved' ? 'Caso resuelto' : activeThreadMsg.status === 'in_progress' ? 'En atención por Supervisión' : 'Esperando respuesta'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openThread(activeThreadMsg)}
+                    className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
+                    title="Actualizar chat"
+                  >
+                    <RefreshCw size={14} className={threadBusy ? 'animate-spin' : ''} />
+                  </button>
+                </div>
 
-            <div className={`border rounded-2xl p-4 space-y-2.5 text-xs ${card}`}>
-              <h2 className="font-black text-sm">Contactar a mi Supervisor</h2>
-              <textarea
-                rows={3}
-                placeholder="Escribe brevemente en qué necesitas ayuda..."
-                value={helpNote}
-                onChange={e => setHelpNote(e.target.value)}
-                className={`w-full px-3 py-2 rounded-xl border ${input}`}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleContactSupervisor}
-                className="w-full py-2.5 rounded-xl bg-[#2F81F7] text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Send size={14} /> Enviar aviso a Supervisores
-              </button>
-            </div>
+                <div className={`border rounded-2xl p-3 ${card}`}>
+                  <DriverChatThread
+                    replies={threadReplies}
+                    viewerRole="driver"
+                    isDark={isDark}
+                    initialMessage={activeThreadMsg}
+                  />
+                </div>
 
-            {tg && (
-              <button
-                type="button"
-                onClick={() => tg.close()}
-                className={`w-full py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
-              >
-                Cerrar Panel
-              </button>
+                <DriverChatComposer
+                  isDark={isDark}
+                  busy={threadBusy}
+                  placeholder="Escribe a tu supervisor..."
+                  onSendText={handleSendDriverText}
+                  onSendMedia={handleSendDriverMedia}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-black text-sm">Mensajes con Supervisión</h2>
+                    <p className={`text-[11px] ${muted}`}>Todo se guarda aquí con fotos y notas de voz.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNewChatOpen(v => !v)}
+                    className="px-3 py-2 rounded-xl bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Plus size={14} /> Nuevo
+                  </button>
+                </div>
+
+                {newChatOpen && (
+                  <div className={`border rounded-2xl p-3 space-y-2 ${card}`}>
+                    <p className="text-xs font-bold">Nueva consulta (texto, foto o nota de voz)</p>
+                    <DriverChatComposer
+                      isDark={isDark}
+                      busy={threadBusy}
+                      placeholder="Escribe en qué necesitas ayuda..."
+                      onSendText={(txt) => handleStartNewConversation({ text: txt })}
+                      onSendMedia={(m) => handleStartNewConversation({ text: m.caption || '', media: m })}
+                    />
+                  </div>
+                )}
+
+                {msgLoading ? (
+                  <div className="py-10 text-center"><Loader2 size={22} className="animate-spin mx-auto text-blue-500" /></div>
+                ) : myMessages.length === 0 ? (
+                  <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
+                    <MessageSquare size={26} className={`mx-auto ${muted}`} />
+                    <p className="font-bold">Sin conversaciones aún</p>
+                    <p className={muted}>Pulsa <b>+ Nuevo</b> para escribir, mandar una foto o grabar una nota de voz a tu supervisor.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {myMessages.map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => openThread(m)}
+                        className={`w-full text-left border rounded-2xl p-3.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${card}`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-xs truncate">{m.title || 'Consulta'}</span>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                              m.status === 'resolved' ? 'bg-emerald-500/15 text-emerald-500' : m.status === 'in_progress' ? 'bg-blue-500/15 text-blue-500' : 'bg-amber-500/15 text-amber-500'
+                            }`}>
+                              {m.status === 'resolved' ? 'Resuelto' : m.status === 'in_progress' ? 'En atención' : 'Pendiente'}
+                            </span>
+                          </div>
+                          <p className={`text-[11px] truncate ${muted}`}>
+                            {m.last_reply_preview || m.message}
+                          </p>
+                        </div>
+                        {Number(m.unread_count) > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black shrink-0">
+                            {m.unread_count}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {tg && (
+                  <button
+                    type="button"
+                    onClick={() => tg.close()}
+                    className={`w-full py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
+                  >
+                    Cerrar Panel
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1055,6 +1296,25 @@ export default function TelegramDriverMiniApp() {
               onChange={e => setIncidentNote(e.target.value)}
               className={`w-full px-3 py-2 rounded-xl border text-xs ${input}`}
             />
+            <div className="flex items-center justify-between gap-2">
+              <label className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}>
+                <Camera size={14} className="text-blue-500" />
+                <span>{incidentPhoto ? 'Cambiar foto' : 'Adjuntar foto (opc.)'}</span>
+                <input type="file" accept="image/*" onChange={handlePickIncidentPhoto} className="hidden" />
+              </label>
+              {incidentPhoto && (
+                <div className="relative shrink-0">
+                  <img src={incidentPhoto.url} alt="Evidencia" className="h-10 w-10 rounded-lg object-cover border border-orange-500/40" />
+                  <button
+                    type="button"
+                    onClick={() => { URL.revokeObjectURL(incidentPhoto.url); setIncidentPhoto(null); }}
+                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-slate-900 text-white flex items-center justify-center"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              )}
+            </div>
             <label className="flex items-center gap-2 text-xs cursor-pointer">
               <input type="checkbox" checked={includeGps} onChange={e => setIncludeGps(e.target.checked)} className="accent-orange-600 w-4 h-4" />
               <span>Adjuntar mi ubicación GPS actual</span>
@@ -1072,20 +1332,25 @@ export default function TelegramDriverMiniApp() {
           { id: 'home', label: 'Inicio', icon: Bike },
           { id: 'history', label: 'Historial', icon: Calendar },
           { id: 'profile', label: 'Perfil', icon: User },
-          { id: 'help', label: 'Ayuda', icon: HelpCircle }
-        ].map(({ id, label, icon: Icon }) => {
+          { id: 'help', label: 'Mensajes', icon: MessageSquare, badge: unreadMessagesCount }
+        ].map(({ id, label, icon: Icon, badge }) => {
           const active = tab === id;
           return (
             <button
               key={id}
               type="button"
-              onClick={() => { haptic('light'); setTab(id); }}
-              className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+              onClick={() => { haptic('light'); setTab(id); if (id === 'help') loadMyMessages(); }}
+              className={`relative py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
                 active ? 'text-[#2F81F7]' : muted
               }`}
             >
               <Icon size={19} />
               <span>{label}</span>
+              {badge > 0 && (
+                <span className="absolute top-1 right-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {badge > 9 ? '9+' : badge}
+                </span>
+              )}
             </button>
           );
         })}
