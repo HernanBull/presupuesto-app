@@ -468,3 +468,15 @@ export async function sendAgencyTelegramMessage({ agencyId, target = 'group', dr
   return data;
 }
 
+export async function triggerAutoFinanceReport({ agencyId, force = true }) {
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'run_auto_finance_reports',
+      agencyId,
+      force
+    }
+  });
+  if (error) throw error;
+  return data;
+}
+

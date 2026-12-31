@@ -4,7 +4,7 @@ import {
   Calculator, Megaphone, Receipt, Plus, Trash2, Download,
   Loader2, TrendingUp, AlertTriangle, Shirt, Briefcase, HeartPulse,
   Wrench, FileWarning, Sparkles, DollarSign, Save, Search, Fuel, ShieldAlert, Building2, Gift,
-  Send, Copy, Check, Bot, Users
+  Send, Copy, Check, Bot, Users, MessageSquare, Clock
 } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -20,7 +20,8 @@ import {
   extractDeliveryFee,
   saveAgencyWorkingHoursPatch,
   exportReportToCsv,
-  sendAgencyTelegramMessage
+  sendAgencyTelegramMessage,
+  triggerAutoFinanceReport
 } from '../services/agencyService';
 
 const EXPENSE_GROUPS = [
@@ -115,12 +116,29 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [expSearch, setExpSearch] = useState('');
 
-  // Estado del Bot de Telegram (mensajes de cierre y comunicados)
+  // Estado del Canal de Comunicación (mensajes + reporte financiero automático)
   const [tgTarget, setTgTarget] = useState('group'); // 'group' | 'directors' | 'driver' | 'all_drivers'
   const [tgDriverId, setTgDriverId] = useState('');
   const [tgMessage, setTgMessage] = useState('');
   const [tgSending, setTgSending] = useState(false);
   const [tgCopied, setTgCopied] = useState(false);
+
+  const [autoReport, setAutoReport] = useState(() => {
+    const saved = agency?.working_hours?.auto_finance_report || {};
+    return {
+      enabled: Boolean(saved.enabled),
+      frequency: saved.frequency || 'daily',
+      time: saved.time || '21:00',
+      target: saved.target || 'directors',
+      include_expenses: saved.include_expenses !== false,
+      include_marketing: saved.include_marketing !== false,
+      include_breakeven: saved.include_breakeven !== false,
+      include_rates: saved.include_rates !== false,
+      last_sent_at: saved.last_sent_at || null
+    };
+  });
+  const [savingAutoReport, setSavingAutoReport] = useState(false);
+  const [sendingTestReport, setSendingTestReport] = useState(false);
   const [expDraft, setExpDraft] = useState({
     date: todayKey,
     category: 'uniformes',
@@ -539,6 +557,55 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     setTimeout(() => setTgCopied(false), 2000);
   };
 
+  const handleSaveAutoReport = async () => {
+    if (!agency?.id) return;
+    setSavingAutoReport(true);
+    try {
+      const prevCfg = agency?.working_hours?.auto_finance_report || {};
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        auto_finance_report: {
+          ...prevCfg,
+          ...autoReport,
+          driver_pct: defaultDriverPct
+        }
+      });
+      if (onAgencyUpdated) onAgencyUpdated(updated);
+      toast.success(
+        autoReport.enabled
+          ? `Reporte automático programado (${autoReport.frequency === 'daily' ? 'diario' : autoReport.frequency === 'weekly' ? 'semanal' : 'mensual'} · ${autoReport.time}).`
+          : 'Reporte automático desactivado.'
+      );
+    } catch {
+      toast.error('No se pudo guardar la programación.');
+    } finally {
+      setSavingAutoReport(false);
+    }
+  };
+
+  const handleSendTestAutoReport = async () => {
+    if (!agency?.id) return;
+    setSendingTestReport(true);
+    try {
+      // Asegurar que la última configuración quede guardada antes de disparar
+      const prevCfg = agency?.working_hours?.auto_finance_report || {};
+      await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        auto_finance_report: { ...prevCfg, ...autoReport, driver_pct: defaultDriverPct }
+      });
+      const res = await triggerAutoFinanceReport({ agencyId: agency.id, force: true });
+      const info = res?.results?.[0];
+      if (res?.success && info?.sent > 0) {
+        setAutoReport(p => ({ ...p, last_sent_at: new Date().toISOString() }));
+        toast.success(`Reporte financiero enviado (${info.sent}/${info.total}).`);
+      } else {
+        toast.error('Sin destinatarios configurados (verifica directores o grupo de la agencia).');
+      }
+    } catch {
+      toast.error('No se pudo enviar el reporte. Asegúrate de desplegar telegram-bot.');
+    } finally {
+      setSendingTestReport(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -575,7 +642,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           { id: 'formula', label: 'Fórmula & Equilibrio', icon: Calculator },
           { id: 'marketing', label: 'Publicidad & ROI', icon: Megaphone },
           { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt },
-          { id: 'telegram', label: 'Bot Telegram', icon: Bot }
+          { id: 'telegram', label: 'Canal de Comunicación', icon: MessageSquare }
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -983,17 +1050,124 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
         </div>
       )}
 
-      {/* TAB 4: CONEXIÓN BIDIRECCIONAL CON BOT DE TELEGRAM */}
+      {/* TAB 4: CANAL DE COMUNICACIÓN Y REPORTE FINANCIERO AUTOMÁTICO */}
       {tab === 'telegram' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="space-y-4">
+          {/* Tarjeta: Reporte Financiero Automático */}
+          <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+                  <Clock size={16} className="text-emerald-500" /> Reporte Financiero Automático
+                </h2>
+                <p className={`text-xs mt-0.5 ${muted}`}>
+                  Recibe automáticamente el cierre financiero (carreras, gastos, publicidad, utilidad neta y tasas BCV/EUR) en Telegram.
+                </p>
+              </div>
+              <label className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer self-start sm:self-auto ${autoReport.enabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400' : sub}`}>
+                <input
+                  type="checkbox"
+                  checked={autoReport.enabled}
+                  onChange={e => setAutoReport(p => ({ ...p, enabled: e.target.checked }))}
+                  className="accent-emerald-600 w-4 h-4"
+                />
+                <span>{autoReport.enabled ? 'Automático Activo' : 'Activación apagada'}</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Frecuencia</span>
+                <select
+                  value={autoReport.frequency}
+                  onChange={e => setAutoReport(p => ({ ...p, frequency: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border ${input}`}
+                >
+                  <option value="daily">Diario (cada noche)</option>
+                  <option value="weekly">Semanal (cada lunes)</option>
+                  <option value="monthly">Mensual (día 1)</option>
+                </select>
+              </label>
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Hora Venezuela (UTC-4)</span>
+                <input
+                  type="time"
+                  value={autoReport.time}
+                  onChange={e => setAutoReport(p => ({ ...p, time: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                />
+              </label>
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Enviar a</span>
+                <select
+                  value={autoReport.target}
+                  onChange={e => setAutoReport(p => ({ ...p, target: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-xl border ${input}`}
+                >
+                  <option value="directors">Solo Directores (privado)</option>
+                  <option value="group">Grupo de la Agencia</option>
+                  <option value="both">Directores y Grupo</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-3 text-xs">
+              {[
+                { key: 'include_expenses', label: 'Gastos e imprevistos' },
+                { key: 'include_marketing', label: 'Publicidad' },
+                { key: 'include_breakeven', label: 'Punto de equilibrio' },
+                { key: 'include_rates', label: 'Tasas BCV / Euro' }
+              ].map(opt => (
+                <label key={opt.key} className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${sub}`}>
+                  <input
+                    type="checkbox"
+                    checked={autoReport[opt.key]}
+                    onChange={e => setAutoReport(p => ({ ...p, [opt.key]: e.target.checked }))}
+                    className="accent-blue-500 w-3.5 h-3.5"
+                  />
+                  <span>{opt.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className={`text-[11px] ${muted}`}>
+                {autoReport.last_sent_at
+                  ? `Último envío: ${new Date(autoReport.last_sent_at).toLocaleString('es-VE', { timeZone: 'America/Caracas' })}`
+                  : 'Aún no se ha enviado ningún reporte automático.'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleSendTestAutoReport}
+                  disabled={sendingTestReport}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${sub}`}
+                >
+                  {sendingTestReport ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                  <span>Enviar reporte ahora</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveAutoReport}
+                  disabled={savingAutoReport}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {savingAutoReport ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                  <span>Guardar programación</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Redactor y envío */}
           <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 lg:col-span-2 ${card}`}>
             <div>
               <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-                <Bot size={17} className="text-blue-500" /> Enviar Cierre o Comunicado por Telegram
+                <MessageSquare size={17} className="text-blue-500" /> Canal de Comunicación (Grupo / Empleados)
               </h2>
               <p className={`text-xs mt-0.5 ${muted}`}>
-                Reutiliza tu bot oficial de Telegram para avisar al grupo, directores o motorizados en segundos.
+                Envía comunicados, metas o cierres puntuales al grupo, directores o motorizados en segundos.
               </p>
             </div>
 
@@ -1112,6 +1286,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                 <p className={muted}>Ahora incluye los gastos registrados hoy y las tasas BCV/EUR en el cierre nocturno.</p>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

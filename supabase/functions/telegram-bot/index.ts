@@ -114,6 +114,10 @@ serve(async (req) => {
       return await handleAgencyBroadcast(body, supabase);
     }
 
+    if (body.type === 'run_auto_finance_reports') {
+      return await handleRunAutoFinanceReports(body, supabase);
+    }
+
     // Otherwise, assume it's an Update from Telegram Webhook
     return await handleTelegramUpdate(body, supabase);
   } catch (err: any) {
@@ -3938,5 +3942,181 @@ async function handleGerenciaFormulaReport(chatId: string, superuser: any, supab
 
   await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
   return new Response("OK", { headers: corsHeaders });
+}
+
+// Reporte Financiero Automático programable por cada agencia (Diario / Semanal / Mensual)
+async function handleRunAutoFinanceReports(body: any, supabase: any) {
+  const { agencyId = null, force = false } = body || {};
+
+  let query = supabase.from('delivery_agencies').select('*').eq('is_active', true);
+  if (agencyId) query = query.eq('id', agencyId);
+  const { data: agencies } = await query;
+
+  if (!agencies || agencies.length === 0) {
+    return new Response(JSON.stringify({ success: false, error: 'No se encontraron agencias activas.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  const now = new Date();
+  const vzDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const vzParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Caracas',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    weekday: 'short'
+  }).formatToParts(now);
+  const vzHour = Number(vzParts.find(p => p.type === 'hour')?.value || 0) % 24;
+  const vzMin = Number(vzParts.find(p => p.type === 'minute')?.value || 0);
+  const vzWeekday = vzParts.find(p => p.type === 'weekday')?.value || '';
+  const vzDayOfMonth = Number(vzDateStr.slice(8, 10));
+  const nowTotalMin = vzHour * 60 + vzMin;
+
+  const allSuperusers = await getAgencySuperusers(supabase);
+  const results: any[] = [];
+
+  for (const agency of agencies) {
+    const wh = agency.working_hours && typeof agency.working_hours === 'object' ? agency.working_hours : {};
+    const cfg = wh.auto_finance_report || {};
+    if (!force && !cfg.enabled) continue;
+
+    const frequency = cfg.frequency || 'daily'; // 'daily' | 'weekly' | 'monthly'
+    const timeStr = String(cfg.time || '21:00');
+    const [sh, sm] = timeStr.split(':').map(Number);
+    const schedMin = (Number.isFinite(sh) ? sh : 21) * 60 + (Number.isFinite(sm) ? sm : 0);
+
+    const periodKey = frequency === 'monthly'
+      ? `M-${vzDateStr.slice(0, 7)}`
+      : frequency === 'weekly'
+        ? `W-${vzDateStr}`
+        : `D-${vzDateStr}`;
+
+    if (!force) {
+      if (frequency === 'weekly' && vzWeekday !== 'Mon') continue;
+      if (frequency === 'monthly' && vzDayOfMonth !== 1) continue;
+      if (nowTotalMin < schedMin) continue;
+      if (cfg.last_sent_key === periodKey) continue;
+    }
+
+    let startIso = '';
+    let endIso = '';
+    let periodLabel = '';
+    let expPrefix = vzDateStr.slice(0, 7);
+
+    if (frequency === 'daily') {
+      startIso = new Date(`${vzDateStr}T00:00:00-04:00`).toISOString();
+      endIso = new Date(`${vzDateStr}T23:59:59.999-04:00`).toISOString();
+      periodLabel = `Diario (${vzDateStr})`;
+    } else if (frequency === 'weekly') {
+      const startD = new Date(now.getTime() - 6 * 86400000);
+      const startKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(startD);
+      startIso = new Date(`${startKey}T00:00:00-04:00`).toISOString();
+      endIso = new Date(`${vzDateStr}T23:59:59.999-04:00`).toISOString();
+      periodLabel = `Semanal (${startKey} al ${vzDateStr})`;
+    } else {
+      const mKey = vzDateStr.slice(0, 7);
+      const [yy, mm] = mKey.split('-').map(Number);
+      const lastD = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+      startIso = new Date(`${mKey}-01T00:00:00-04:00`).toISOString();
+      endIso = new Date(`${mKey}-${String(lastD).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
+      periodLabel = `Mensual (${mKey})`;
+      expPrefix = mKey;
+    }
+
+    const { data: ordData } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('status, delivery_telegram_status, shipping_info, date')
+      .eq('agency_id', agency.id)
+      .gte('date', startIso)
+      .lte('date', endIso);
+
+    const delivered = (ordData || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
+    const fallbackFee = Number(agency.moto_base_fee || agency.base_fee || 2.0);
+    const grossFreight = delivered.reduce((a: number, o: any) => a + (Number((o.shipping_info as any)?.cost || fallbackFee)), 0);
+    const driverPct = Number(cfg.driver_pct ?? 75);
+    const agencyPct = Math.max(0, 100 - driverPct);
+    const agencyIncome = grossFreight * (agencyPct / 100);
+
+    const er = wh.exchange_rates || {};
+    const usdRate = Number(er.bcv_usd) || 0;
+    const eurRate = Number(er.bcv_eur) || 0;
+    const fin = wh.finance || {};
+    const rawExpenses = Array.isArray(fin.expenses) ? fin.expenses : [];
+    const rawCampaigns = Array.isArray(fin.campaigns) ? fin.campaigns : [];
+
+    const filteredExp = frequency === 'daily'
+      ? rawExpenses.filter((x: any) => String(x.date || '') === vzDateStr)
+      : rawExpenses.filter((x: any) => String(x.date || '').startsWith(expPrefix));
+    const filteredCamp = rawCampaigns.filter((c: any) => String(c.start_date || '').startsWith(expPrefix));
+
+    const expSum = filteredExp.reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+    const campSum = filteredCamp.reduce((a: number, c: any) => a + (Number(c.budget_usd) || 0), 0);
+    const netUsd = agencyIncome - (cfg.include_expenses !== false ? expSum : 0) - (cfg.include_marketing !== false ? campSum : 0);
+    const totalOut = (cfg.include_expenses !== false ? expSum : 0) + (cfg.include_marketing !== false ? campSum : 0);
+    const breakEven = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * (agencyPct / 100))) : 0;
+
+    const lines = [
+      `🤖 <b>REPORTE FINANCIERO AUTOMÁTICO</b>`,
+      `🏢 <b>${agency.name}</b>`,
+      `📅 <b>Período:</b> <code>${periodLabel}</code>`,
+      `━━━━━━━━━━━━━━━━━━`,
+      `✅ <b>Carreras entregadas:</b> ${delivered.length}`,
+      `💵 <b>Fletes brutos:</b> $${grossFreight.toFixed(2)} USD`,
+      `🏢 <b>Ingreso agencia (${agencyPct}%):</b> $${agencyIncome.toFixed(2)} USD`
+    ];
+    if (cfg.include_expenses !== false) {
+      lines.push(`🧾 <b>Gastos e imprevistos:</b> $${expSum.toFixed(2)} USD (${filteredExp.length})`);
+    }
+    if (cfg.include_marketing !== false) {
+      lines.push(`📣 <b>Publicidad:</b> $${campSum.toFixed(2)} USD (${filteredCamp.length})`);
+    }
+    lines.push(`━━━━━━━━━━━━━━━━━━`);
+    lines.push(`📊 <b>Utilidad Neta:</b> <b>$${netUsd.toFixed(2)} USD</b>${usdRate > 0 ? ` (Bs. ${(netUsd * usdRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })})` : ''}`);
+    if (cfg.include_breakeven !== false && breakEven > 0) {
+      lines.push(`🎯 <b>Punto de equilibrio:</b> ${breakEven} carreras${delivered.length >= breakEven ? ' ✅ ¡Superado!' : ` (faltan ${breakEven - delivered.length})`}`);
+    }
+    if (cfg.include_rates !== false && (usdRate > 0 || eurRate > 0)) {
+      lines.push(`💱 <b>Tasas:</b> ${usdRate > 0 ? `BCV Bs. ${usdRate.toFixed(2)}` : ''}${usdRate > 0 && eurRate > 0 ? ' · ' : ''}${eurRate > 0 ? `EUR Bs. ${eurRate.toFixed(2)}` : ''}`);
+    }
+    const text = lines.join('\n');
+
+    const targetMode = cfg.target || 'directors';
+    const recipients = new Set<string>();
+    if ((targetMode === 'group' || targetMode === 'both') && agency.telegram_group_id) {
+      recipients.add(String(agency.telegram_group_id));
+    }
+    if (targetMode === 'directors' || targetMode === 'both') {
+      allSuperusers
+        .filter((u: any) => !u.agency_id || String(u.agency_id) === String(agency.id))
+        .forEach((u: any) => { if (u.telegram_user_id) recipients.add(String(u.telegram_user_id)); });
+    }
+
+    let sent = 0;
+    for (const cid of Array.from(recipients)) {
+      try {
+        const res = await sendMessageToChat(cid, text);
+        if (res?.ok !== false) sent++;
+      } catch {}
+    }
+
+    if (sent > 0 || force) {
+      await supabase
+        .from('delivery_agencies')
+        .update({
+          working_hours: {
+            ...wh,
+            auto_finance_report: {
+              ...cfg,
+              last_sent_at: now.toISOString(),
+              last_sent_key: force ? (cfg.last_sent_key || null) : periodKey
+            }
+          }
+        })
+        .eq('id', agency.id);
+    }
+
+    results.push({ agency: agency.name, sent, total: recipients.size, periodLabel });
+  }
+
+  return new Response(JSON.stringify({ success: true, results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 
