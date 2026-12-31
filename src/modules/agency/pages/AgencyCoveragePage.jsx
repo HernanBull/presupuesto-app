@@ -466,6 +466,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     // Toggle: si pulsa la herramienta ya activa (excepto explore), vuelve a Explorar (bloqueado)
                     const nextMode = (active && id !== 'explore') ? 'explore' : id;
                     setMapMode(nextMode);
+                    if (nextMode === 'quote') { setQuoteMode('hub'); setPickupPoint(null); }
                     if (nextMode !== 'draw') setDrawingPoints([]);
                     if (nextMode === 'add_base') toast('Elige nombre y color, luego toca el mapa para fijar el puntero.');
                   }}
@@ -502,49 +503,30 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         </div>
 
-        {/* Row 2: Toggle Desde Base vs Tienda→Cliente + Recargos */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div className={`inline-flex p-1 rounded-xl border self-start ${sub}`}>
-            <button
-              type="button"
-              onClick={() => { setQuoteMode('hub'); setPickupPoint(null); if (quotePoint) runRouteQuote(hub, quotePoint); }}
-              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${quoteMode === 'hub' ? 'bg-[#2F81F7] text-white' : muted}`}
-            >
-              Desde Base (B → $)
-            </button>
-            <button
-              type="button"
-              onClick={() => { setQuoteMode('a2b'); setPickupPoint(null); setQuotePoint(null); setRouteInfo(null); setRoutePath([]); toast('Toca el mapa para fijar Recogida (A) y luego Destino ($).'); }}
-              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${quoteMode === 'a2b' ? 'bg-[#2F81F7] text-white' : muted}`}
-            >
-              Tienda → Cliente (A → $)
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { key: 'rain', icon: CloudRain, label: 'Lluvia' },
-              { key: 'night', icon: Moon, label: 'Nocturno' },
-              { key: 'wait', icon: Clock, label: 'Espera' }
-            ].map(({ key, icon: Icon, label }) => {
-              const on = activeConditions[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setActiveConditions(prev => ({ ...prev, [key]: !prev[key] }))}
-                  className={`px-2.5 py-1.5 rounded-lg border font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                    on ? 'bg-blue-500/15 text-blue-500 border-blue-500/40' : `${sub} ${muted}`
-                  }`}
-                >
-                  <Icon size={12} /> <span>{label}</span>
-                </button>
-              );
-            })}
-            <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border ${sub} ${muted}`}>
-              {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
-            </span>
-          </div>
+        {/* Row 2: Recargos rápidos + motor vial */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+          {[
+            { key: 'rain', icon: CloudRain, label: 'Lluvia' },
+            { key: 'night', icon: Moon, label: 'Nocturno' },
+            { key: 'wait', icon: Clock, label: 'Espera' }
+          ].map(({ key, icon: Icon, label }) => {
+            const on = activeConditions[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveConditions(prev => ({ ...prev, [key]: !prev[key] }))}
+                className={`px-2.5 py-1.5 rounded-lg border font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  on ? 'bg-blue-500/15 text-blue-500 border-blue-500/40' : `${sub} ${muted}`
+                }`}
+              >
+                <Icon size={12} /> <span>{label}</span>
+              </button>
+            );
+          })}
+          <span className={`text-[11px] font-mono px-2 py-1 rounded-lg border ${sub} ${muted}`}>
+            {hasGoogleMapsKey() ? 'Google Routes' : 'OSRM Vial'}
+          </span>
         </div>
 
         {/* Barra de filtros de Tiendas Aliadas */}
