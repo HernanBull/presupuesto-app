@@ -4631,7 +4631,11 @@ async function handleWebAppAction(body: any, supabase: any) {
     if (!driver) {
       return new Response(JSON.stringify({ success: false, error: 'Aún no estás registrado como repartidor. Escribe /registrar en el bot.' }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
+    const prevStatus = String(driver.status || 'descansando').toLowerCase();
     await supabase.from('delivery_drivers').update({ status: nextStatus }).eq('id', driverId);
+    if (agency?.id) {
+      await recordDriverShiftTransition(agency, driverId, prevStatus, nextStatus, driver.vehicle_type === 'car', supabase);
+    }
     return new Response(JSON.stringify({ success: true, status: nextStatus }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
@@ -4644,7 +4648,11 @@ async function handleWebAppAction(body: any, supabase: any) {
     const hasGps = Number.isFinite(lat) && Number.isFinite(lng);
 
     if (driver) {
+      const prevStatus = String(driver.status || 'disponible').toLowerCase();
       await supabase.from('delivery_drivers').update({ status: 'accidentado' }).eq('id', driverId);
+      if (agency?.id) {
+        await recordDriverShiftTransition(agency, driverId, prevStatus, 'accidentado', driver.vehicle_type === 'car', supabase);
+      }
     }
 
     const mapLink = hasGps ? `\n📍 <a href="https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}">Ver ubicación GPS en Google Maps</a>` : '';
@@ -4788,23 +4796,122 @@ async function handleWebAppAction(body: any, supabase: any) {
       .order('date', { ascending: false })
       .limit(80);
 
+    const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
     const items = (rows || [])
       .filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered')
       .map((o: any) => {
         const feeUsd = extractOrderDeliveryFee(o.shipping_info, fallbackFee);
+        const dist = estimateOrderDistanceKm(o, statsCfg.pickup_avg_km);
         return {
           id: o.id,
           date: o.date,
           store: o.pickup_store_name || 'Comercio aliado',
           address: o.address || '',
           feeUsd: Number(feeUsd.toFixed(2)),
-          feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0
+          feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0,
+          distanceKm: dist.totalKm,
+          distanceEstimated: dist.estimated
         };
       });
 
-    return new Response(JSON.stringify({ success: true, items, totalUsd: Number(items.reduce((a: number, x: any) => a + x.feeUsd, 0).toFixed(2)) }), {
+    return new Response(JSON.stringify({
+      success: true,
+      items,
+      totalUsd: Number(items.reduce((a: number, x: any) => a + x.feeUsd, 0).toFixed(2)),
+      totalKm: Number(items.reduce((a: number, x: any) => a + x.distanceKm, 0).toFixed(2))
+    }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });
+  }
+
+  // 6b. ESTADÍSTICAS DEL REPARTIDOR (km, horas, metas, gasolina y mantenimiento de moto/carro)
+  if (action === 'driver_stats') {
+    const period = ['today', '7d', 'month', 'total'].includes(String(payload.period)) ? String(payload.period) : 'today';
+    const data = await computeDriverStatsPayload(agency, driver, driverId, period, fallbackFee, bcvUsd, supabase);
+    return jsonRes({ success: true, ...data });
+  }
+
+  // 6c. ACTUALIZAR CONFIGURACIÓN PERSONAL (odómetro, metas, consumo, intervalos)
+  if (action === 'update_driver_stats_config' && driver && agency?.id) {
+    const isCar = driver.vehicle_type === 'car';
+    const cur = readDriverStatsConfig(agency, driverId, isCar);
+    const numOr = (v: any, fallback: number, min = 0, max = 9999999) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+    };
+
+    const nextOdo = payload.odometer_base_km !== undefined
+      ? numOr(payload.odometer_base_km, cur.odometer_base_km, 0, 999999)
+      : cur.odometer_base_km;
+    const odoChanged = payload.odometer_base_km !== undefined && nextOdo !== cur.odometer_base_km;
+
+    const nextMaint = { ...cur.maintenance };
+    if (payload.maintenance_intervals && typeof payload.maintenance_intervals === 'object') {
+      (['oil', 'brakes', 'chain', 'tires'] as const).forEach(k => {
+        if (payload.maintenance_intervals[k] !== undefined) {
+          nextMaint[k] = {
+            ...nextMaint[k],
+            interval_km: numOr(payload.maintenance_intervals[k], nextMaint[k].interval_km, 100, 200000)
+          };
+        }
+      });
+    }
+
+    const nextCfg = {
+      ...cur,
+      odometer_base_km: Math.round(nextOdo),
+      odometer_updated_at: odoChanged ? new Date().toISOString() : cur.odometer_updated_at,
+      pickup_avg_km: Number(numOr(payload.pickup_avg_km, cur.pickup_avg_km, 0, 20).toFixed(2)),
+      km_per_liter: Number(numOr(payload.km_per_liter, cur.km_per_liter, 3, 120).toFixed(1)),
+      fuel_price_usd: Number(numOr(payload.fuel_price_usd, cur.fuel_price_usd, 0, 10).toFixed(2)),
+      driver_share_pct: Math.round(numOr(payload.driver_share_pct, cur.driver_share_pct, 10, 100)),
+      daily_goals: {
+        trips: Math.round(numOr(payload.daily_goals?.trips, cur.daily_goals.trips, 1, 100)),
+        usd: Number(numOr(payload.daily_goals?.usd, cur.daily_goals.usd, 1, 1000).toFixed(2)),
+        hours: Number(numOr(payload.daily_goals?.hours, cur.daily_goals.hours, 1, 24).toFixed(1))
+      },
+      maintenance: nextMaint
+    };
+
+    await writeDriverStatsConfig(agency.id, driverId, nextCfg, supabase);
+    agency.working_hours = {
+      ...(agency.working_hours || {}),
+      driver_stats: { ...(agency.working_hours?.driver_stats || {}), [driverId]: nextCfg }
+    };
+    const statsData = await computeDriverStatsPayload(agency, driver, driverId, String(payload.period || 'today'), fallbackFee, bcvUsd, supabase);
+    return jsonRes({ success: true, ...statsData });
+  }
+
+  // 6d. REGISTRAR SERVICIO DE MANTENIMIENTO REALIZADO ("Ya lo hice")
+  if (action === 'log_maintenance' && driver && agency?.id) {
+    const itemKey = String(payload.itemKey || '');
+    if (!['oil', 'brakes', 'chain', 'tires'].includes(itemKey)) {
+      return jsonRes({ success: false, error: 'Servicio inválido.' }, 400);
+    }
+    const isCar = driver.vehicle_type === 'car';
+    const curStats = await computeDriverStatsPayload(agency, driver, driverId, 'today', fallbackFee, bcvUsd, supabase);
+    const cur = readDriverStatsConfig(agency, driverId, isCar);
+    const odoNow = Math.round(curStats.odometerKm || cur.odometer_base_km || 0);
+    const vzToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+    const nextCfg = {
+      ...cur,
+      maintenance: {
+        ...cur.maintenance,
+        [itemKey]: {
+          ...cur.maintenance[itemKey],
+          last_km: odoNow,
+          last_date: vzToday
+        }
+      }
+    };
+    await writeDriverStatsConfig(agency.id, driverId, nextCfg, supabase);
+    agency.working_hours = {
+      ...(agency.working_hours || {}),
+      driver_stats: { ...(agency.working_hours?.driver_stats || {}), [driverId]: nextCfg }
+    };
+    const refreshed = await computeDriverStatsPayload(agency, driver, driverId, String(payload.period || 'today'), fallbackFee, bcvUsd, supabase);
+    return jsonRes({ success: true, ...refreshed });
   }
 
   // 7. ACTUALIZAR PERFIL BÁSICO
@@ -6047,5 +6154,313 @@ async function handleAgencyClaimMessage(req: Request, body: any, supabase: any) 
     supabase
   );
   return jsonRes({ success: true, assigned_to_id: actorId, assigned_to_name: actorName, assigned_at: nowIso, status: 'in_progress' });
+}
+
+// ==============================================================================
+// ESTADÍSTICAS, KILOMETRAJE, HORAS Y MANTENIMIENTO DE MOTO/CARRO (0 SQL)
+// ==============================================================================
+function getVzlaDayKey(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(d);
+}
+
+function getDefaultDriverStatsConfig(isCar: boolean) {
+  return {
+    odometer_base_km: 0,
+    odometer_updated_at: null,
+    pickup_avg_km: 1.2,
+    km_per_liter: isCar ? 12 : 35,
+    fuel_price_usd: 0.50,
+    driver_share_pct: 70,
+    daily_goals: { trips: 10, usd: 25, hours: 8 },
+    maintenance: {
+      oil: { interval_km: isCar ? 5000 : 2000, last_km: 0, last_date: null },
+      brakes: { interval_km: isCar ? 20000 : 6000, last_km: 0, last_date: null },
+      chain: { interval_km: isCar ? 15000 : 10000, last_km: 0, last_date: null },
+      tires: { interval_km: isCar ? 40000 : 12000, last_km: 0, last_date: null }
+    },
+    shift_started_at: null,
+    worked_minutes_by_day: {}
+  };
+}
+
+function readDriverStatsConfig(agency: any, driverId: string, isCar: boolean) {
+  const def = getDefaultDriverStatsConfig(isCar);
+  const raw = agency?.working_hours?.driver_stats?.[driverId] || {};
+  const maintRaw = raw.maintenance || {};
+  return {
+    ...def,
+    ...raw,
+    odometer_base_km: Number(raw.odometer_base_km ?? def.odometer_base_km),
+    pickup_avg_km: Number(raw.pickup_avg_km ?? def.pickup_avg_km),
+    km_per_liter: Math.max(3, Number(raw.km_per_liter ?? def.km_per_liter)),
+    fuel_price_usd: Math.max(0, Number(raw.fuel_price_usd ?? def.fuel_price_usd)),
+    driver_share_pct: Math.max(10, Math.min(100, Number(raw.driver_share_pct ?? def.driver_share_pct))),
+    daily_goals: {
+      trips: Math.max(1, Number(raw.daily_goals?.trips ?? def.daily_goals.trips)),
+      usd: Math.max(1, Number(raw.daily_goals?.usd ?? def.daily_goals.usd)),
+      hours: Math.max(1, Number(raw.daily_goals?.hours ?? def.daily_goals.hours))
+    },
+    maintenance: {
+      oil: { ...def.maintenance.oil, ...(maintRaw.oil || {}) },
+      brakes: { ...def.maintenance.brakes, ...(maintRaw.brakes || {}) },
+      chain: { ...def.maintenance.chain, ...(maintRaw.chain || {}) },
+      tires: { ...def.maintenance.tires, ...(maintRaw.tires || {}) }
+    },
+    worked_minutes_by_day: (raw.worked_minutes_by_day && typeof raw.worked_minutes_by_day === 'object')
+      ? { ...raw.worked_minutes_by_day }
+      : {}
+  };
+}
+
+async function writeDriverStatsConfig(agencyId: string, driverId: string, nextCfg: any, supabase: any) {
+  const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const map = (wh.driver_stats && typeof wh.driver_stats === 'object') ? { ...wh.driver_stats } : {};
+  map[driverId] = nextCfg;
+  await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_stats: map } }).eq('id', agencyId);
+}
+
+async function recordDriverShiftTransition(agency: any, driverId: string, prevStatus: string, nextStatus: string, isCar: boolean, supabase: any) {
+  try {
+    const working = new Set(['disponible', 'ocupado']);
+    const wasWorking = working.has(prevStatus);
+    const isWorkingNow = working.has(nextStatus);
+    const cfg = readDriverStatsConfig(agency, driverId, isCar);
+    const now = Date.now();
+    const dayKey = getVzlaDayKey(new Date(now));
+
+    if (!wasWorking && isWorkingNow) {
+      cfg.shift_started_at = new Date(now).toISOString();
+      await writeDriverStatsConfig(agency.id, driverId, cfg, supabase);
+    } else if (wasWorking && !isWorkingNow && cfg.shift_started_at) {
+      const startMs = new Date(cfg.shift_started_at).getTime();
+      const mins = Math.max(0, Math.min(16 * 60, Math.round((now - startMs) / 60000)));
+      const mapDays = { ...cfg.worked_minutes_by_day };
+      mapDays[dayKey] = Number(mapDays[dayKey] || 0) + mins;
+      // Conservar últimos 45 días para mantener JSON liviano
+      const keys = Object.keys(mapDays).sort();
+      while (keys.length > 45) {
+        const old = keys.shift();
+        if (old) delete mapDays[old];
+      }
+      cfg.worked_minutes_by_day = mapDays;
+      cfg.shift_started_at = null;
+      await writeDriverStatsConfig(agency.id, driverId, cfg, supabase);
+    }
+  } catch (e) {
+    console.error('recordDriverShiftTransition error:', e);
+  }
+}
+
+function haversineKmBot(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function estimateOrderDistanceKm(order: any, pickupAvgKm = 1.2): { tripKm: number; pickupKm: number; totalKm: number; estimated: boolean } {
+  const ship = (() => {
+    try {
+      return typeof order?.shipping_info === 'string' ? JSON.parse(order.shipping_info) : (order?.shipping_info || {});
+    } catch {
+      return {};
+    }
+  })();
+
+  const direct = Number(ship?.distance_km ?? ship?.delivery_distance_km ?? ship?.road_km ?? ship?.km ?? 0);
+  if (Number.isFinite(direct) && direct > 0.1 && direct < 150) {
+    const p = Number(pickupAvgKm) || 0;
+    return { tripKm: Number(direct.toFixed(2)), pickupKm: p, totalKm: Number((direct + p).toFixed(2)), estimated: false };
+  }
+
+  const sLat = Number(ship?.pickup_lat ?? ship?.store_lat ?? ship?.origin_lat);
+  const sLng = Number(ship?.pickup_lng ?? ship?.store_lng ?? ship?.origin_lng);
+  const cLat = Number(ship?.customer_lat ?? ship?.dest_lat ?? ship?.delivery_lat ?? ship?.lat);
+  const cLng = Number(ship?.customer_lng ?? ship?.dest_lng ?? ship?.delivery_lng ?? ship?.lng);
+  if ([sLat, sLng, cLat, cLng].every(n => Number.isFinite(n) && Math.abs(n) > 0.01)) {
+    const roadKm = Math.max(0.4, haversineKmBot(sLat, sLng, cLat, cLng) * 1.28);
+    const p = Number(pickupAvgKm) || 0;
+    return { tripKm: Number(roadKm.toFixed(2)), pickupKm: p, totalKm: Number((roadKm + p).toFixed(2)), estimated: true };
+  }
+
+  // Fallback urbano promedio si la orden no trae distancia ni coordenadas
+  const baseEst = 2.5;
+  const p = Number(pickupAvgKm) || 0;
+  return { tripKm: baseEst, pickupKm: p, totalKm: Number((baseEst + p).toFixed(2)), estimated: true };
+}
+
+async function computeDriverStatsPayload(agency: any, driver: any, driverId: string, period: string, fallbackFee: number, bcvUsd: number, supabase: any) {
+  const isCar = driver?.vehicle_type === 'car';
+  const cfg = readDriverStatsConfig(agency, driverId, isCar);
+  const now = new Date();
+  const todayKey = getVzlaDayKey(now);
+
+  // Cargar todas las entregas recientes (hasta 500 para total y odómetro virtual)
+  const { data: allRows } = await supabase
+    .from('ecommerce_orders_v2')
+    .select('id, date, status, delivery_telegram_status, shipping_info')
+    .eq('delivery_driver_id', driverId)
+    .order('date', { ascending: false })
+    .limit(500);
+
+  const deliveredAll = (allRows || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
+
+  // Rango del período seleccionado
+  let startMs = 0;
+  if (period === 'today') {
+    startMs = new Date(`${todayKey}T00:00:00-04:00`).getTime();
+  } else if (period === '7d') {
+    const s = new Date(now.getTime() - 6 * 86400000);
+    startMs = new Date(`${getVzlaDayKey(s)}T00:00:00-04:00`).getTime();
+  } else if (period === 'month') {
+    startMs = new Date(`${todayKey.slice(0, 7)}-01T00:00:00-04:00`).getTime();
+  }
+
+  // Turno activo en curso (si el repartidor está Disponible u Ocupado ahora)
+  const activeShiftMin = cfg.shift_started_at && ['disponible', 'ocupado'].includes(String(driver?.status || '').toLowerCase())
+    ? Math.max(0, Math.min(16 * 60, Math.round((now.getTime() - new Date(cfg.shift_started_at).getTime()) / 60000)))
+    : 0;
+
+  const workedMinutesForRange = (range: string) => {
+    const mapDays = cfg.worked_minutes_by_day || {};
+    let total = 0;
+    if (range === 'today') {
+      total = Number(mapDays[todayKey] || 0);
+    } else if (range === '7d') {
+      for (let i = 0; i < 7; i++) {
+        const k = getVzlaDayKey(new Date(now.getTime() - i * 86400000));
+        total += Number(mapDays[k] || 0);
+      }
+    } else if (range === 'month') {
+      const mPrefix = todayKey.slice(0, 7);
+      Object.entries(mapDays).forEach(([k, v]) => { if (k.startsWith(mPrefix)) total += Number(v || 0); });
+    } else {
+      Object.values(mapDays).forEach(v => { total += Number(v || 0); });
+    }
+    return total + activeShiftMin;
+  };
+
+  // Estadísticas del período + hoy (para metas diarias)
+  const todayStartMs = new Date(`${todayKey}T00:00:00-04:00`).getTime();
+  let trips = 0, grossUsd = 0, kmTotal = 0, hasEstimated = false;
+  let todayTrips = 0, todayGrossUsd = 0, todayKm = 0;
+  let kmSinceOdo = 0;
+  const odoUpdatedMs = cfg.odometer_updated_at ? new Date(cfg.odometer_updated_at).getTime() : 0;
+
+  deliveredAll.forEach((o: any) => {
+    const ms = o.date ? new Date(o.date).getTime() : 0;
+    const fee = extractOrderDeliveryFee(o.shipping_info, fallbackFee);
+    const dist = estimateOrderDistanceKm(o, cfg.pickup_avg_km);
+    if (ms >= startMs) {
+      trips += 1;
+      grossUsd += fee;
+      kmTotal += dist.totalKm;
+      if (dist.estimated) hasEstimated = true;
+    }
+    if (ms >= todayStartMs) {
+      todayTrips += 1;
+      todayGrossUsd += fee;
+      todayKm += dist.totalKm;
+    }
+    if (odoUpdatedMs === 0 || ms > odoUpdatedMs) {
+      kmSinceOdo += dist.totalKm;
+    }
+  });
+
+  const sharePct = cfg.driver_share_pct;
+  const driverNetUsd = grossUsd * (sharePct / 100);
+  const todayNetUsd = todayGrossUsd * (sharePct / 100);
+  const litersUsed = kmTotal / cfg.km_per_liter;
+  const fuelCostUsd = litersUsed * cfg.fuel_price_usd;
+  const freeUsd = driverNetUsd - fuelCostUsd;
+
+  const workedMin = workedMinutesForRange(period);
+  const workedHours = workedMin / 60;
+  const todayWorkedMin = workedMinutesForRange('today');
+  const todayWorkedHours = todayWorkedMin / 60;
+
+  const odometerKm = Number((cfg.odometer_base_km + kmSinceOdo).toFixed(1));
+  const maintLabels: Record<string, string> = isCar
+    ? { oil: 'Cambio de aceite', brakes: 'Frenos / pastillas', chain: 'Filtros / correa', tires: 'Cauchos / neumáticos' }
+    : { oil: 'Cambio de aceite', brakes: 'Frenos / pastillas', chain: 'Kit de arrastre / cadena', tires: 'Cauchos / neumáticos' };
+
+  const maintenance = (['oil', 'brakes', 'chain', 'tires'] as const).map(key => {
+    const item = cfg.maintenance[key];
+    const interval = Math.max(100, Number(item.interval_km || 2000));
+    const lastKm = Number(item.last_km || 0);
+    const usedKm = Math.max(0, odometerKm - lastKm);
+    const remainingKm = Math.round(interval - usedKm);
+    const pctLeft = Math.max(0, Math.min(100, Math.round((remainingKm / interval) * 100)));
+    const status = remainingKm <= interval * 0.1 ? 'urgent' : remainingKm <= interval * 0.3 ? 'soon' : 'ok';
+    return {
+      key,
+      label: maintLabels[key],
+      intervalKm: interval,
+      lastKm,
+      lastDate: item.last_date || null,
+      usedKm: Math.round(usedKm),
+      remainingKm,
+      pctLeft,
+      status
+    };
+  });
+
+  return {
+    period,
+    isCar,
+    bcvUsd,
+    odometerKm,
+    shiftActive: activeShiftMin > 0 || ['disponible', 'ocupado'].includes(String(driver?.status || '').toLowerCase()),
+    summary: {
+      trips,
+      kmTotal: Number(kmTotal.toFixed(1)),
+      avgKmPerTrip: trips > 0 ? Number((kmTotal / trips).toFixed(2)) : 0,
+      hasEstimated,
+      grossUsd: Number(grossUsd.toFixed(2)),
+      grossBs: bcvUsd > 0 ? Number((grossUsd * bcvUsd).toFixed(2)) : 0,
+      driverSharePct: sharePct,
+      driverNetUsd: Number(driverNetUsd.toFixed(2)),
+      driverNetBs: bcvUsd > 0 ? Number((driverNetUsd * bcvUsd).toFixed(2)) : 0,
+      litersUsed: Number(litersUsed.toFixed(2)),
+      fuelCostUsd: Number(fuelCostUsd.toFixed(2)),
+      freeUsd: Number(freeUsd.toFixed(2)),
+      freeBs: bcvUsd > 0 ? Number((freeUsd * bcvUsd).toFixed(2)) : 0,
+      workedMin,
+      usdPerHour: workedHours > 0.05 ? Number((driverNetUsd / workedHours).toFixed(2)) : 0,
+      usdPerKm: kmTotal > 0.1 ? Number((driverNetUsd / kmTotal).toFixed(2)) : 0
+    },
+    todayProgress: {
+      trips: todayTrips,
+      tripsGoal: cfg.daily_goals.trips,
+      tripsLeft: Math.max(0, cfg.daily_goals.trips - todayTrips),
+      usd: Number(todayNetUsd.toFixed(2)),
+      usdGoal: cfg.daily_goals.usd,
+      usdLeft: Number(Math.max(0, cfg.daily_goals.usd - todayNetUsd).toFixed(2)),
+      hours: Number(todayWorkedHours.toFixed(2)),
+      workedMin: todayWorkedMin,
+      hoursGoal: cfg.daily_goals.hours,
+      hoursLeftMin: Math.max(0, Math.round(cfg.daily_goals.hours * 60 - todayWorkedMin)),
+      km: Number(todayKm.toFixed(1))
+    },
+    maintenance,
+    config: {
+      odometer_base_km: cfg.odometer_base_km,
+      pickup_avg_km: cfg.pickup_avg_km,
+      km_per_liter: cfg.km_per_liter,
+      fuel_price_usd: cfg.fuel_price_usd,
+      driver_share_pct: cfg.driver_share_pct,
+      daily_goals: cfg.daily_goals,
+      maintenance_intervals: {
+        oil: cfg.maintenance.oil.interval_km,
+        brakes: cfg.maintenance.brakes.interval_km,
+        chain: cfg.maintenance.chain.interval_km,
+        tires: cfg.maintenance.tires.interval_km
+      }
+    }
+  };
 }
 

@@ -3,7 +3,7 @@ import {
   Bike, Calendar, User, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
   X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck,
-  MessageSquare, ArrowLeft, Plus, Camera
+  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -11,6 +11,7 @@ import { getDisplayTicketCode } from '../services/agencyService';
 import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
+import DriverStatsView from '../components/DriverStatsView';
 import {
   getCachedChatList,
   setCachedChatList,
@@ -57,7 +58,9 @@ export default function TelegramDriverMiniApp() {
   const [todayStats, setTodayStats] = useState({ delivered: 0, freightUsd: 0, freightBs: 0 });
   const [registered, setRegistered] = useState(true);
 
-  // Historial
+  // Estadísticas / Historial
+  const [statsSubTab, setStatsSubTab] = useState('stats'); // 'stats' | 'history'
+  const [maintAlert, setMaintAlert] = useState(null);
   const [histPeriod, setHistPeriod] = useState('today');
   const [histItems, setHistItems] = useState([]);
   const [histTotalUsd, setHistTotalUsd] = useState(0);
@@ -298,8 +301,8 @@ export default function TelegramDriverMiniApp() {
   }, [initData, invokeApi]);
 
   useEffect(() => {
-    if (tab === 'history') loadHistory(histPeriod);
-  }, [tab, histPeriod, loadHistory]);
+    if (tab === 'history' && statsSubTab === 'history') loadHistory(histPeriod);
+  }, [tab, statsSubTab, histPeriod, loadHistory]);
 
   // Refresco de contador "hace X s"
   useEffect(() => {
@@ -1012,6 +1015,29 @@ export default function TelegramDriverMiniApp() {
               </div>
             </div>
 
+            {/* Alerta compacta de mantenimiento si hay servicio próximo o vencido */}
+            {maintAlert && (
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setStatsSubTab('stats'); setTab('history'); }}
+                className={`w-full border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold cursor-pointer ${
+                  maintAlert.status === 'urgent'
+                    ? 'border-orange-500/40 bg-orange-500/15 text-orange-500'
+                    : 'border-amber-500/40 bg-amber-500/15 text-amber-500'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Wrench size={15} className="shrink-0" />
+                  <span className="truncate">
+                    {maintAlert.remainingKm > 0
+                      ? `Faltan ${maintAlert.remainingKm} km: ${maintAlert.label}`
+                      : `${maintAlert.label} vencido (${Math.abs(maintAlert.remainingKm)} km)`}
+                  </span>
+                </span>
+                <span className="text-[10px] underline shrink-0">Ver</span>
+              </button>
+            )}
+
             {/* Botón de emergencia Falla / Accidente */}
             <button
               type="button"
@@ -1024,55 +1050,88 @@ export default function TelegramDriverMiniApp() {
           </>
         )}
 
-        {/* TAB 2: HISTORIAL */}
+        {/* TAB 2: ESTADÍSTICAS & MOTO | HISTORIAL */}
         {tab === 'history' && (
           <div className="space-y-3">
-            <div className={`border rounded-2xl p-1.5 grid grid-cols-3 gap-1 ${card}`}>
-              {[
-                { id: 'today', label: 'Hoy' },
-                { id: '7d', label: '7 Días' },
-                { id: 'month', label: 'Este Mes' }
-              ].map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setHistPeriod(p.id)}
-                  className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${histPeriod === p.id ? 'bg-[#2F81F7] text-white' : muted}`}
-                >
-                  {p.label}
-                </button>
-              ))}
+            <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+              <button
+                type="button"
+                onClick={() => setStatsSubTab('stats')}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  statsSubTab === 'stats' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                <BarChart3 size={14} /> Resumen & Moto
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatsSubTab('history')}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                <Calendar size={14} /> Historial
+              </button>
             </div>
 
-            <div className={`border rounded-2xl p-3.5 flex items-center justify-between text-xs ${card}`}>
-              <span className={muted}><b>{histItems.length}</b> entregas completadas</span>
-              <span className="font-mono font-black text-emerald-500 text-sm">${histTotalUsd.toFixed(2)} USD</span>
-            </div>
-
-            {histLoading ? (
-              <div className="py-10 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
-            ) : histItems.length === 0 ? (
-              <div className={`border rounded-2xl p-8 text-center text-xs ${card} ${muted}`}>
-                Sin carreras completadas en este período.
-              </div>
+            {statsSubTab === 'stats' ? (
+              <DriverStatsView
+                isDark={isDark}
+                driverId={driver?.id || tgUser?.id || ''}
+                invokeApi={invokeApi}
+                onMaintenanceAlert={setMaintAlert}
+              />
             ) : (
-              <div className="space-y-2">
-                {histItems.map(it => (
-                  <div key={it.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs ${card}`}>
-                    <div className="min-w-0">
-                      <p className="font-bold truncate">#{it.id} · {it.store}</p>
-                      <p className={`text-[11px] truncate ${muted}`}>
-                        {new Date(it.date).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        {it.address ? ` · ${it.address}` : ''}
-                      </p>
-                    </div>
-                    <div className="text-right font-mono shrink-0">
-                      <div className="font-black text-emerald-500">${it.feeUsd.toFixed(2)}</div>
-                      {it.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(it.feeBs)}</div>}
-                    </div>
+              <>
+                <div className={`border rounded-2xl p-1.5 grid grid-cols-3 gap-1 ${card}`}>
+                  {[
+                    { id: 'today', label: 'Hoy' },
+                    { id: '7d', label: '7 Días' },
+                    { id: 'month', label: 'Este Mes' }
+                  ].map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setHistPeriod(p.id)}
+                      className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${histPeriod === p.id ? 'bg-[#2F81F7] text-white' : muted}`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={`border rounded-2xl p-3.5 flex items-center justify-between text-xs ${card}`}>
+                  <span className={muted}><b>{histItems.length}</b> entregas</span>
+                  <span className="font-mono font-black text-emerald-500 text-sm">${histTotalUsd.toFixed(2)} USD</span>
+                </div>
+
+                {histLoading ? (
+                  <div className="py-10 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
+                ) : histItems.length === 0 ? (
+                  <div className={`border rounded-2xl p-8 text-center text-xs ${card} ${muted}`}>
+                    Sin carreras completadas en este período.
                   </div>
-                ))}
-              </div>
+                ) : (
+                  <div className="space-y-2">
+                    {histItems.map(it => (
+                      <div key={it.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs ${card}`}>
+                        <div className="min-w-0">
+                          <p className="font-bold truncate">#{it.id} · {it.store}</p>
+                          <p className={`text-[11px] truncate ${muted}`}>
+                            {new Date(it.date).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                            {it.distanceKm ? ` · ${it.distanceEstimated ? '~' : ''}${it.distanceKm} km` : ''}
+                            {it.address ? ` · ${it.address}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right font-mono shrink-0">
+                          <div className="font-black text-emerald-500">${it.feeUsd.toFixed(2)}</div>
+                          {it.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(it.feeBs)}</div>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1526,7 +1585,7 @@ export default function TelegramDriverMiniApp() {
       <nav className={`fixed bottom-0 left-0 right-0 z-30 border-t px-2 py-2 grid grid-cols-4 gap-1 backdrop-blur-md ${card}`}>
         {[
           { id: 'home', label: 'Inicio', icon: Bike },
-          { id: 'history', label: 'Historial', icon: Calendar },
+          { id: 'history', label: 'Estadísticas', icon: BarChart3 },
           { id: 'profile', label: 'Perfil', icon: User },
           { id: 'help', label: 'Mensajes', icon: MessageSquare, badge: unreadMessagesCount }
         ].map(({ id, label, icon: Icon, badge }) => {
