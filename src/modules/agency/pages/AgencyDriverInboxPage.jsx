@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import {
   Inbox, RefreshCw, Loader2, Search, KeyRound, HelpCircle, AlertTriangle,
   ShieldAlert, MapPin, MessageCircle, CheckCircle2, RotateCcw, Clock, MessageSquare,
-  UserCheck, FileText, Trash2
+  UserCheck, FileText, Trash2, Copy
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -16,7 +16,8 @@ import {
   sendAgencyThreadReply,
   claimDriverInboxMessage,
   formatWhatsAppUrl,
-  getVzlaDateKey
+  getVzlaDateKey,
+  getDisplayTicketCode
 } from '../services/agencyService';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { uploadBlobToSignedUrl } from '../components/DriverChatComposer';
@@ -156,6 +157,7 @@ export default function AgencyDriverInboxPage() {
       if (statusFilter !== 'all' && statusFilter !== 'active' && m.status !== statusFilter) return false;
       if (!q) return true;
       return (
+        getDisplayTicketCode(m).toLowerCase().includes(q) ||
         String(m.driver_name || '').toLowerCase().includes(q) ||
         String(m.driver_code || '').toLowerCase().includes(q) ||
         String(m.driver_id || '').toLowerCase().includes(q) ||
@@ -423,7 +425,7 @@ export default function AgencyDriverInboxPage() {
             <Search size={15} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
             <input
               type="text"
-              placeholder="Buscar por nombre, código, placa o mensaje..."
+              placeholder="Buscar por ticket (ej. INC-261231-001), nombre, placa o mensaje..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs sm:text-sm focus:outline-none ${input}`}
@@ -494,6 +496,7 @@ export default function AgencyDriverInboxPage() {
             const waUrl = formatWhatsAppUrl(msg.driver_phone, `Hola ${msg.driver_name}, te escribo desde la central de ${agency?.name} sobre tu solicitud: ${msg.title || tm.label}.`);
             const isBusy = busyId === msg.id;
             const isChatOpen = openChatId === msg.id;
+            const ticketCode = getDisplayTicketCode(msg);
 
             return (
               <div key={msg.id} className={`border rounded-2xl p-4 space-y-3 ${card}`}>
@@ -504,6 +507,18 @@ export default function AgencyDriverInboxPage() {
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(ticketCode);
+                            toast.success(`Ticket ${ticketCode} copiado`);
+                          }}
+                          className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md border inline-flex items-center gap-1 cursor-pointer hover:border-blue-500/60 ${sub} text-blue-500`}
+                          title="Copiar número de ticket"
+                        >
+                          <span>{ticketCode}</span>
+                          <Copy size={10} />
+                        </button>
                         <span className="font-black text-sm">{msg.driver_name}</span>
                         {msg.driver_code && (
                           <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${sub}`}>
@@ -545,7 +560,7 @@ export default function AgencyDriverInboxPage() {
                   <div className={`border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-3 text-xs space-y-1`}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-black text-[11px] text-emerald-500 flex items-center gap-1">
-                        <FileText size={13} /> Resumen de cierre
+                        <FileText size={13} /> Resumen de auditoría · {ticketCode}
                       </span>
                       {Number(msg.media_deleted_count) > 0 && (
                         <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${card} flex items-center gap-1`}>

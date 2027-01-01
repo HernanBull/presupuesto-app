@@ -480,6 +480,14 @@ export async function triggerAutoFinanceReport({ agencyId, force = true }) {
   return data;
 }
 
+export function getDisplayTicketCode(msg) {
+  if (msg?.ticket_code) return String(msg.ticket_code);
+  const t = String(msg?.type || 'help');
+  const prefix = t === 'incident' ? 'INC' : t === 'pin_reset' ? 'PIN' : t === 'security_alert' ? 'SEG' : 'SOP';
+  const short = String(msg?.id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
+  return `${prefix}-REF-${short}`;
+}
+
 export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = null) {
   if (!agencyId) return { items: [], source: 'none' };
   const byId = new Map();
@@ -517,7 +525,17 @@ export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = nu
   const merged = Array.from(byId.values())
     .map(item => {
       const m = metaMap[item.id];
-      return m ? { ...m, ...item, resolution_summary: item.resolution_summary || m.resolution_summary, assigned_to_name: item.assigned_to_name || m.assigned_to_name, assigned_to_id: item.assigned_to_id || m.assigned_to_id, media_deleted_count: item.media_deleted_count ?? m.media_deleted_count ?? 0, media_cleaned_at: item.media_cleaned_at || m.media_cleaned_at } : item;
+      const base = m ? {
+        ...m,
+        ...item,
+        ticket_code: item.ticket_code || m.ticket_code,
+        resolution_summary: item.resolution_summary || m.resolution_summary,
+        assigned_to_name: item.assigned_to_name || m.assigned_to_name,
+        assigned_to_id: item.assigned_to_id || m.assigned_to_id,
+        media_deleted_count: item.media_deleted_count ?? m.media_deleted_count ?? 0,
+        media_cleaned_at: item.media_cleaned_at || m.media_cleaned_at
+      } : item;
+      return { ...base, ticket_code: base.ticket_code || getDisplayTicketCode(base) };
     })
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
   return { items: merged, source };

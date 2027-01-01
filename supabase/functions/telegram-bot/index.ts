@@ -4468,7 +4468,7 @@ async function handleWebAppAction(body: any, supabase: any) {
   // A5. SOLICITAR RESTABLECIMIENTO DE PIN (solo en Bandeja de Flota, sin Telegram grupo/privado)
   if (action === 'request_pin_reset') {
     if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
-    await recordDriverMessage({
+    const created = await recordDriverMessage({
       agency,
       driver,
       tgUser,
@@ -4478,7 +4478,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       reason: 'Olvidó su PIN',
       platform
     }, supabase);
-    return jsonRes({ success: true, notified: 1 });
+    return jsonRes({ success: true, messageId: created?.id || null, ticketCode: created?.ticketCode || null, notified: 1 });
   }
 
   // ============================================================================
@@ -4658,7 +4658,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       mapLink +
       `\n\n<i>Enviado desde la App de Repartidor. Su estado pasó a Falla/Accidente.</i>`;
 
-    const createdId = await recordDriverMessage({
+    const created = await recordDriverMessage({
       agency,
       driver,
       tgUser,
@@ -4670,6 +4670,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       lat: hasGps ? lat : null,
       lng: hasGps ? lng : null
     }, supabase);
+    const createdId = created?.id || null;
 
     if (createdId && payload.media_path && (payload.media_type === 'image' || payload.media_type === 'audio')) {
       await appendThreadReply({
@@ -4686,7 +4687,7 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
 
     // Las alertas van exclusivamente a Bandeja de Flota (/agencia/mensajes), sin spam en Telegram.
-    return new Response(JSON.stringify({ success: true, messageId: createdId, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, messageId: createdId, ticketCode: created?.ticketCode || null, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   // 4. ACTUALIZAR UBICACIÓN GPS EN VIVO
@@ -4819,7 +4820,7 @@ async function handleWebAppAction(body: any, supabase: any) {
   // 8. AVISO RÁPIDO A SUPERVISOR (solo en Bandeja de Flota + hilo interno en la App)
   if (action === 'contact_supervisor') {
     const note = String(payload.note || (payload.media_type === 'audio' ? 'Nota de voz' : payload.media_type === 'image' ? 'Foto adjunta' : 'Solicita asistencia desde la App de Repartidor.')).trim();
-    const createdId = await recordDriverMessage({
+    const created = await recordDriverMessage({
       agency,
       driver,
       tgUser,
@@ -4829,6 +4830,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       reason: 'Ayuda desde la App',
       platform
     }, supabase);
+    const createdId = created?.id || null;
     if (createdId && payload.media_path && (payload.media_type === 'image' || payload.media_type === 'audio')) {
       await appendThreadReply({
         agency,
@@ -4842,7 +4844,7 @@ async function handleWebAppAction(body: any, supabase: any) {
         mediaDurationSec: Number.isFinite(Number(payload.media_duration_sec)) ? Math.round(Number(payload.media_duration_sec)) : null
       }, supabase);
     }
-    return new Response(JSON.stringify({ success: true, messageId: createdId, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ success: true, messageId: createdId, ticketCode: created?.ticketCode || null, notified: 1 }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
 
   // 9. LISTAR MIS MENSAJES / HILOS (repartidor dentro de la Mini App)
@@ -4866,6 +4868,9 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
     const meta = agency?.working_hours?.driver_inbox_meta?.[messageId] || {};
     const mergedParent = { ...meta, ...parent };
+    if (!mergedParent.ticket_code) {
+      mergedParent.ticket_code = formatFallbackTicketCode(mergedParent.type, mergedParent.id);
+    }
     const afterIso = payload.after ? String(payload.after).trim() : null;
     const thread = await readThreadReplies(agencyId, messageId, agency, supabase, afterIso);
     if (!afterIso || thread.replies.length > 0) {
@@ -5122,6 +5127,47 @@ function isMissingInboxTableError(err: any): boolean {
   return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_messages');
 }
 
+function getTicketPrefix(type: string): string {
+  if (type === 'incident') return 'INC';
+  if (type === 'pin_reset') return 'PIN';
+  if (type === 'security_alert') return 'SEG';
+  return 'SOP';
+}
+
+function formatFallbackTicketCode(type: string, id: string): string {
+  const short = String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '000000';
+  return `${getTicketPrefix(type)}-REF-${short}`;
+}
+
+async function generateAgencyTicketCode(agencyId: string, type: string, supabase: any): Promise<string> {
+  const vzParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Caracas', year: '2-digit', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const y = vzParts.find(p => p.type === 'year')?.value || '26';
+  const m = vzParts.find(p => p.type === 'month')?.value || '01';
+  const d = vzParts.find(p => p.type === 'day')?.value || '01';
+  const dayKey = `${y}${m}${d}`;
+  const prefix = getTicketPrefix(type);
+
+  try {
+    const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+    const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+    const seqMap = (wh.ticket_seq && typeof wh.ticket_seq === 'object') ? { ...wh.ticket_seq } : {};
+    const nextNum = Number(seqMap[dayKey] || 0) + 1;
+    // Conservar solo los últimos 14 días de contadores
+    const keys = Object.keys(seqMap).sort();
+    while (keys.length > 14) {
+      const oldest = keys.shift();
+      if (oldest) delete seqMap[oldest];
+    }
+    seqMap[dayKey] = nextNum;
+    await supabase.from('delivery_agencies').update({ working_hours: { ...wh, ticket_seq: seqMap } }).eq('id', agencyId);
+    return `${prefix}-${dayKey}-${String(nextNum).padStart(3, '0')}`;
+  } catch {
+    return `${prefix}-${dayKey}-${String(Math.floor(Math.random() * 900 + 100))}`;
+  }
+}
+
 async function recordDriverMessage(input: {
   agency: any;
   driver: any;
@@ -5133,12 +5179,13 @@ async function recordDriverMessage(input: {
   platform?: string;
   lat?: number | null;
   lng?: number | null;
-}, supabase: any): Promise<string | null> {
+}, supabase: any): Promise<{ id: string; ticketCode: string } | null> {
   try {
     const agencyId = input.agency?.id || input.driver?.agency_id;
     if (!agencyId) return null;
+    const ticketCode = await generateAgencyTicketCode(agencyId, input.type, supabase);
     const vehicleParts = [input.driver?.moto, input.driver?.placa].filter(Boolean).join(' · ');
-    const record = {
+    const baseRecord = {
       agency_id: agencyId,
       driver_id: String(input.driver?.id || input.tgUser?.id || ''),
       driver_name: String(input.driver?.name || input.tgUser?.first_name || 'Repartidor'),
@@ -5156,12 +5203,37 @@ async function recordDriverMessage(input: {
       created_at: new Date().toISOString()
     };
 
-    const { data: ins, error } = await supabase
+    const persistMetaTicket = async (msgId: string) => {
+      try {
+        const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
+        const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+        const metaMap = (wh.driver_inbox_meta && typeof wh.driver_inbox_meta === 'object') ? { ...wh.driver_inbox_meta } : {};
+        metaMap[msgId] = { ...(metaMap[msgId] || {}), ticket_code: ticketCode };
+        await supabase.from('delivery_agencies').update({ working_hours: { ...wh, driver_inbox_meta: metaMap } }).eq('id', agencyId);
+      } catch {}
+    };
+
+    // Intentar insertar con ticket_code; si la columna aún no existe (42703), reintentar sin ella y respaldar en meta
+    let { data: ins, error } = await supabase
       .from('delivery_driver_messages')
-      .insert(record)
+      .insert({ ...baseRecord, ticket_code: ticketCode })
       .select('id')
       .single();
-    if (!error && ins?.id) return String(ins.id);
+
+    if (error && String(error.code || '') === '42703') {
+      const retry = await supabase
+        .from('delivery_driver_messages')
+        .insert(baseRecord)
+        .select('id')
+        .single();
+      ins = retry.data;
+      error = retry.error;
+      if (!error && ins?.id) await persistMetaTicket(String(ins.id));
+    } else if (!error && ins?.id) {
+      await persistMetaTicket(String(ins.id));
+    }
+
+    if (!error && ins?.id) return { id: String(ins.id), ticketCode };
     if (error && !isMissingInboxTableError(error)) {
       console.error('Error guardando mensaje de repartidor:', error);
       return null;
@@ -5176,12 +5248,12 @@ async function recordDriverMessage(input: {
     const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
     const prevList = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
     const newId = crypto.randomUUID();
-    const nextList = [{ id: newId, thread: [], ...record }, ...prevList].slice(0, 100);
+    const nextList = [{ id: newId, ticket_code: ticketCode, thread: [], ...baseRecord }, ...prevList].slice(0, 100);
     await supabase
       .from('delivery_agencies')
       .update({ working_hours: { ...wh, driver_inbox: nextList } })
       .eq('id', agencyId);
-    return newId;
+    return { id: newId, ticketCode };
   } catch (e) {
     console.error('recordDriverMessage exception:', e);
     return null;
@@ -5461,9 +5533,17 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
       });
     });
 
-  const merged = Array.from(byId.values()).sort(
-    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-  );
+  const metaMap = (agency?.working_hours?.driver_inbox_meta && typeof agency.working_hours.driver_inbox_meta === 'object')
+    ? agency.working_hours.driver_inbox_meta
+    : {};
+  const merged = Array.from(byId.values())
+    .map(m => {
+      const meta = metaMap[m.id] || {};
+      const mergedItem = { ...meta, ...m };
+      if (!mergedItem.ticket_code) mergedItem.ticket_code = formatFallbackTicketCode(mergedItem.type, mergedItem.id);
+      return mergedItem;
+    })
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
   const totalUnread = merged.reduce((a, x) => a + Number(x.unread_count || 0), 0);
   return { items: merged, totalUnread };
 }
@@ -5802,8 +5882,12 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
     return t.length > max ? t.slice(0, max - 1) + '…' : t;
   };
 
+  const ticketCode = parent?.ticket_code
+    || agency?.working_hours?.driver_inbox_meta?.[messageId]?.ticket_code
+    || formatFallbackTicketCode(parent?.type || 'help', messageId);
+
   const lines = [
-    `Resumen de auditoría (${vzClose})`,
+    `Resumen de auditoría · Ticket ${ticketCode} (${vzClose})`,
     `• Caso: ${parent?.title || parent?.type || 'Soporte'} — ${parent?.driver_name || 'Repartidor'}${parent?.driver_code ? ` (${parent.driver_code})` : ''}`,
     `• Atendido por: ${actor} · Tiempo: ${durationMin} min`,
     `• Intercambio borrado al cerrar: ${replies.length} mensaje(s)${(totalImgs || totalAuds) ? ` (${totalImgs} foto(s), ${totalAuds} audio(s) — ${deletedCount} archivo(s) liberado(s))` : ''}`,

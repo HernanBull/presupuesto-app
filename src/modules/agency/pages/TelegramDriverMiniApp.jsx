@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
+import { getDisplayTicketCode } from '../services/agencyService';
 import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
@@ -449,7 +450,7 @@ export default function TelegramDriverMiniApp() {
         await uploadBlobToSignedUrl(up.signedUrl, incidentPhoto.blob, up.mime);
         mediaPayload = { media_type: 'image', media_path: up.path, media_mime: up.mime };
       }
-      await invokeApi('report_incident', {
+      const res = await invokeApi('report_incident', {
         reason: incidentReason,
         note: incidentNote,
         lat: coords?.lat,
@@ -461,7 +462,7 @@ export default function TelegramDriverMiniApp() {
       setIncidentNote('');
       if (incidentPhoto?.url) URL.revokeObjectURL(incidentPhoto.url);
       setIncidentPhoto(null);
-      toast.success('Reporte enviado a Bandeja de Flota.');
+      toast.success(res?.ticketCode ? `Reporte enviado · Ticket ${res.ticketCode}` : 'Reporte enviado a Bandeja de Flota.');
       loadMyMessages().catch(() => {});
     } catch (err) {
       toast.error(err.message);
@@ -727,11 +728,12 @@ export default function TelegramDriverMiniApp() {
       if (!res?.messageId) {
         throw new Error('No se pudo crear la conversación. Intenta de nuevo.');
       }
-      toast.success('Mensaje enviado a Supervisión.');
+      toast.success(res.ticketCode ? `Enviado · Ticket ${res.ticketCode}` : 'Mensaje enviado a Supervisión.');
       setNewChatOpen(false);
       await loadMyMessages();
       await openThread({
         id: res.messageId,
+        ticket_code: res.ticketCode || null,
         title: 'Consulta a Supervisión',
         message: text || media?.caption || '',
         created_at: new Date().toISOString(),
@@ -1263,7 +1265,20 @@ export default function TelegramDriverMiniApp() {
                       <ArrowLeft size={16} />
                     </button>
                     <div className="min-w-0">
-                      <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = getDisplayTicketCode(activeThreadMsg);
+                            navigator.clipboard.writeText(code);
+                            toast.success(`Ticket ${code} copiado`);
+                          }}
+                          className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 cursor-pointer ${sub}`}
+                        >
+                          {getDisplayTicketCode(activeThreadMsg)}
+                        </button>
+                      </div>
                       <p className={`text-[10px] ${muted}`}>
                         {activeThreadMsg.status === 'resolved'
                           ? 'Caso resuelto · resumen guardado'
@@ -1370,7 +1385,10 @@ export default function TelegramDriverMiniApp() {
                         className={`w-full text-left border rounded-2xl p-3.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${card}`}
                       >
                         <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 shrink-0 ${sub}`}>
+                              {getDisplayTicketCode(m)}
+                            </span>
                             <span className="font-bold text-xs truncate">{m.title || 'Consulta'}</span>
                             <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                               m.status === 'resolved' ? 'bg-emerald-500/15 text-emerald-500' : m.status === 'in_progress' ? 'bg-blue-500/15 text-blue-500' : 'bg-amber-500/15 text-amber-500'
