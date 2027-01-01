@@ -82,6 +82,11 @@ export default function AgencyDetailModal({
     return (agency.coverage_polygons || []).filter(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
   }, [agency]);
 
+  const visiblePublicCoverage = useMemo(() => {
+    if (!agency) return [];
+    return (agency.public_coverage || []).filter(p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3);
+  }, [agency]);
+
   const testResult = useMemo(() => {
     if (!agency || !testPoint) return null;
     return checkCustomerCoverageForAgency(agency, testPoint, { vehicleType: 'moto' });
@@ -174,7 +179,7 @@ export default function AgencyDetailModal({
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 flex items-center gap-2 flex-wrap">
               <span>{agency.city || 'Cobertura general'}</span>
               {agency.code && <span className="font-mono">· {agency.code}</span>}
-              <span>· {activePolygons.length} zona(s) en mapa</span>
+              <span>· {visiblePublicCoverage.length + activePolygons.length} área(s) sombreada(s)</span>
               <span>· alcance máx. {agency.max_radius_km} km</span>
               {rateVal > 0 && <span className="font-mono">· {rateLabel}: {rateVal.toFixed(2)} Bs.</span>}
             </p>
@@ -303,14 +308,18 @@ export default function AgencyDetailModal({
                   </div>
                 )}
 
-                {/* Lienzo de mapa real (solo lectura) */}
+                {/* Lienzo de mapa real sombreado (solo lectura) */}
                 <div className="h-[340px] sm:h-[410px] rounded-2xl overflow-hidden border border-slate-200 dark:border-zinc-800 relative">
                   <CoverageMapCanvas
+                    containerClassName="w-full h-full relative"
                     hub={agency.hub}
                     bases={agency.bases || []}
                     maxRadiusKm={agency.max_radius_km}
                     rings={agency.distance_rings || []}
                     polygons={activePolygons}
+                    publicCoverage={visiblePublicCoverage}
+                    showMaxRadiusFallback={true}
+                    autoFitCoverage={true}
                     quotePoint={testPoint}
                     pricingMode={agency.pricing_mode || 'polygons'}
                     mapMode="explore"
@@ -319,32 +328,71 @@ export default function AgencyDetailModal({
                     focusCenter={focusCenter}
                     isDark={isDark}
                     onMapClick={handleMapClick}
-                    onPolygonSelect={(poly) => poly && handleFocusPolygon(poly)}
+                    onPolygonSelect={(polyId) => {
+                      const found = activePolygons.find(p => String(p.id) === String(polyId));
+                      if (found) handleFocusPolygon(found);
+                    }}
                   />
                 </div>
 
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  💡 Este mapa refleja exactamente los croquis y radios guardados por <b>{agency.name}</b>. Estas mismas zonas se usan automáticamente para filtrar el delivery en el carrito de compra de tus clientes.
-                </p>
+                {/* Leyenda clara de sombreado real */}
+                <div className="flex flex-wrap items-center gap-3 text-[11px] px-1">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 dark:text-zinc-200">
+                    <span className="w-3.5 h-3.5 rounded-sm bg-emerald-500/30 border-2 border-emerald-500 inline-block" />
+                    Área sombreada = Cobertura real confirmada
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+                    <span className="w-3.5 h-3.5 rounded-sm bg-slate-200/40 border border-slate-400 inline-block" />
+                    Fuera del sombreado = Sin cobertura
+                  </span>
+                </div>
+
+                {visiblePublicCoverage.length === 0 && activePolygons.length === 0 && (
+                  <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/25 rounded-xl px-3 py-2 text-[11px] text-blue-800 dark:text-blue-200">
+                    ℹ️ <b>{agency.name}</b> aún no ha trazado polígonos exactos. El círculo sombreado muestra su límite estricto de <b>{agency.max_radius_km} km</b> desde su base (cualquier punto fuera sale como <b>Fuera de cobertura</b>).
+                  </div>
+                )}
               </div>
 
               {/* Leyenda interactiva de zonas */}
               <div className="lg:col-span-4 space-y-3">
                 <div className="bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
                   <h3 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-zinc-300">
-                    Zonas trazadas ({activePolygons.length})
+                    Cobertura sombreada ({visiblePublicCoverage.length + activePolygons.length})
                   </h3>
 
-                  {activePolygons.length === 0 ? (
-                    <div className="text-xs text-slate-500 dark:text-zinc-400 py-4 text-center space-y-1">
-                      <MapPin size={22} className="mx-auto opacity-40" />
-                      <p className="font-semibold">Aún no hay polígonos dibujados</p>
-                      <p className="text-[11px]">
-                        {agency.distance_rings?.length > 0
-                          ? `La agencia opera por ${agency.distance_rings.length} anillo(s) de radio hasta ${agency.max_radius_km} km.`
-                          : `Cuando la agencia trace sus zonas en su panel de Alcance & Mapa aparecerán aquí automáticamente.`}
-                      </p>
+                  {visiblePublicCoverage.length > 0 && (
+                    <div className="space-y-1.5 pb-2 border-b border-slate-200 dark:border-zinc-800">
+                      <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block">
+                        🛡️ Áreas de cobertura pública
+                      </span>
+                      {visiblePublicCoverage.map(area => (
+                        <button
+                          key={area.id}
+                          type="button"
+                          onClick={() => {
+                            const m = computePolygonMetrics(area.points);
+                            if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+                          }}
+                          className="w-full text-left border border-emerald-500/30 bg-emerald-500/5 rounded-xl p-2 flex items-center gap-2 text-xs font-bold cursor-pointer hover:border-emerald-500"
+                        >
+                          <span className="w-3 h-3 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
+                          <span className="truncate text-slate-900 dark:text-white">{area.name}</span>
+                        </button>
+                      ))}
                     </div>
+                  )}
+
+                  {activePolygons.length === 0 ? (
+                    visiblePublicCoverage.length === 0 && (
+                      <div className="text-xs text-slate-500 dark:text-zinc-400 py-4 text-center space-y-1">
+                        <MapPin size={22} className="mx-auto opacity-40" />
+                        <p className="font-semibold">Sin polígonos dibujados todavía</p>
+                        <p className="text-[11px]">
+                          Se muestra el sombreado verde de radio máximo real (<b>{agency.max_radius_km} km</b> desde base).
+                        </p>
+                      </div>
+                    )
                   ) : (
                     <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                       {activePolygons.map(poly => {

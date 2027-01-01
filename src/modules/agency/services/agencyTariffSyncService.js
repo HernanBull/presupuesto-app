@@ -1,5 +1,5 @@
 import { supabase } from '../../../supabaseClient';
-import { DEFAULT_HUB, haversineKm, quoteDeliveryFromConfig } from './mapsService';
+import { DEFAULT_HUB, haversineKm, isPointInPolygon, quoteDeliveryFromConfig } from './mapsService';
 
 // Columnas públicas seguras para el catálogo de comerciantes y filtro del carrito (sin datos privados de flota)
 export const PUBLIC_AGENCY_COLUMNS = [
@@ -152,6 +152,23 @@ export function normalizePublicAgency(row) {
     ? row.coverage_polygons.filter(p => p && Array.isArray(p.points) && p.points.length >= 3)
     : [];
 
+  // Áreas de cobertura pública sombreadas (trazadas con el botón "Cobertura Pública")
+  const rawPublicCov = Array.isArray(row.public_coverage)
+    ? row.public_coverage
+    : (Array.isArray(row.working_hours?.public_coverage) ? row.working_hours.public_coverage : []);
+  const publicCoverage = rawPublicCov
+    .filter(p => p && Array.isArray(p.points) && p.points.length >= 3)
+    .map((p, idx) => ({
+      id: p.id || `pubcov-${idx}`,
+      name: String(p.name || `Área de cobertura ${idx + 1}`).trim(),
+      color: p.color || '#10B981',
+      visible: p.visible !== false,
+      points: p.points
+    }));
+
+  const hasVisiblePublicCov = publicCoverage.some(p => p.visible !== false);
+  const hasVisibleTariffPoly = coveragePolygons.some(p => p.active !== false && p.public_visible !== false);
+
   return {
     id: row.id,
     name: row.name || 'Agencia de Delivery',
@@ -180,7 +197,8 @@ export function normalizePublicAgency(row) {
     pricing_mode: pricingMode,
     distance_rings: distanceRings,
     coverage_polygons: coveragePolygons,
-    has_map_coverage: coveragePolygons.some(p => p.active !== false) || distanceRings.length > 0,
+    public_coverage: publicCoverage,
+    has_map_coverage: hasVisiblePublicCov || hasVisibleTariffPoly || distanceRings.length > 0,
     contact_name: row.contact_name || '',
     contact_phone: row.contact_phone || '',
     updated_at: row.updated_at || ratesUpdatedAt || null,
@@ -461,9 +479,14 @@ export function checkCustomerCoverageForAgency(agency, point, {
     return { checked: false, hasMapConfig: Boolean(agency.has_map_coverage), inCoverage: true, reason: 'Sin coordenadas GPS' };
   }
 
-  const activePolygons = (agency.coverage_polygons || []).filter(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+  const visiblePublicAreas = (agency.public_coverage || []).filter(
+    p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3
+  );
+  const activePolygons = (agency.coverage_polygons || []).filter(
+    p => p && p.active !== false && p.public_visible !== false && Array.isArray(p.points) && p.points.length >= 3
+  );
   const hasRings = Array.isArray(agency.distance_rings) && agency.distance_rings.length > 0;
-  const hasMapConfig = activePolygons.length > 0 || hasRings;
+  const maxKm = Number(agency.max_radius_km) > 0 ? Number(agency.max_radius_km) : 10;
 
   // Origen de distancia: base operativa más cercana o hub de la agencia
   const origins = (agency.bases && agency.bases.length > 0)
@@ -479,33 +502,155 @@ export function checkCustomerCoverageForAgency(agency, point, {
     }
   });
   const distanceKm = Number(Math.max(0.2, bestStraightKm * 1.28).toFixed(2));
+  const isCar = vehicleType === 'car' && agency.car_enabled;
+  const currency = agency.exchange_rates?.billing_currency || 'USD';
+  const symbol = getCurrencySymbol(agency);
 
-  // Si la agencia aún no ha trazado zonas ni anillos en el mapa, no bloqueamos injustamente
-  if (!hasMapConfig) {
-    const base = vehicleType === 'car' && agency.car_enabled ? agency.car_base_fee : agency.moto_base_fee;
+  // 1. PRIORIDAD: Si la agencia dibujó Áreas de Cobertura Pública sombreadas,
+  //    el punto DEBE caer estrictamente dentro de una de ellas (cero falsos positivos).
+  if (visiblePublicAreas.length > 0) {
+    const matchedPublic = visiblePublicAreas.find(p => isPointInPolygon({ lat, lng }, p.points));
+    if (!matchedPublic) {
+      return {
+        checked: true,
+        hasMapConfig: true,
+        mode: 'public_polygon',
+        inCoverage: false,
+        matchType: 'outside_public_coverage',
+        label: `Fuera de las zonas sombreadas de ${agency.name}`,
+        zoneName: null,
+        distanceKm,
+        maxRadiusKm: maxKm,
+        nearestBaseName: nearestOrigin?.name || null,
+        motoPrice: null,
+        carPrice: null,
+        price: null,
+        priceBs: 0,
+        currency,
+        symbol,
+        estimatedMin: null
+      };
+    }
+
+    // Si además cae dentro de una zona tarifada, usamos esa tarifa; si no, tarifa base + km extra
+    const matchedTariff = activePolygons.find(p => isPointInPolygon({ lat, lng }, p.points));
+    if (matchedTariff) {
+      const q = quoteDeliveryFromConfig({
+        point: { lat, lng },
+        distanceKm,
+        maxRadiusKm: Math.max(maxKm, distanceKm + 1),
+        pricingMode: 'polygons',
+        distanceRings: agency.distance_rings || [],
+        coveragePolygons: [matchedTariff],
+        surcharges: agency.surcharges || {},
+        activeConditions
+      });
+      const price = isCar ? q.carPrice : q.motoPrice;
+      return {
+        checked: true,
+        hasMapConfig: true,
+        mode: 'public_polygon',
+        inCoverage: true,
+        matchType: 'polygon',
+        label: `${matchedPublic.name} · Zona: ${matchedTariff.name}`,
+        zoneName: matchedTariff.name || matchedPublic.name,
+        distanceKm,
+        maxRadiusKm: maxKm,
+        nearestBaseName: nearestOrigin?.name || null,
+        motoPrice: q.motoPrice,
+        carPrice: agency.car_enabled ? q.carPrice : null,
+        price,
+        priceBs: convertAgencyAmountToBs(price, agency),
+        currency,
+        symbol,
+        estimatedMin: q.estimatedMin || null,
+        extrasList: q.extrasList || []
+      };
+    }
+
+    // Dentro del área pública sombreada sin sub-zona tarifada -> base + km adicional
+    const baseFee = isCar ? Number(agency.car_base_fee || 4) : Number(agency.moto_base_fee || agency.base_fee || 0);
+    const baseKm = isCar ? Number(agency.car_base_km || 3) : Number(agency.moto_base_km || 3);
+    const perKm = isCar ? Number(agency.car_per_km || 1) : Number(agency.moto_per_km || 0.5);
+    const extraKm = Math.max(0, distanceKm - baseKm);
+    const computedPrice = Number((baseFee + extraKm * perKm).toFixed(2));
     return {
       checked: true,
-      hasMapConfig: false,
+      hasMapConfig: true,
+      mode: 'public_polygon',
       inCoverage: true,
-      matchType: 'unmapped',
-      label: `Cobertura general (${agency.name})`,
-      zoneName: agency.city || 'General',
+      matchType: 'public_polygon',
+      label: `Cobertura: ${matchedPublic.name}`,
+      zoneName: matchedPublic.name,
       distanceKm,
+      maxRadiusKm: maxKm,
       nearestBaseName: nearestOrigin?.name || null,
-      motoPrice: agency.moto_base_fee,
-      carPrice: agency.car_enabled ? agency.car_base_fee : null,
-      price: Number(base || agency.base_fee || 0),
-      priceBs: convertAgencyAmountToBs(Number(base || agency.base_fee || 0), agency),
-      currency: agency.exchange_rates?.billing_currency || 'USD',
-      symbol: getCurrencySymbol(agency),
-      estimatedMin: null
+      motoPrice: isCar ? agency.moto_base_fee : computedPrice,
+      carPrice: agency.car_enabled ? (isCar ? computedPrice : agency.car_base_fee) : null,
+      price: computedPrice,
+      priceBs: convertAgencyAmountToBs(computedPrice, agency),
+      currency,
+      symbol,
+      estimatedMin: Math.max(12, Math.round(distanceKm * 4 + 10))
     };
   }
 
+  // 2. Si aún no hay polígonos ni anillos dibujados: validar ESTRICTAMENTE por radio máx. (max_radius_km)
+  //    Nunca devolver "Sí hay cobertura" si distanceKm > max_radius_km (ej. Acarigua o 14.96 km > 10 km).
+  if (activePolygons.length === 0 && !hasRings) {
+    if (distanceKm > maxKm) {
+      return {
+        checked: true,
+        hasMapConfig: false,
+        mode: 'radius_fallback',
+        inCoverage: false,
+        matchType: 'out_of_range',
+        label: `Fuera de alcance (${distanceKm} km > máx. ${maxKm} km)`,
+        zoneName: null,
+        distanceKm,
+        maxRadiusKm: maxKm,
+        nearestBaseName: nearestOrigin?.name || null,
+        motoPrice: null,
+        carPrice: null,
+        price: null,
+        priceBs: 0,
+        currency,
+        symbol,
+        estimatedMin: null
+      };
+    }
+
+    const baseFee = isCar ? Number(agency.car_base_fee || 4) : Number(agency.moto_base_fee || agency.base_fee || 0);
+    const baseKm = isCar ? Number(agency.car_base_km || 3) : Number(agency.moto_base_km || 3);
+    const perKm = isCar ? Number(agency.car_per_km || 1) : Number(agency.moto_per_km || 0.5);
+    const extraKm = Math.max(0, distanceKm - baseKm);
+    const computedPrice = Number((baseFee + extraKm * perKm).toFixed(2));
+    return {
+      checked: true,
+      hasMapConfig: false,
+      mode: 'radius_fallback',
+      inCoverage: true,
+      matchType: 'radius_fallback',
+      label: `Dentro del radio máx. (${distanceKm} / ${maxKm} km)`,
+      zoneName: `Radio hasta ${maxKm} km`,
+      distanceKm,
+      maxRadiusKm: maxKm,
+      nearestBaseName: nearestOrigin?.name || null,
+      motoPrice: isCar ? agency.moto_base_fee : computedPrice,
+      carPrice: agency.car_enabled ? (isCar ? computedPrice : agency.car_base_fee) : null,
+      price: computedPrice,
+      priceBs: convertAgencyAmountToBs(computedPrice, agency),
+      currency,
+      symbol,
+      estimatedMin: Math.max(12, Math.round(distanceKm * 4 + 10))
+    };
+  }
+
+  // 3. Polígonos tarifados / anillos concéntricos
   const q = quoteDeliveryFromConfig({
     point: { lat, lng },
     distanceKm,
-    maxRadiusKm: agency.max_radius_km,
+    maxRadiusKm: maxKm,
     pricingMode: agency.pricing_mode || 'polygons',
     distanceRings: agency.distance_rings || [],
     coveragePolygons: activePolygons,
@@ -513,25 +658,26 @@ export function checkCustomerCoverageForAgency(agency, point, {
     activeConditions
   });
 
-  const isCar = vehicleType === 'car' && agency.car_enabled;
   const price = q.inCoverage ? (isCar ? q.carPrice : q.motoPrice) : null;
   const priceBs = price !== null ? convertAgencyAmountToBs(price, agency) : 0;
 
   return {
     checked: true,
     hasMapConfig: true,
+    mode: activePolygons.length > 0 ? 'polygons' : 'rings',
     inCoverage: Boolean(q.inCoverage),
     matchType: q.matchType,
     label: q.label,
     zoneName: q.label?.replace(/^Zona:\s*/i, '') || null,
     distanceKm,
+    maxRadiusKm: maxKm,
     nearestBaseName: nearestOrigin?.name || null,
     motoPrice: q.motoPrice,
     carPrice: agency.car_enabled ? q.carPrice : null,
     price,
     priceBs,
-    currency: agency.exchange_rates?.billing_currency || 'USD',
-    symbol: getCurrencySymbol(agency),
+    currency,
+    symbol,
     estimatedMin: q.estimatedMin || null,
     extrasList: q.extrasList || []
   };

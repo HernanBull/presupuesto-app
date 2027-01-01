@@ -4,7 +4,7 @@ import {
   MapPin, Save, Loader2, Search, Plus, Trash2, Pentagon,
   Navigation, CheckCircle2, AlertTriangle, Undo2,
   Radio, CloudRain, Moon, Clock, Copy, Check, Bike, Car, Sparkles,
-  Users, MessageCircle, Lock, X, Store, Ruler, Flame
+  Users, MessageCircle, Lock, X, Store, Ruler, Flame, ShieldCheck, Eye, EyeOff
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CoverageMapCanvas from '../components/CoverageMapCanvas';
@@ -18,6 +18,7 @@ import {
   HOT_ZONE_META,
   TIME_BANDS,
   extractAgencyBases,
+  extractAgencyPublicCoverage,
   findNearestBase,
   hasGoogleMapsKey,
   searchAddressSuggestions,
@@ -51,6 +52,10 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [polygons, setPolygons] = useState(() =>
     Array.isArray(agency?.coverage_polygons) ? agency.coverage_polygons : []
   );
+
+  // Áreas de cobertura pública sombreadas (visibles para comerciantes y filtro del carrito)
+  const [publicCoverage, setPublicCoverage] = useState(() => extractAgencyPublicCoverage(agency));
+  const [publicCovDraft, setPublicCovDraft] = useState({ name: '', color: '#10B981' });
 
   // Múltiples bases / puntos de reunión con colores y motorizados asignados
   const [bases, setBases] = useState(() => extractAgencyBases(agency));
@@ -332,7 +337,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       toast.success(`Base "${newBase.name}" fijada. Mapa bloqueado en Explorar.`);
       return;
     }
-    if (mapMode === 'draw') {
+    if (mapMode === 'draw' || mapMode === 'draw_public_coverage') {
       setDrawingPoints(prev => [...prev, point]);
       return;
     }
@@ -497,6 +502,26 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setTimeout(() => setCopiedQuote(false), 2500);
   };
 
+  const handleFinishPublicCoverage = () => {
+    if (drawingPoints.length < 3) {
+      toast.error('Marca al menos 3 puntos en el mapa para sombrear tu área de cobertura.');
+      return;
+    }
+    const areaName = publicCovDraft.name.trim() || `Cobertura ${publicCoverage.length + 1}`;
+    const newArea = {
+      id: `pubcov-${Date.now()}`,
+      name: areaName,
+      color: publicCovDraft.color || '#10B981',
+      visible: true,
+      points: drawingPoints
+    };
+    setPublicCoverage(prev => [...prev, newArea]);
+    setDrawingPoints([]);
+    setPublicCovDraft({ name: '', color: '#10B981' });
+    setMapMode('explore');
+    toast.success(`Área sombreada "${areaName}" creada. Pulsa GUARDAR COBERTURA para publicarla.`);
+  };
+
   const handleSave = async () => {
     if (!agency?.id) return;
     setSaving(true);
@@ -509,6 +534,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
         pricing_mode: pricingMode,
         distance_rings: rings,
         coverage_polygons: polygons,
+        public_coverage: publicCoverage,
         bases,
         working_hours: agency?.working_hours || {}
       });
@@ -590,7 +616,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
               { id: 'explore', label: 'Explorar', icon: Lock },
               { id: 'quote', label: 'Cotizar', icon: Navigation },
               { id: 'add_base', label: '+ Base', icon: MapPin },
-              { id: 'draw', label: 'Dibujar Zona', icon: Pentagon }
+              { id: 'draw', label: 'Dibujar Zona', icon: Pentagon },
+              { id: 'draw_public_coverage', label: 'Cobertura Pública', icon: ShieldCheck }
             ].map(({ id, label, icon: Icon }) => {
               const active = mapMode === id;
               return (
@@ -601,13 +628,23 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     const nextMode = (active && id !== 'explore') ? 'explore' : id;
                     setMapMode(nextMode);
                     if (nextMode === 'quote') { setQuoteMode('hub'); setPickupPoint(null); }
-                    if (nextMode !== 'draw') setDrawingPoints([]);
+                    if (nextMode !== 'draw' && nextMode !== 'draw_public_coverage') setDrawingPoints([]);
+                    if (nextMode === 'draw_public_coverage') {
+                      setDrawingPoints([]);
+                      toast('Marca los bordes de tu zona real de cobertura para sombrearla al comerciante.');
+                    }
                     if (nextMode === 'add_base') toast('Elige nombre y color, luego toca el mapa para fijar el puntero.');
                   }}
                   className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                     active
-                      ? (id === 'explore' ? 'bg-slate-800 text-white border-slate-700' : 'bg-[#2F81F7] text-white border-[#2F81F7]')
-                      : sub
+                      ? (id === 'explore'
+                          ? 'bg-slate-800 text-white border-slate-700'
+                          : id === 'draw_public_coverage'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-[#2F81F7] text-white border-[#2F81F7]')
+                      : (id === 'draw_public_coverage'
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : sub)
                   }`}
                 >
                   <Icon size={14} /> <span>{label}</span>
@@ -823,7 +860,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             <span className="font-bold text-blue-600 dark:text-blue-400">
               {mapMode === 'quote' && 'Modo activo: Cotizar — toca el mapa para calcular la ruta.'}
               {mapMode === 'add_base' && 'Modo activo: Colocar / mover Bases — toca el mapa o arrastra un puntero.'}
-              {mapMode === 'draw' && 'Modo activo: Dibujar Zona — marca los vértices en el mapa.'}
+              {mapMode === 'draw' && 'Modo activo: Dibujar Zona Tarifada — marca los vértices en el mapa.'}
+              {mapMode === 'draw_public_coverage' && 'Modo activo: Cobertura Pública Sombreada — marca el contorno exacto donde SÍ entregas.'}
             </span>
             <button
               type="button"
@@ -876,6 +914,54 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             <span className="text-[11px] font-bold text-blue-500 shrink-0">
               👆 Haz clic en el mapa para fijar
             </span>
+          </div>
+        )}
+
+        {/* Barra contextual para trazar Cobertura Pública Sombreada (comerciantes y carrito) */}
+        {mapMode === 'draw_public_coverage' && (
+          <div className="border border-emerald-500/40 bg-emerald-500/10 rounded-xl p-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-5">
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Nombre del área sombreada</label>
+                <input
+                  type="text"
+                  placeholder="Ej. Cagua y Santa Cruz, Todo Turmero..."
+                  value={publicCovDraft.name}
+                  onChange={e => setPublicCovDraft(prev => ({ ...prev, name: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-lg border text-xs ${input}`}
+                />
+              </div>
+              <div className="sm:col-span-3 flex items-center gap-1.5 pb-1">
+                <span className={`text-[10px] font-bold uppercase ${muted}`}>Color:</span>
+                {['#10B981', '#2F81F7', '#0891B2', '#7C3AED', '#D97706'].map(hex => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => setPublicCovDraft(prev => ({ ...prev, color: hex }))}
+                    className={`w-5 h-5 rounded-full cursor-pointer ${publicCovDraft.color === hex ? 'ring-2 ring-offset-1 ring-emerald-500 scale-110' : 'opacity-75'}`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawingPoints(p => p.slice(0, -1))}
+                disabled={drawingPoints.length === 0}
+                className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}
+              >
+                <Undo2 size={13} /> Atrás ({drawingPoints.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleFinishPublicCoverage}
+                className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Cerrar Área
+              </button>
+            </div>
+            <p className={`text-[11px] ${muted}`}>
+              🛡️ Todo lo que quede <b>dentro</b> de este sombreado aparecerá como <b>Sí hay cobertura</b> en el mapa del comerciante y en el carrito de sus clientes. Lo que quede fuera dirá <b>Fuera de cobertura</b>.
+            </p>
           </div>
         )}
 
@@ -1023,6 +1109,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           selectedPolygonId={selectedPolygonId}
           focusCenter={focusCenter}
           pricingMode={pricingMode}
+          publicCoverage={publicCoverage}
+          showMaxRadiusFallback={true}
           mapMode={mapMode}
           isDark={isDark}
           onMapClick={handleMapClick}
@@ -1344,6 +1432,89 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           )}
         </div>
       )}
+
+      {/* Panel: Cobertura Pública Sombreada visible para Comerciantes y Carrito */}
+      <div className={`border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+              <ShieldCheck size={16} className="text-emerald-500" />
+              <span>Cobertura Pública Sombreada ({publicCoverage.length})</span>
+            </h2>
+            <p className={`text-xs mt-0.5 ${muted}`}>
+              Lo que marques aquí se muestra sombreado al comerciante y filtra automáticamente el carrito de compra del cliente.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-xl border ${sub}`}>
+              <span className={muted}>Radio máx. (km):</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                step="0.5"
+                value={maxRadiusKm}
+                onChange={e => setMaxRadiusKm(Math.max(1, Number(e.target.value) || 10))}
+                className={`w-16 px-1.5 py-0.5 rounded border text-xs font-mono font-bold text-center ${input}`}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => { setMapMode('draw_public_coverage'); setDrawingPoints([]); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} /> Sombrear área en mapa
+            </button>
+          </div>
+        </div>
+
+        {publicCoverage.length === 0 ? (
+          <div className={`border border-dashed rounded-xl p-4 text-xs text-center ${sub} ${muted}`}>
+            Aún no has sombreado un área exacta. Mientras tanto, el mapa del comerciante y el carrito validan estrictamente un <b>radio máximo de {maxRadiusKm} km</b> desde tu base (cualquier punto más lejano sale como <b>Fuera de cobertura</b>).
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {publicCoverage.map(area => (
+              <div key={area.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs ${sub}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const m = computePolygonMetrics(area.points);
+                    if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+                  }}
+                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                >
+                  <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{area.name}</p>
+                    <p className={`text-[10px] ${muted}`}>
+                      {area.visible !== false ? 'Visible a comerciantes' : 'Oculta'} · {area.points.length} puntos
+                    </p>
+                  </div>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
+                    className={`p-1.5 rounded-lg border cursor-pointer ${card}`}
+                    title={area.visible !== false ? 'Ocultar a comerciantes' : 'Mostrar a comerciantes'}
+                  >
+                    {area.visible !== false ? <Eye size={13} className="text-emerald-500" /> : <EyeOff size={13} className={muted} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPublicCoverage(prev => prev.filter(a => a.id !== area.id))}
+                    className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
+                    title="Eliminar área"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Bases / Puntos de Reunión con Color y Motorizados Asignados */}
       <div className={`border rounded-2xl p-4 sm:p-5 space-y-4 ${card}`}>

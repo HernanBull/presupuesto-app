@@ -91,6 +91,41 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
+function LeafletFitCoverageBounds({ enabled, hub, maxRadiusKm, publicCoverage, polygons }) {
+  const map = useMap();
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    if (!enabled || fittedRef.current) return;
+    const allPts = [];
+    (publicCoverage || []).forEach(p => {
+      if (p?.visible !== false && Array.isArray(p?.points)) {
+        p.points.forEach(pt => { if (pt?.lat && pt?.lng) allPts.push([Number(pt.lat), Number(pt.lng)]); });
+      }
+    });
+    (polygons || []).forEach(p => {
+      if (p?.active !== false && Array.isArray(p?.points)) {
+        p.points.forEach(pt => { if (pt?.lat && pt?.lng) allPts.push([Number(pt.lat), Number(pt.lng)]); });
+      }
+    });
+    if (allPts.length >= 3) {
+      try {
+        map.fitBounds(L.latLngBounds(allPts), { padding: [28, 28], maxZoom: 14 });
+        fittedRef.current = true;
+      } catch {}
+      return;
+    }
+    if (hub?.lat && hub?.lng) {
+      try {
+        const radiusMeters = (Number(maxRadiusKm) || 10) * 1000;
+        const circleBounds = L.latLng(hub.lat, hub.lng).toBounds(radiusMeters * 2.15);
+        map.fitBounds(circleBounds, { padding: [18, 18], maxZoom: 13 });
+        fittedRef.current = true;
+      } catch {}
+    }
+  }, [enabled, hub?.lat, hub?.lng, maxRadiusKm, publicCoverage, polygons, map]);
+  return null;
+}
+
 function ZoneMeasureCornerCard({ title, metrics, kmIncl, roadMaxKm, isDark, onClose }) {
   if (!metrics) return null;
   const bg = isDark
@@ -255,6 +290,8 @@ function GoogleCoverageMap({
   maxRadiusKm,
   rings,
   polygons,
+  publicCoverage = [],
+  showMaxRadiusFallback = false,
   drawingPoints,
   pickupPoint,
   quotePoint,
@@ -340,6 +377,9 @@ function GoogleCoverageMap({
     overlaysRef.current.forEach(o => o.setMap(null));
     overlaysRef.current = [];
 
+    const visiblePublicCov = (publicCoverage || []).filter(p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3);
+    const activeTariffPolys = (polygons || []).filter(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+
     if (pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) {
       overlaysRef.current.push(new gmaps.Circle({
         map,
@@ -352,7 +392,33 @@ function GoogleCoverageMap({
         fillOpacity: 0.03,
         clickable: false
       }));
+    } else if (showMaxRadiusFallback && visiblePublicCov.length === 0 && activeTariffPolys.length === 0) {
+      overlaysRef.current.push(new gmaps.Circle({
+        map,
+        center: { lat: hub.lat, lng: hub.lng },
+        radius: (Number(maxRadiusKm) || 10) * 1000,
+        strokeColor: '#10B981',
+        strokeOpacity: 0.85,
+        strokeWeight: 2,
+        fillColor: '#10B981',
+        fillOpacity: 0.14,
+        clickable: false
+      }));
     }
+
+    // Áreas sombreadas de Cobertura Pública (visibles para comerciantes y carrito)
+    visiblePublicCov.forEach(p => {
+      overlaysRef.current.push(new gmaps.Polygon({
+        map,
+        paths: p.points,
+        strokeColor: p.color || '#10B981',
+        strokeOpacity: 0.95,
+        strokeWeight: 3,
+        fillColor: p.color || '#10B981',
+        fillOpacity: 0.24,
+        clickable: false
+      }));
+    });
 
     if (pricingMode === 'rings' || pricingMode === 'hybrid') {
       [...rings].sort((a, b) => Number(b.max_km) - Number(a.max_km)).forEach(r => {
@@ -644,7 +710,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, publicCoverage, showMaxRadiusFallback, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
 
   useEffect(() => {
     const target = focusCenter || hub;
@@ -665,6 +731,10 @@ export default function CoverageMapCanvas(props) {
     maxRadiusKm = 10,
     rings = [],
     polygons = [],
+    publicCoverage = [],
+    showMaxRadiusFallback = false,
+    autoFitCoverage = false,
+    containerClassName = '',
     drawingPoints = [],
     pickupPoint = null,
     quotePoint = null,
@@ -739,10 +809,11 @@ export default function CoverageMapCanvas(props) {
   }
 
   const useGoogle = hasGoogleMapsKey();
+  const wrapperClass = containerClassName || 'w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative';
 
   if (useGoogle) {
     return (
-      <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative">
+      <div className={wrapperClass}>
         <GoogleCoverageMap {...props} />
         {measureCard && (
           <ZoneMeasureCornerCard
@@ -760,21 +831,71 @@ export default function CoverageMapCanvas(props) {
     ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
     : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
+  const visiblePublicCov = (publicCoverage || []).filter(p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3);
+  const hasVisibleTariffPolys = (polygons || []).some(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
+
   return (
-    <div className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-2xl overflow-hidden relative z-0">
+    <div className={`${wrapperClass} z-0`}>
       <MapContainer center={[hub.lat, hub.lng]} zoom={13} className="w-full h-full" scrollWheelZoom={true}>
         <TileLayer url={tileUrl} attribution="&copy; OpenStreetMap" />
         <LeafletClickHandler onMapClick={onMapClick} />
-        <LeafletRecenter center={focusCenter || hub} />
+        {!autoFitCoverage && <LeafletRecenter center={focusCenter || hub} />}
+        {autoFitCoverage && (
+          <LeafletFitCoverageBounds
+            enabled={autoFitCoverage}
+            hub={hub}
+            maxRadiusKm={maxRadiusKm}
+            publicCoverage={visiblePublicCov}
+            polygons={polygons}
+          />
+        )}
 
-        {/* Radio máximo (solo visible cuando se usan anillos) */}
-        {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) && (
+        {/* Radio máximo (anillos o sombreado real cuando aún no hay polígonos dibujados) */}
+        {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) ? (
           <Circle
             center={[hub.lat, hub.lng]}
             radius={(Number(maxRadiusKm) || 10) * 1000}
             pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.03 }}
           />
-        )}
+        ) : showMaxRadiusFallback && visiblePublicCov.length === 0 && !hasVisibleTariffPolys ? (
+          <Circle
+            center={[hub.lat, hub.lng]}
+            radius={(Number(maxRadiusKm) || 10) * 1000}
+            pathOptions={{
+              color: '#10B981',
+              weight: 2.5,
+              dashArray: '8 6',
+              fillColor: '#10B981',
+              fillOpacity: 0.14
+            }}
+          >
+            <Tooltip sticky>
+              <div style={{ fontSize: '11px', fontWeight: 700 }}>
+                Área con cobertura (radio máx. {Number(maxRadiusKm) || 10} km)
+              </div>
+            </Tooltip>
+          </Circle>
+        ) : null}
+
+        {/* Áreas sombreadas de Cobertura Pública (visibles para comerciantes y carrito) */}
+        {visiblePublicCov.map(p => (
+          <Polygon
+            key={p.id}
+            positions={p.points.map(pt => [pt.lat, pt.lng])}
+            pathOptions={{
+              color: p.color || '#10B981',
+              weight: 3,
+              fillColor: p.color || '#10B981',
+              fillOpacity: 0.24
+            }}
+          >
+            <Tooltip sticky>
+              <div style={{ fontSize: '11px', fontWeight: 800 }}>
+                🛡️ Cobertura pública: {p.name}
+              </div>
+            </Tooltip>
+          </Polygon>
+        ))}
 
         {/* Anillos concéntricos */}
         {(pricingMode === 'rings' || pricingMode === 'hybrid') &&

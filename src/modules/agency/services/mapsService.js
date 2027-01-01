@@ -29,6 +29,13 @@ export function extractAgencyBases(agency) {
   return raw.filter(b => b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)));
 }
 
+export function extractAgencyPublicCoverage(agency) {
+  const fromDirect = Array.isArray(agency?.public_coverage) ? agency.public_coverage : null;
+  const fromWh = Array.isArray(agency?.working_hours?.public_coverage) ? agency.working_hours.public_coverage : null;
+  const raw = fromDirect || fromWh || [];
+  return raw.filter(p => p && Array.isArray(p.points) && p.points.length >= 3);
+}
+
 export const DEFAULT_DISTANCE_RINGS = [
   { id: 'ring-1', label: 'Corta / Express', min_km: 0, max_km: 3, moto_price: 2.0, car_price: 4.0, color: '#10B981' },
   { id: 'ring-2', label: 'Media / Urbana', min_km: 3, max_km: 6, moto_price: 3.0, car_price: 6.0, color: '#2F81F7' },
@@ -558,6 +565,9 @@ export async function saveAgencyCoverage(agencyId, payload) {
   const existingWh = (payload.working_hours && typeof payload.working_hours === 'object') ? payload.working_hours : {};
   const nextBases = Array.isArray(payload.bases) ? payload.bases : [];
   const firstBase = nextBases[0];
+  const nextPublicCoverage = Array.isArray(payload.public_coverage)
+    ? payload.public_coverage
+    : (Array.isArray(existingWh.public_coverage) ? existingWh.public_coverage : []);
 
   const updateBody = {
     hub_lat: Number(firstBase?.lat ?? payload.hub_lat),
@@ -567,8 +577,8 @@ export async function saveAgencyCoverage(agencyId, payload) {
     pricing_mode: payload.pricing_mode || 'polygons',
     distance_rings: Array.isArray(payload.distance_rings) ? payload.distance_rings : [],
     coverage_polygons: Array.isArray(payload.coverage_polygons) ? payload.coverage_polygons : [],
-    // Guardamos las bases múltiples en working_hours.bases (funciona sin migración SQL adicional)
-    working_hours: { ...existingWh, bases: nextBases },
+    // Guardamos bases y áreas de cobertura pública en working_hours (sin migración SQL adicional)
+    working_hours: { ...existingWh, bases: nextBases, public_coverage: nextPublicCoverage },
     ...(polygonNames.length > 0 ? { coverage_zones: polygonNames } : {}),
     updated_at: new Date().toISOString()
   };
