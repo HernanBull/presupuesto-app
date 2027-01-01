@@ -6,15 +6,7 @@ import JSZip from "jszip"
 const TELEGRAM_BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') || Deno.env.get('VITE_TELEGRAM_BOT_TOKEN') || '';
 const TELEGRAM_BOT_USERNAME = Deno.env.get('TELEGRAM_BOT_USERNAME') || 'DeliveryAxonbot';
 
-const ACTIVE_TRIP_KEYBOARD = {
-  keyboard: [
-    [{ text: "📍 Actualizar mi Ubicación", request_location: true }],
-    [{ text: "📞 Teléfono / WhatsApp" }, { text: "✅ Marcar como Entregado" }],
-    [{ text: "⬅️ Volver al Menú" }]
-  ],
-  resize_keyboard: true,
-  is_persistent: true
-};
+const ACTIVE_TRIP_KEYBOARD = { remove_keyboard: true };
 
 const MENU_KEYBOARD = { remove_keyboard: true };
 
@@ -970,7 +962,7 @@ async function handleTelegramUpdate(update, supabase) {
 
   // Flujo de comandos
   if (text === '/ayuda') {
-    const helpText = `🛠️ <b>MENÚ DE AYUDA DE REPARTIDORES</b> 🛠️\n\nUsa los botones del teclado en la parte inferior para cambiar de estado rápidamente.\n\n🔹 <b>/registrar</b> - Llena tus datos para poder trabajar.\n🔹 <b>/perfil</b> - Revisa tus estadísticas y viajes completados.\n🔹 <b>/estado [disponible|ocupado|accidentado|descansando]</b> - Cambia tu estado.\n🔹 <b>/ayuda</b> - Muestra este mensaje.\n\n📌 <b>REGLAS DE LA AGENCIA:</b>\n1️⃣ Cuando el bot envíe un viaje al grupo, presiona "Aceptar Viaje".\n2️⃣ Debes estar "disponible" para aceptarlo.\n3️⃣ El bot te enviará por privado la dirección exacta del cliente.\n4️⃣ Al entregar el pedido pídele al cliente el <b>PIN de Seguridad</b>.\n5️⃣ Presiona "Marcar como Entregado".\n6️⃣ 🚨 <b>IMPORTANTE:</b> Si te accidentas, usa el botón rojo "Abortar Viaje".`;
+    const helpText = `🛠️ <b>MENÚ DE AYUDA DE REPARTIDORES</b> 🛠️\n\nGestiona todo desde la <b>App de Repartidor</b> (botón <b>Abrir App</b>).\n\n🔹 <b>/registrar</b> - Llena tus datos para poder trabajar.\n🔹 <b>/start</b> - Muestra tu ID y el enlace a tu App.\n🔹 <b>/ayuda</b> - Muestra este mensaje.\n\n📌 <b>REGLAS DE LA AGENCIA:</b>\n1️⃣ Acepta los viajes desde la pestaña <b>Pedidos</b> en tu App (o desde el grupo).\n2️⃣ Sigue el <b>Paso 1</b> (Código de Retiro en Tienda) y luego el <b>Paso 2</b> (PIN Secreto de Entrega).\n3️⃣ Reporta fallas o envía mensajes de soporte directo en tu App.`;
     await sendMessageToChat(chatId, helpText, MENU_KEYBOARD);
     return new Response("OK", { headers: corsHeaders });
   }
@@ -1433,22 +1425,12 @@ async function handleTelegramUpdate(update, supabase) {
 <i>(Solicítale este código de 6 dígitos al cliente en mano para validar la entrega)</i>
 ══════════════════════`;
     
-    const replyButtons: any[] = [
-      [{ text: "📦 Ya recibí el paquete en tienda", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=pickup_${orderId}` }],
-      [{ text: "✅ Marcar como Entregado", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=complete_${orderId}` }]
-    ];
-    const navRow: any[] = [];
-    if (storeMapsUrl) navRow.push({ text: "🏬 Maps Tienda", url: storeMapsUrl });
-    if (customerMapsUrl) navRow.push({ text: "🏠 Maps Cliente", url: customerMapsUrl });
-    if (navRow.length > 0) replyButtons.push(navRow);
-    replyButtons.push([{ text: "🚨 Abortar Viaje (Emergencia)", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=cancel_${orderId}` }]);
-
-    const replyMarkup = { inline_keyboard: replyButtons };
-    await sendMessageToChat(chatId, privateMessage, replyMarkup);
+    // Enviar ficha limpia sin botones legacy (todo se gestiona desde la Mini App)
+    await sendMessageToChat(chatId, privateMessage, { remove_keyboard: true });
     await sendMessageToChat(
       chatId,
-      `🛵 <b>Controles de viaje activos para #${orderId}:</b>\nUsa el teclado inferior para contactar al cliente, actualizar tu GPS o marcar como entregado.`,
-      ACTIVE_TRIP_KEYBOARD
+      `👇 Gestiona la recogida, navegación y entrega desde tu App:`,
+      MINI_APP_INLINE_KB
     );
     await logEvent('info', `Repartidor tomó el pedido #${orderId}`, { orderId, driverId: chatId, driverName, agencyId: matchedAgency?.id || null }, supabase);
 
@@ -1485,23 +1467,10 @@ async function handleTelegramUpdate(update, supabase) {
       custMapsUrl = `https://maps.google.com/?q=${tripCustomer.location.lat},${tripCustomer.location.lng}`;
     }
 
-    const pickupButtons: any[] = [
-      [{ text: "✅ Marcar como Entregado", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=complete_${orderId}` }]
-    ];
-    if (custMapsUrl) {
-      pickupButtons.push([{ text: "🏠 Navegar hacia el Cliente", url: custMapsUrl }]);
-    }
-    pickupButtons.push([{ text: "🚨 Abortar Viaje (Emergencia)", url: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=cancel_${orderId}` }]);
-
     await sendMessageToChat(
       chatId,
-      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>`,
-      { inline_keyboard: pickupButtons }
-    );
-    await sendMessageToChat(
-      chatId,
-      `📍 Presiona el botón de abajo <b>"Actualizar mi Ubicación"</b> (o comparte tu <i>Ubicación en tiempo real</i>) para que el cliente vea tu posición exacta en el mapa:`,
-      ACTIVE_TRIP_KEYBOARD
+      `📦 <b>¡PAQUETE RECIBIDO EN TIENDA!</b>\n\nYa notificamos al cliente que estás <b>En Camino hacia su dirección</b>.\n\n👤 <b>Cliente:</b> ${tripCustomer.name || 'Cliente'}\n📱 <b>Teléfono:</b> ${tripCustomer.phone || 'N/A'}\n📍 <b>Dirección:</b> <code>${tripCustomer.address || 'Ver detalles'}</code>\n🔐 <b>PIN de Entrega:</b> <code>${activeTrip.pin || '123456'}</code>\n\n<i>Continúa el seguimiento y confirma la entrega desde tu App.</i>`,
+      { remove_keyboard: true }
     );
     await logEvent('info', `Repartidor retiró paquete en tienda para pedido #${orderId}`, { orderId, driverId: chatId, driverName }, supabase);
     return new Response("OK", { headers: corsHeaders });
@@ -5282,7 +5251,7 @@ async function handleWebAppAction(body: any, supabase: any) {
 👉 <code>${escHtml(ordDeliveryPin)}</code> 👈
 <i>(Solicítale este código de 6 dígitos al cliente en mano para validar la entrega)</i>
 ══════════════════════`;
-      await sendMessageToChat(driverId, privateMessage);
+      await sendMessageToChat(driverId, privateMessage, { remove_keyboard: true });
     } catch {}
 
     const activeTripResponse = {
