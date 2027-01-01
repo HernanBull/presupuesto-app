@@ -573,14 +573,41 @@ export default function TelegramDriverMiniApp() {
     return () => clearInterval(t);
   }, [sessionToken, registered, loadMyMessages]);
 
-  // Refresco en vivo del hilo abierto cada 10s
+  // Refresco en vivo del hilo abierto cada 10s (preserva media_url para NO cortar audios en reproducción)
   useEffect(() => {
     if (tab !== 'help' || !activeThreadMsg?.id || !sessionToken) return;
     const t = setInterval(async () => {
       try {
         const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
-        setThreadReplies(res.replies || []);
-        if (res.message) setActiveThreadMsg(res.message);
+        const incoming = Array.isArray(res.replies) ? res.replies : [];
+        setThreadReplies(prev => {
+          const prevById = new Map(prev.map(x => [String(x.id), x]));
+          const merged = incoming.map(item => {
+            const old = prevById.get(String(item.id));
+            if (old && old.media_path && old.media_path === item.media_path && old.media_url && !item.media_deleted) {
+              return { ...item, media_url: old.media_url };
+            }
+            return item;
+          });
+          const sameLen = merged.length === prev.length;
+          const sameContent = sameLen && merged.every((m, idx) =>
+            String(m.id) === String(prev[idx].id) &&
+            m.body === prev[idx].body &&
+            Boolean(m.media_deleted) === Boolean(prev[idx].media_deleted) &&
+            m.media_path === prev[idx].media_path
+          );
+          return sameContent ? prev : merged;
+        });
+        if (res.message) {
+          setActiveThreadMsg(prev => (
+            prev &&
+            prev.status === res.message.status &&
+            prev.assigned_to_name === res.message.assigned_to_name &&
+            prev.resolution_summary === res.message.resolution_summary
+              ? prev
+              : res.message
+          ));
+        }
         if (res.supportPresence) setSupportPresence(res.supportPresence);
       } catch {}
     }, 10000);

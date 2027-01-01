@@ -1,13 +1,31 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Play, Pause, X, Mic, Image as ImageIcon } from 'lucide-react';
+import { Play, Pause, X, Mic, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { fmtAudioDuration } from './DriverChatComposer';
 
-function AudioBubblePlayer({ src, durationSec, isMine, isDark }) {
+// Caché local de audios en Blob indexada por media_path (nunca se corta si cambia el token de URL)
+const audioBlobCache = new Map();
+let activeAudioEl = null;
+
+function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
+  const cacheKey = mediaPath || src;
   const audioRef = useRef(null);
+  const [blobSrc, setBlobSrc] = useState(() => (cacheKey && audioBlobCache.get(cacheKey)) || '');
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(Number(durationSec) || 0);
   const [rate, setRate] = useState(1);
+
+  // Sincronizar con caché en caso de que cambie de mensaje (NO cuando cambia solo el token de src)
+  useEffect(() => {
+    const cached = cacheKey ? audioBlobCache.get(cacheKey) : '';
+    if (cached) setBlobSrc(cached);
+    setPlaying(false);
+    setCurrent(0);
+    setLoadError(false);
+    setDuration(Number(durationSec) || 0);
+  }, [cacheKey, durationSec]);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -16,27 +34,92 @@ function AudioBubblePlayer({ src, durationSec, isMine, isDark }) {
     const onMeta = () => {
       if (Number.isFinite(a.duration) && a.duration > 0) setDuration(a.duration);
     };
-    const onEnd = () => { setPlaying(false); setCurrent(0); };
+    const onPause = () => setPlaying(false);
+    const onPlay = () => setPlaying(true);
+    const onEnd = () => {
+      setPlaying(false);
+      setCurrent(0);
+      if (activeAudioEl === a) activeAudioEl = null;
+    };
+    const onError = () => {
+      setPlaying(false);
+      setLoadError(true);
+    };
     a.addEventListener('timeupdate', onTime);
     a.addEventListener('loadedmetadata', onMeta);
+    a.addEventListener('durationchange', onMeta);
+    a.addEventListener('pause', onPause);
+    a.addEventListener('play', onPlay);
     a.addEventListener('ended', onEnd);
+    a.addEventListener('error', onError);
     return () => {
       a.removeEventListener('timeupdate', onTime);
       a.removeEventListener('loadedmetadata', onMeta);
+      a.removeEventListener('durationchange', onMeta);
+      a.removeEventListener('pause', onPause);
+      a.removeEventListener('play', onPlay);
       a.removeEventListener('ended', onEnd);
+      a.removeEventListener('error', onError);
+      if (activeAudioEl === a) activeAudioEl = null;
     };
-  }, [src]);
+  }, [blobSrc]);
 
-  const toggle = () => {
+  const ensureBlobLoaded = async () => {
+    if (blobSrc) return blobSrc;
+    if (cacheKey && audioBlobCache.has(cacheKey)) {
+      const existing = audioBlobCache.get(cacheKey);
+      setBlobSrc(existing);
+      return existing;
+    }
+    setLoadingAudio(true);
+    setLoadError(false);
+    try {
+      const res = await fetch(src, { cache: 'force-cache' });
+      if (!res.ok) throw new Error('Audio no disponible');
+      const blob = await res.blob();
+      if (!blob || blob.size < 100) throw new Error('Audio vacío');
+      const objUrl = URL.createObjectURL(blob);
+      if (cacheKey) audioBlobCache.set(cacheKey, objUrl);
+      setBlobSrc(objUrl);
+      return objUrl;
+    } catch {
+      setLoadError(true);
+      return '';
+    } finally {
+      setLoadingAudio(false);
+    }
+  };
+
+  const toggle = async () => {
+    if (loadingAudio) return;
     const a = audioRef.current;
-    if (!a) return;
-    if (playing) {
+    if (playing && a) {
       a.pause();
       setPlaying(false);
-    } else {
-      a.playbackRate = rate;
-      a.play().then(() => setPlaying(true)).catch(() => {});
+      return;
     }
+    const targetUrl = await ensureBlobLoaded();
+    if (!targetUrl) return;
+
+    // Esperar un tick si acabamos de asignar blobSrc al <audio>
+    const playNow = () => {
+      const el = audioRef.current;
+      if (!el) return;
+      if (activeAudioEl && activeAudioEl !== el) {
+        try { activeAudioEl.pause(); } catch {}
+      }
+      if (!el.src || el.src !== targetUrl) {
+        el.src = targetUrl;
+        el.load();
+      }
+      el.playbackRate = rate;
+      activeAudioEl = el;
+      el.play().then(() => setPlaying(true)).catch(() => {
+        setLoadError(true);
+        setPlaying(false);
+      });
+    };
+    setTimeout(playNow, blobSrc ? 0 : 40);
   };
 
   const cycleRate = () => {
@@ -47,7 +130,7 @@ function AudioBubblePlayer({ src, durationSec, isMine, isDark }) {
 
   const seek = (e) => {
     const a = audioRef.current;
-    if (!a || !duration) return;
+    if (!a || !duration || !blobSrc) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     a.currentTime = pct * duration;
@@ -58,15 +141,29 @@ function AudioBubblePlayer({ src, durationSec, isMine, isDark }) {
 
   return (
     <div className="flex items-center gap-2.5 min-w-[200px] sm:min-w-[230px] py-0.5">
-      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
+      <audio
+        ref={audioRef}
+        src={blobSrc || undefined}
+        preload="auto"
+        playsInline
+        className="hidden"
+      />
       <button
         type="button"
         onClick={toggle}
-        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+        disabled={loadingAudio}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-70 ${
           isMine ? 'bg-white/20 text-white' : 'bg-[#2F81F7] text-white'
         }`}
+        title={loadError ? 'Reintentar audio' : playing ? 'Pausar' : 'Reproducir'}
       >
-        {playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+        {loadingAudio ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : playing ? (
+          <Pause size={15} />
+        ) : (
+          <Play size={15} className="ml-0.5" />
+        )}
       </button>
       <div className="flex-1 min-w-0 space-y-1">
         <div
@@ -82,7 +179,7 @@ function AudioBubblePlayer({ src, durationSec, isMine, isDark }) {
         </div>
         <div className={`flex items-center justify-between text-[10px] font-mono ${isMine ? 'text-white/80' : isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]'}`}>
           <span className="flex items-center gap-1">
-            <Mic size={10} /> {fmtAudioDuration(playing ? current : duration)}
+            <Mic size={10} /> {loadError ? 'Error · reintenta' : loadingAudio ? 'Cargando…' : fmtAudioDuration(playing ? current : duration)}
           </span>
           <button
             type="button"
@@ -185,6 +282,7 @@ export default function DriverChatThread({
                 ) : r.media_url ? (
                   <AudioBubblePlayer
                     src={r.media_url}
+                    mediaPath={r.media_path}
                     durationSec={r.media_duration_sec}
                     isMine={isMine}
                     isDark={isDark}

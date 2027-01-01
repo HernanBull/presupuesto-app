@@ -155,9 +155,16 @@ export default function DriverChatComposer({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const chosenMime = pickAudioRecorderMime();
-      const recorder = chosenMime
-        ? new MediaRecorder(stream, { mimeType: chosenMime })
-        : new MediaRecorder(stream);
+      let recorder;
+      try {
+        recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 32000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+      } catch {
+        recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime })
+          : new MediaRecorder(stream);
+      }
 
       chunksRef.current = [];
       cancelFlagRef.current = false;
@@ -195,7 +202,8 @@ export default function DriverChatComposer({
       recStartRef.current = Date.now();
       setRecSeconds(0);
       setRecording(true);
-      recorder.start(250);
+      // Sin timeslice para generar un solo contenedor WebM/MP4 íntegro y sin cortes
+      recorder.start();
       timerRef.current = setInterval(() => {
         const s = Math.floor((Date.now() - recStartRef.current) / 1000);
         setRecSeconds(s);
