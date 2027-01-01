@@ -318,7 +318,6 @@ export default function AgencyDetailModal({
                     rings={agency.distance_rings || []}
                     polygons={activePolygons}
                     publicCoverage={visiblePublicCoverage}
-                    showMaxRadiusFallback={true}
                     autoFitCoverage={true}
                     quotePoint={testPoint}
                     pricingMode={agency.pricing_mode || 'polygons'}
@@ -348,8 +347,8 @@ export default function AgencyDetailModal({
                 </div>
 
                 {visiblePublicCoverage.length === 0 && activePolygons.length === 0 && (
-                  <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/25 rounded-xl px-3 py-2 text-[11px] text-blue-800 dark:text-blue-200">
-                    ℹ️ <b>{agency.name}</b> aún no ha trazado polígonos exactos. El círculo sombreado muestra su límite estricto de <b>{agency.max_radius_km} km</b> desde su base (cualquier punto fuera sale como <b>Fuera de cobertura</b>).
+                  <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                    ⚠️ <b>{agency.name}</b> aún no ha trazado sus zonas de cobertura con pines en el mapa. Cuando las marque en su Torre Logística aparecerán sombreadas exactamente aquí.
                   </div>
                 )}
               </div>
@@ -389,7 +388,7 @@ export default function AgencyDetailModal({
                         <MapPin size={22} className="mx-auto opacity-40" />
                         <p className="font-semibold">Sin polígonos dibujados todavía</p>
                         <p className="text-[11px]">
-                          Se muestra el sombreado verde de radio máximo real (<b>{agency.max_radius_km} km</b> desde base).
+                          Esta agencia aún no ha trazado sus zonas de cobertura con pines en el mapa.
                         </p>
                       </div>
                     )

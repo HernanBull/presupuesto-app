@@ -32,12 +32,13 @@ const makeBasePointer = (color = '#2563EB', isSelected = false, count = 0) =>
 
 const pickupIcon = makePin('#D29922', 'A', 28);
 const destIcon = makePin('#1A7F37', '$', 28);
-const vertexIcon = L.divIcon({
-  className: 'axon-vertex-pin',
-  html: `<div style="width:12px;height:12px;border-radius:9999px;background:#2F81F7;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></div>`,
-  iconSize: [12, 12],
-  iconAnchor: [6, 6]
-});
+const makeNumberedVertexPin = (num, color = '#10B981', canClose = false) =>
+  L.divIcon({
+    className: 'axon-vertex-pin',
+    html: `<div style="width:${canClose ? 28 : 22}px;height:${canClose ? 28 : 22}px;border-radius:9999px;background:${canClose ? '#059669' : color};border:2.5px solid #fff;box-shadow:${canClose ? `0 0 0 5px ${color}55,` : ''}0 2px 6px rgba(0,0,0,0.4);color:#fff;font-size:${canClose ? 12 : 10}px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:${canClose ? 'pointer' : 'grab'};">${num}</div>`,
+    iconSize: [canClose ? 28 : 22, canClose ? 28 : 22],
+    iconAnchor: [canClose ? 14 : 11, canClose ? 14 : 11]
+  });
 
 const makeMeasureBadge = (label, bg = '#0F172A', transform = 'translate(-50%,-50%)') =>
   L.divIcon({
@@ -116,9 +117,7 @@ function LeafletFitCoverageBounds({ enabled, hub, maxRadiusKm, publicCoverage, p
     }
     if (hub?.lat && hub?.lng) {
       try {
-        const radiusMeters = (Number(maxRadiusKm) || 10) * 1000;
-        const circleBounds = L.latLng(hub.lat, hub.lng).toBounds(radiusMeters * 2.15);
-        map.fitBounds(circleBounds, { padding: [18, 18], maxZoom: 13 });
+        map.setView([Number(hub.lat), Number(hub.lng)], 13);
         fittedRef.current = true;
       } catch {}
     }
@@ -291,8 +290,11 @@ function GoogleCoverageMap({
   rings,
   polygons,
   publicCoverage = [],
-  showMaxRadiusFallback = false,
   drawingPoints,
+  drawingColor = '#10B981',
+  onDrawingPointDrag,
+  onDrawingPointRemove,
+  onCloseDrawing,
   pickupPoint,
   quotePoint,
   routePath,
@@ -378,7 +380,6 @@ function GoogleCoverageMap({
     overlaysRef.current = [];
 
     const visiblePublicCov = (publicCoverage || []).filter(p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3);
-    const activeTariffPolys = (polygons || []).filter(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
 
     if (pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) {
       overlaysRef.current.push(new gmaps.Circle({
@@ -390,18 +391,6 @@ function GoogleCoverageMap({
         strokeWeight: 2,
         fillColor: '#64748B',
         fillOpacity: 0.03,
-        clickable: false
-      }));
-    } else if (showMaxRadiusFallback && visiblePublicCov.length === 0 && activeTariffPolys.length === 0) {
-      overlaysRef.current.push(new gmaps.Circle({
-        map,
-        center: { lat: hub.lat, lng: hub.lng },
-        radius: (Number(maxRadiusKm) || 10) * 1000,
-        strokeColor: '#10B981',
-        strokeOpacity: 0.85,
-        strokeWeight: 2,
-        fillColor: '#10B981',
-        fillOpacity: 0.14,
         clickable: false
       }));
     }
@@ -594,14 +583,55 @@ function GoogleCoverageMap({
     }
 
     if (drawingPoints.length > 0) {
-      overlaysRef.current.push(new gmaps.Polyline({
-        map,
-        path: drawingPoints,
-        strokeColor: '#2F81F7',
-        strokeOpacity: 0.95,
-        strokeWeight: 2.5,
-        clickable: false
-      }));
+      if (drawingPoints.length >= 3) {
+        overlaysRef.current.push(new gmaps.Polygon({
+          map,
+          paths: drawingPoints,
+          strokeColor: drawingColor,
+          strokeOpacity: 0.9,
+          strokeWeight: 2.5,
+          fillColor: drawingColor,
+          fillOpacity: 0.22,
+          clickable: false
+        }));
+      } else {
+        overlaysRef.current.push(new gmaps.Polyline({
+          map,
+          path: drawingPoints,
+          strokeColor: drawingColor,
+          strokeOpacity: 0.95,
+          strokeWeight: 2.5,
+          clickable: false
+        }));
+      }
+      drawingPoints.forEach((pt, idx) => {
+        const canClose = idx === 0 && drawingPoints.length >= 3;
+        const m = new gmaps.Marker({
+          map,
+          position: pt,
+          draggable: true,
+          title: canClose ? 'Toca para cerrar y sombrear el área' : `Pin ${idx + 1} (arrastra para mover · clic derecho para borrar)`,
+          label: { text: String(idx + 1), color: '#FFFFFF', fontWeight: 'bold', fontSize: '11px' },
+          icon: {
+            path: gmaps.SymbolPath.CIRCLE,
+            fillColor: canClose ? '#059669' : drawingColor,
+            fillOpacity: 1,
+            strokeColor: '#FFFFFF',
+            strokeWeight: 2.5,
+            scale: canClose ? 13 : 10
+          }
+        });
+        m.addListener('dragend', (e) => {
+          if (e.latLng && onDrawingPointDrag) onDrawingPointDrag(idx, { lat: e.latLng.lat(), lng: e.latLng.lng() });
+        });
+        m.addListener('rightclick', () => {
+          if (onDrawingPointRemove) onDrawingPointRemove(idx);
+        });
+        if (canClose && onCloseDrawing) {
+          m.addListener('click', () => onCloseDrawing());
+        }
+        overlaysRef.current.push(m);
+      });
     }
 
     (bases || []).forEach(b => {
@@ -710,7 +740,7 @@ function GoogleCoverageMap({
         }));
       });
     }
-  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, publicCoverage, showMaxRadiusFallback, drawingPoints, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
+  }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, publicCoverage, drawingPoints, drawingColor, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
 
   useEffect(() => {
     const target = focusCenter || hub;
@@ -732,10 +762,13 @@ export default function CoverageMapCanvas(props) {
     rings = [],
     polygons = [],
     publicCoverage = [],
-    showMaxRadiusFallback = false,
     autoFitCoverage = false,
     containerClassName = '',
     drawingPoints = [],
+    drawingColor = '#10B981',
+    onDrawingPointDrag,
+    onDrawingPointRemove,
+    onCloseDrawing,
     pickupPoint = null,
     quotePoint = null,
     routePath = [],
@@ -832,7 +865,6 @@ export default function CoverageMapCanvas(props) {
     : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   const visiblePublicCov = (publicCoverage || []).filter(p => p && p.visible !== false && Array.isArray(p.points) && p.points.length >= 3);
-  const hasVisibleTariffPolys = (polygons || []).some(p => p && p.active !== false && Array.isArray(p.points) && p.points.length >= 3);
 
   return (
     <div className={`${wrapperClass} z-0`}>
@@ -850,32 +882,14 @@ export default function CoverageMapCanvas(props) {
           />
         )}
 
-        {/* Radio máximo (anillos o sombreado real cuando aún no hay polígonos dibujados) */}
-        {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) ? (
+        {/* Radio máximo (únicamente cuando se usan anillos concéntricos, nunca círculo verde falso) */}
+        {(pricingMode === 'rings' || (pricingMode === 'hybrid' && rings.length > 0)) && (
           <Circle
             center={[hub.lat, hub.lng]}
             radius={(Number(maxRadiusKm) || 10) * 1000}
             pathOptions={{ color: '#64748B', weight: 2, dashArray: '6 6', fillOpacity: 0.03 }}
           />
-        ) : showMaxRadiusFallback && visiblePublicCov.length === 0 && !hasVisibleTariffPolys ? (
-          <Circle
-            center={[hub.lat, hub.lng]}
-            radius={(Number(maxRadiusKm) || 10) * 1000}
-            pathOptions={{
-              color: '#10B981',
-              weight: 2.5,
-              dashArray: '8 6',
-              fillColor: '#10B981',
-              fillOpacity: 0.14
-            }}
-          >
-            <Tooltip sticky>
-              <div style={{ fontSize: '11px', fontWeight: 700 }}>
-                Área con cobertura (radio máx. {Number(maxRadiusKm) || 10} km)
-              </div>
-            </Tooltip>
-          </Circle>
-        ) : null}
+        )}
 
         {/* Áreas sombreadas de Cobertura Pública (visibles para comerciantes y carrito) */}
         {visiblePublicCov.map(p => (
@@ -1149,13 +1163,26 @@ export default function CoverageMapCanvas(props) {
           </>
         )}
 
-        {/* Borrador de polígono en dibujo (etiquetas solo en lados >= 0.25 km) */}
+        {/* Borrador de polígono pin por pin (numerados, arrastrables y cierre en pin 1) */}
         {drawingPoints.length > 0 && (
           <>
-            <Polyline
-              positions={drawingPoints.map(pt => [pt.lat, pt.lng])}
-              pathOptions={{ color: '#2F81F7', weight: 2.5, dashArray: '5 5' }}
-            />
+            {drawingPoints.length >= 3 ? (
+              <Polygon
+                positions={drawingPoints.map(pt => [pt.lat, pt.lng])}
+                pathOptions={{
+                  color: drawingColor,
+                  weight: 2.5,
+                  dashArray: '6 5',
+                  fillColor: drawingColor,
+                  fillOpacity: 0.22
+                }}
+              />
+            ) : (
+              <Polyline
+                positions={drawingPoints.map(pt => [pt.lat, pt.lng])}
+                pathOptions={{ color: drawingColor, weight: 2.5, dashArray: '5 5' }}
+              />
+            )}
             {drawingPoints.length >= 2 && computePolygonMetrics(drawingPoints)?.segments
               .filter(seg => seg.distanceKm >= 0.25)
               .map((seg, i) => (
@@ -1166,9 +1193,37 @@ export default function CoverageMapCanvas(props) {
                   icon={makeMeasureBadge(`${seg.distanceKm} km`, '#1E293B')}
                 />
               ))}
-            {drawingPoints.map((pt, idx) => (
-              <Marker key={idx} position={[pt.lat, pt.lng]} icon={vertexIcon} />
-            ))}
+            {drawingPoints.map((pt, idx) => {
+              const canClose = idx === 0 && drawingPoints.length >= 3;
+              return (
+                <Marker
+                  key={`pin-${idx}`}
+                  position={[pt.lat, pt.lng]}
+                  draggable={true}
+                  icon={makeNumberedVertexPin(idx + 1, drawingColor, canClose)}
+                  eventHandlers={{
+                    dragend: (e) => {
+                      const p = e.target.getLatLng();
+                      if (onDrawingPointDrag) onDrawingPointDrag(idx, { lat: p.lat, lng: p.lng });
+                    },
+                    contextmenu: () => {
+                      if (onDrawingPointRemove) onDrawingPointRemove(idx);
+                    },
+                    click: () => {
+                      if (canClose && onCloseDrawing) onCloseDrawing();
+                    }
+                  }}
+                >
+                  <Tooltip direction="top" offset={[0, -10]}>
+                    <span style={{ fontSize: '10px', fontWeight: 700 }}>
+                      {canClose
+                        ? 'Toca el pin 1 para cerrar y sombrear'
+                        : `Pin ${idx + 1} · arrastra o clic derecho para quitar`}
+                    </span>
+                  </Tooltip>
+                </Marker>
+              );
+            })}
           </>
         )}
 

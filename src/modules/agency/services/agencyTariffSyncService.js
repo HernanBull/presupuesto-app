@@ -595,54 +595,27 @@ export function checkCustomerCoverageForAgency(agency, point, {
     };
   }
 
-  // 2. Si aún no hay polígonos ni anillos dibujados: validar ESTRICTAMENTE por radio máx. (max_radius_km)
-  //    Nunca devolver "Sí hay cobertura" si distanceKm > max_radius_km (ej. Acarigua o 14.96 km > 10 km).
+  // 2. Si aún no hay polígonos trazados con pines ni anillos: ser honestos — sin zonas definidas
+  //    NO se muestra cobertura falsa ni círculo genérico en ningún punto del mapa.
   if (activePolygons.length === 0 && !hasRings) {
-    if (distanceKm > maxKm) {
-      return {
-        checked: true,
-        hasMapConfig: false,
-        mode: 'radius_fallback',
-        inCoverage: false,
-        matchType: 'out_of_range',
-        label: `Fuera de alcance (${distanceKm} km > máx. ${maxKm} km)`,
-        zoneName: null,
-        distanceKm,
-        maxRadiusKm: maxKm,
-        nearestBaseName: nearestOrigin?.name || null,
-        motoPrice: null,
-        carPrice: null,
-        price: null,
-        priceBs: 0,
-        currency,
-        symbol,
-        estimatedMin: null
-      };
-    }
-
-    const baseFee = isCar ? Number(agency.car_base_fee || 4) : Number(agency.moto_base_fee || agency.base_fee || 0);
-    const baseKm = isCar ? Number(agency.car_base_km || 3) : Number(agency.moto_base_km || 3);
-    const perKm = isCar ? Number(agency.car_per_km || 1) : Number(agency.moto_per_km || 0.5);
-    const extraKm = Math.max(0, distanceKm - baseKm);
-    const computedPrice = Number((baseFee + extraKm * perKm).toFixed(2));
     return {
       checked: true,
       hasMapConfig: false,
-      mode: 'radius_fallback',
-      inCoverage: true,
-      matchType: 'radius_fallback',
-      label: `Dentro del radio máx. (${distanceKm} / ${maxKm} km)`,
-      zoneName: `Radio hasta ${maxKm} km`,
+      mode: 'unconfigured',
+      inCoverage: false,
+      matchType: 'unconfigured',
+      label: `Sin zonas de cobertura trazadas por ${agency.name}`,
+      zoneName: null,
       distanceKm,
       maxRadiusKm: maxKm,
       nearestBaseName: nearestOrigin?.name || null,
-      motoPrice: isCar ? agency.moto_base_fee : computedPrice,
-      carPrice: agency.car_enabled ? (isCar ? computedPrice : agency.car_base_fee) : null,
-      price: computedPrice,
-      priceBs: convertAgencyAmountToBs(computedPrice, agency),
+      motoPrice: null,
+      carPrice: null,
+      price: null,
+      priceBs: 0,
       currency,
       symbol,
-      estimatedMin: Math.max(12, Math.round(distanceKm * 4 + 10))
+      estimatedMin: null
     };
   }
 

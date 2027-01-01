@@ -53,9 +53,10 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     Array.isArray(agency?.coverage_polygons) ? agency.coverage_polygons : []
   );
 
-  // Áreas de cobertura pública sombreadas (visibles para comerciantes y filtro del carrito)
+  // Áreas de cobertura pública sombreadas (trazadas pin por pin — sin círculo verde)
   const [publicCoverage, setPublicCoverage] = useState(() => extractAgencyPublicCoverage(agency));
   const [publicCovDraft, setPublicCovDraft] = useState({ name: '', color: '#10B981' });
+  const [editingPublicCovId, setEditingPublicCovId] = useState(null);
 
   // Múltiples bases / puntos de reunión con colores y motorizados asignados
   const [bases, setBases] = useState(() => extractAgencyBases(agency));
@@ -504,7 +505,21 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
 
   const handleFinishPublicCoverage = () => {
     if (drawingPoints.length < 3) {
-      toast.error('Marca al menos 3 puntos en el mapa para sombrear tu área de cobertura.');
+      toast.error('Coloca al menos 3 pines en el mapa para cerrar y sombrear tu zona.');
+      return;
+    }
+    if (editingPublicCovId) {
+      const updatedName = publicCovDraft.name.trim() || 'Área de cobertura';
+      setPublicCoverage(prev => prev.map(a => (
+        a.id === editingPublicCovId
+          ? { ...a, name: updatedName, color: publicCovDraft.color || a.color || '#10B981', points: drawingPoints }
+          : a
+      )));
+      setEditingPublicCovId(null);
+      setDrawingPoints([]);
+      setPublicCovDraft({ name: '', color: '#10B981' });
+      setMapMode('explore');
+      toast.success(`Pines de "${updatedName}" actualizados. Pulsa GUARDAR COBERTURA.`);
       return;
     }
     const areaName = publicCovDraft.name.trim() || `Cobertura ${publicCoverage.length + 1}`;
@@ -520,6 +535,17 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setPublicCovDraft({ name: '', color: '#10B981' });
     setMapMode('explore');
     toast.success(`Área sombreada "${areaName}" creada. Pulsa GUARDAR COBERTURA para publicarla.`);
+  };
+
+  const handleEditPublicCoveragePins = (area) => {
+    setEditingPublicCovId(area.id);
+    setPublicCovDraft({ name: area.name || '', color: area.color || '#10B981' });
+    setDrawingPoints(Array.isArray(area.points) ? area.points.map(pt => ({ lat: Number(pt.lat), lng: Number(pt.lng) })) : []);
+    setMapMode('draw_public_coverage');
+    const m = computePolygonMetrics(area.points);
+    if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    toast('Arrastra los pines, agrega nuevos o clic derecho para quitar.');
   };
 
   const handleSave = async () => {
@@ -628,10 +654,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     const nextMode = (active && id !== 'explore') ? 'explore' : id;
                     setMapMode(nextMode);
                     if (nextMode === 'quote') { setQuoteMode('hub'); setPickupPoint(null); }
-                    if (nextMode !== 'draw' && nextMode !== 'draw_public_coverage') setDrawingPoints([]);
+                    if (nextMode !== 'draw' && nextMode !== 'draw_public_coverage') {
+                      setDrawingPoints([]);
+                      setEditingPublicCovId(null);
+                    }
                     if (nextMode === 'draw_public_coverage') {
                       setDrawingPoints([]);
-                      toast('Marca los bordes de tu zona real de cobertura para sombrearla al comerciante.');
+                      setEditingPublicCovId(null);
+                      toast('Coloca pines en el borde de tu zona real. Toca el pin 1 para cerrarla.');
                     }
                     if (nextMode === 'add_base') toast('Elige nombre y color, luego toca el mapa para fijar el puntero.');
                   }}
@@ -865,7 +895,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </span>
             <button
               type="button"
-              onClick={() => { setMapMode('explore'); setDrawingPoints([]); }}
+              onClick={() => { setMapMode('explore'); setDrawingPoints([]); setEditingPublicCovId(null); }}
               className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
             >
               <Lock size={12} /> Terminar y Bloquear
@@ -917,12 +947,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         )}
 
-        {/* Barra contextual para trazar Cobertura Pública Sombreada (comerciantes y carrito) */}
+        {/* Barra contextual para trazar o editar Cobertura Pública con pines */}
         {mapMode === 'draw_public_coverage' && (
           <div className="border border-emerald-500/40 bg-emerald-500/10 rounded-xl p-3 space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <div className="sm:col-span-5">
-                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Nombre del área sombreada</label>
+              <div className="sm:col-span-4">
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${muted}`}>
+                  {editingPublicCovId ? 'Editando área sombreada' : 'Nombre del área sombreada'}
+                </label>
                 <input
                   type="text"
                   placeholder="Ej. Cagua y Santa Cruz, Todo Turmero..."
@@ -931,7 +963,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   className={`w-full px-3 py-2 rounded-lg border text-xs ${input}`}
                 />
               </div>
-              <div className="sm:col-span-3 flex items-center gap-1.5 pb-1">
+              <div className="sm:col-span-3 flex items-center gap-1.5 pb-1.5">
                 <span className={`text-[10px] font-bold uppercase ${muted}`}>Color:</span>
                 {['#10B981', '#2F81F7', '#0891B2', '#7C3AED', '#D97706'].map(hex => (
                   <button
@@ -947,21 +979,36 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                 type="button"
                 onClick={() => setDrawingPoints(p => p.slice(0, -1))}
                 disabled={drawingPoints.length === 0}
-                className={`sm:col-span-2 px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}
+                className={`sm:col-span-2 px-2.5 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${card}`}
               >
                 <Undo2 size={13} /> Atrás ({drawingPoints.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawingPoints([])}
+                disabled={drawingPoints.length === 0}
+                className={`sm:col-span-1 px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center cursor-pointer disabled:opacity-40 ${card}`}
+                title="Limpiar todos los pines"
+              >
+                <Trash2 size={13} />
               </button>
               <button
                 type="button"
                 onClick={handleFinishPublicCoverage}
                 className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
               >
-                Cerrar Área
+                {editingPublicCovId ? 'Actualizar' : 'Cerrar Área'}
               </button>
             </div>
-            <p className={`text-[11px] ${muted}`}>
-              🛡️ Todo lo que quede <b>dentro</b> de este sombreado aparecerá como <b>Sí hay cobertura</b> en el mapa del comerciante y en el carrito de sus clientes. Lo que quede fuera dirá <b>Fuera de cobertura</b>.
-            </p>
+            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${muted}`}>
+              <span>
+                📍 Coloca pines numerados en las esquinas de tu zona · <b>arrastra</b> cualquier pin para ajustar · <b>clic derecho</b> lo borra · <b>toca el pin 1</b> para cerrar.
+              </span>
+              {drawingPoints.length >= 3 && (() => {
+                const m = computePolygonMetrics(drawingPoints);
+                return m ? <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">Área: {m.areaKm2} km² · Perím: {m.perimeterKm} km</span> : null;
+              })()}
+            </div>
           </div>
         )}
 
@@ -1109,8 +1156,14 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           selectedPolygonId={selectedPolygonId}
           focusCenter={focusCenter}
           pricingMode={pricingMode}
-          publicCoverage={publicCoverage}
-          showMaxRadiusFallback={true}
+          publicCoverage={publicCoverage.filter(a => a.id !== editingPublicCovId)}
+          drawingColor={mapMode === 'draw_public_coverage' ? (publicCovDraft.color || '#10B981') : (zoneDraft.color || '#2F81F7')}
+          onDrawingPointDrag={(idx, pt) => setDrawingPoints(prev => prev.map((p, i) => (i === idx ? pt : p)))}
+          onDrawingPointRemove={(idx) => setDrawingPoints(prev => prev.filter((_, i) => i !== idx))}
+          onCloseDrawing={() => {
+            if (mapMode === 'draw_public_coverage') handleFinishPublicCoverage();
+            else if (mapMode === 'draw') handleFinishPolygon();
+          }}
           mapMode={mapMode}
           isDark={isDark}
           onMapClick={handleMapClick}
@@ -1446,31 +1499,19 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-xl border ${sub}`}>
-              <span className={muted}>Radio máx. (km):</span>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                step="0.5"
-                value={maxRadiusKm}
-                onChange={e => setMaxRadiusKm(Math.max(1, Number(e.target.value) || 10))}
-                className={`w-16 px-1.5 py-0.5 rounded border text-xs font-mono font-bold text-center ${input}`}
-              />
-            </label>
             <button
               type="button"
-              onClick={() => { setMapMode('draw_public_coverage'); setDrawingPoints([]); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onClick={() => { setEditingPublicCovId(null); setPublicCovDraft({ name: '', color: '#10B981' }); setMapMode('draw_public_coverage'); setDrawingPoints([]); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus size={14} /> Sombrear área en mapa
+              <Plus size={14} /> Marcar zona con pines
             </button>
           </div>
         </div>
 
         {publicCoverage.length === 0 ? (
           <div className={`border border-dashed rounded-xl p-4 text-xs text-center ${sub} ${muted}`}>
-            Aún no has sombreado un área exacta. Mientras tanto, el mapa del comerciante y el carrito validan estrictamente un <b>radio máximo de {maxRadiusKm} km</b> desde tu base (cualquier punto más lejano sale como <b>Fuera de cobertura</b>).
+            Aún no has marcado ninguna zona con pines. Pulsa <b>Marcar zona con pines</b> y señala las esquinas reales donde sí haces delivery (sin círculos genéricos).
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -1488,11 +1529,19 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   <div className="min-w-0">
                     <p className="font-bold truncate">{area.name}</p>
                     <p className={`text-[10px] ${muted}`}>
-                      {area.visible !== false ? 'Visible a comerciantes' : 'Oculta'} · {area.points.length} puntos
+                      {area.visible !== false ? 'Visible a comerciantes' : 'Oculta'} · {area.points.length} pines
                     </p>
                   </div>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleEditPublicCoveragePins(area)}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${card} text-blue-500`}
+                    title="Editar pines de esta zona"
+                  >
+                    Editar
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
