@@ -58,13 +58,13 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
     };
   }, [agency?.id]);
 
-  // Heartbeat silencioso cada 30s para que los repartidores vean "En línea" en la Mini App
+  // Heartbeat silencioso cada 60s para que los repartidores vean "En línea" sin saturar el servidor
   useEffect(() => {
     if (!agency?.id) return undefined;
     sendAgencyHeartbeat(agency.id);
     const t = setInterval(() => {
       if (!document.hidden) sendAgencyHeartbeat(agency.id);
-    }, 30000);
+    }, 60000);
     return () => clearInterval(t);
   }, [agency?.id]);
 

@@ -20,6 +20,12 @@ import {
 } from '../services/agencyService';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { uploadBlobToSignedUrl } from '../components/DriverChatComposer';
+import {
+  getCachedThread,
+  setCachedThread,
+  mergeThreadReplies,
+  purgeTicketCache
+} from '../services/chatCacheService';
 
 const TYPE_META = {
   help: {
@@ -115,8 +121,15 @@ export default function AgencyDriverInboxPage() {
           const mid = payload?.new?.message_id;
           if (mid && openChatId === mid) {
             try {
-              const t = await fetchAgencyThread(agency.id, mid);
-              setThreadMap(prev => ({ ...prev, [mid]: t.replies || [] }));
+              const cached = getCachedThread(mid);
+              const t = await fetchAgencyThread(agency.id, mid, cached?.lastCreatedAt || null);
+              if (Array.isArray(t.replies) && t.replies.length > 0) {
+                setThreadMap(prev => {
+                  const merged = mergeThreadReplies(prev[mid] || cached?.replies || [], t.replies);
+                  setCachedThread(mid, merged);
+                  return { ...prev, [mid]: merged };
+                });
+              }
             } catch {}
           }
         }
@@ -175,6 +188,7 @@ export default function AgencyDriverInboxPage() {
         return next;
       });
       if (nextStatus === 'resolved') {
+        purgeTicketCache(msg.id, threadMap[msg.id] || []).catch(() => {});
         setThreadMap(prev => ({ ...prev, [msg.id]: [] }));
         setOpenChatId(cur => (cur === msg.id ? null : cur));
       }
@@ -219,12 +233,24 @@ export default function AgencyDriverInboxPage() {
       return;
     }
     setOpenChatId(msg.id);
-    setThreadLoadingId(msg.id);
+    if (msg.status === 'resolved') {
+      setThreadMap(prev => ({ ...prev, [msg.id]: [] }));
+      return;
+    }
+    const cached = getCachedThread(msg.id);
+    if (cached?.replies?.length) {
+      setThreadMap(prev => ({ ...prev, [msg.id]: cached.replies }));
+    } else {
+      setThreadLoadingId(msg.id);
+    }
     try {
-      const res = await fetchAgencyThread(agency.id, msg.id);
-      setThreadMap(prev => ({ ...prev, [msg.id]: res.replies || [] }));
+      const after = cached?.lastCreatedAt || null;
+      const res = await fetchAgencyThread(agency.id, msg.id, after);
+      const merged = after ? mergeThreadReplies(cached?.replies || [], res.replies || []) : (res.replies || []);
+      setThreadMap(prev => ({ ...prev, [msg.id]: merged }));
+      setCachedThread(msg.id, merged);
     } catch (e) {
-      toast.error(e.message || 'No se pudo abrir el chat.');
+      if (!cached?.replies?.length) toast.error(e.message || 'No se pudo abrir el chat.');
     } finally {
       setThreadLoadingId('');
     }
@@ -232,10 +258,15 @@ export default function AgencyDriverInboxPage() {
 
   const applyReplyToState = (msg, res, previewText, nextStatus) => {
     if (nextStatus === 'resolved') {
+      purgeTicketCache(msg.id, threadMap[msg.id] || []).catch(() => {});
       setThreadMap(prev => ({ ...prev, [msg.id]: [] }));
       setOpenChatId(cur => (cur === msg.id ? null : cur));
     } else if (res.reply) {
-      setThreadMap(prev => ({ ...prev, [msg.id]: [...(prev[msg.id] || []), res.reply] }));
+      setThreadMap(prev => {
+        const merged = mergeThreadReplies(prev[msg.id] || [], [res.reply]);
+        setCachedThread(msg.id, merged);
+        return { ...prev, [msg.id]: merged };
+      });
     }
     setMessages(prev => {
       const next = prev.map(x => (x.id === msg.id ? {

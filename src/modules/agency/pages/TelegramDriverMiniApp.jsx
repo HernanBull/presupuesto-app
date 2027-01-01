@@ -10,6 +10,14 @@ import { supabase } from '../../../supabaseClient';
 import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
+import {
+  getCachedChatList,
+  setCachedChatList,
+  getCachedThread,
+  setCachedThread,
+  mergeThreadReplies,
+  purgeTicketCache
+} from '../services/chatCacheService';
 
 const SESSION_STORAGE_KEY = 'axon_tg_driver_session';
 const DESKTOP_PLATFORMS = new Set(['tdesktop', 'macos', 'web', 'weba', 'webk', 'unigram']);
@@ -533,71 +541,107 @@ export default function TelegramDriverMiniApp() {
     }
   };
 
+  const cacheScope = driver?.id || tgUser?.id || '';
+
   const loadMyMessages = useCallback(async () => {
     if (!initData || !sessionToken || !registered) return;
-    setMsgLoading(true);
+    if (cacheScope) {
+      const cached = getCachedChatList(cacheScope);
+      if (cached?.items?.length) {
+        setMyMessages(prev => (prev.length === 0 ? cached.items : prev));
+        if (cached.supportPresence) setSupportPresence(prev => prev || cached.supportPresence);
+      }
+    }
+    setMsgLoading(prev => (myMessages.length === 0 ? true : prev));
     try {
       const res = await invokeApi('list_my_messages');
-      setMyMessages(res.items || []);
+      const items = res.items || [];
+      setMyMessages(items);
       setUnreadMessagesCount(Number(res.totalUnread || 0));
       if (res.supportPresence) setSupportPresence(res.supportPresence);
+      if (cacheScope) setCachedChatList(cacheScope, items, { supportPresence: res.supportPresence || null });
     } catch {}
     finally {
       setMsgLoading(false);
     }
-  }, [initData, sessionToken, registered, invokeApi]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initData, sessionToken, registered, invokeApi, cacheScope]);
 
-  const openThread = useCallback(async (msg) => {
+  const openThread = useCallback(async (msg, forceFull = false) => {
     setActiveThreadMsg(msg);
     setNewChatOpen(false);
-    setThreadBusy(true);
+    const cached = !forceFull ? getCachedThread(msg.id) : null;
+    if (cached?.replies?.length) {
+      setThreadReplies(cached.replies);
+    } else {
+      setThreadReplies([]);
+    }
+    // Si el ticket ya está resuelto y tiene resumen en caché, no gastar petición
+    if (msg.status === 'resolved' && msg.resolution_summary && !forceFull) {
+      purgeTicketCache(msg.id, cached?.replies || []).catch(() => {});
+      return;
+    }
+    setThreadBusy(!cached?.replies?.length);
     try {
-      const res = await invokeApi('get_thread', { messageId: msg.id });
-      setThreadReplies(res.replies || []);
-      if (res.message) setActiveThreadMsg(res.message);
+      const after = (!forceFull && cached?.lastCreatedAt) ? cached.lastCreatedAt : null;
+      const res = await invokeApi('get_thread', { messageId: msg.id, ...(after ? { after } : {}) });
+      if (res.message?.status === 'resolved') {
+        setThreadReplies([]);
+        setActiveThreadMsg(res.message);
+        purgeTicketCache(msg.id, cached?.replies || []).catch(() => {});
+      } else {
+        const merged = after ? mergeThreadReplies(cached?.replies || [], res.replies || []) : (res.replies || []);
+        setThreadReplies(merged);
+        setCachedThread(msg.id, merged);
+        if (res.message) setActiveThreadMsg(res.message);
+      }
       if (res.supportPresence) setSupportPresence(res.supportPresence);
       setMyMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, unread_count: 0 } : m)));
       setUnreadMessagesCount(prev => Math.max(0, prev - Number(msg.unread_count || 0)));
     } catch (e) {
-      toast.error(e.message || 'No se pudo cargar la conversación.');
+      if (!cached?.replies?.length) toast.error(e.message || 'No se pudo cargar la conversación.');
     } finally {
       setThreadBusy(false);
     }
   }, [invokeApi]);
 
-  // Refrescar lista de mensajes y conteo de no leídos al desbloquear o cambiar a Mensajes
+  // Carga inicial única al desbloquear + smart polling cada 45s SOLO en pestaña Mensajes visible
   useEffect(() => {
     if (!sessionToken || !registered) return;
     loadMyMessages();
-    const t = setInterval(loadMyMessages, 15000);
-    return () => clearInterval(t);
   }, [sessionToken, registered, loadMyMessages]);
 
-  // Refresco en vivo del hilo abierto cada 10s (preserva media_url para NO cortar audios en reproducción)
+  useEffect(() => {
+    if (!sessionToken || !registered || tab !== 'help' || activeThreadMsg?.id) return;
+    const t = setInterval(() => {
+      if (!document.hidden) loadMyMessages();
+    }, 45000);
+    return () => clearInterval(t);
+  }, [sessionToken, registered, tab, activeThreadMsg?.id, loadMyMessages]);
+
+  // Refresco incremental (delta "after") cada 20s SOLO si el hilo está abierto, visible y NO resuelto
   useEffect(() => {
     if (tab !== 'help' || !activeThreadMsg?.id || !sessionToken) return;
-    const t = setInterval(async () => {
+    if (activeThreadMsg.status === 'resolved') return;
+    const syncDelta = async () => {
+      if (document.hidden) return;
       try {
-        const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
-        const incoming = Array.isArray(res.replies) ? res.replies : [];
-        setThreadReplies(prev => {
-          const prevById = new Map(prev.map(x => [String(x.id), x]));
-          const merged = incoming.map(item => {
-            const old = prevById.get(String(item.id));
-            if (old && old.media_path && old.media_path === item.media_path && old.media_url && !item.media_deleted) {
-              return { ...item, media_url: old.media_url };
-            }
-            return item;
+        const cached = getCachedThread(activeThreadMsg.id);
+        const after = cached?.lastCreatedAt || null;
+        const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id, ...(after ? { after } : {}) });
+        if (res.message?.status === 'resolved') {
+          setThreadReplies([]);
+          setActiveThreadMsg(res.message);
+          purgeTicketCache(activeThreadMsg.id, cached?.replies || []).catch(() => {});
+          return;
+        }
+        if (Array.isArray(res.replies) && res.replies.length > 0) {
+          setThreadReplies(prev => {
+            const merged = mergeThreadReplies(prev, res.replies);
+            setCachedThread(activeThreadMsg.id, merged);
+            return merged;
           });
-          const sameLen = merged.length === prev.length;
-          const sameContent = sameLen && merged.every((m, idx) =>
-            String(m.id) === String(prev[idx].id) &&
-            m.body === prev[idx].body &&
-            Boolean(m.media_deleted) === Boolean(prev[idx].media_deleted) &&
-            m.media_path === prev[idx].media_path
-          );
-          return sameContent ? prev : merged;
-        });
+        }
         if (res.message) {
           setActiveThreadMsg(prev => (
             prev &&
@@ -610,16 +654,28 @@ export default function TelegramDriverMiniApp() {
         }
         if (res.supportPresence) setSupportPresence(res.supportPresence);
       } catch {}
-    }, 10000);
-    return () => clearInterval(t);
-  }, [tab, activeThreadMsg?.id, sessionToken, invokeApi]);
+    };
+    const t = setInterval(syncDelta, 20000);
+    const onVis = () => { if (!document.hidden) syncDelta(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [tab, activeThreadMsg?.id, activeThreadMsg?.status, sessionToken, invokeApi]);
 
   const handleSendDriverText = async (textBody) => {
     if (!activeThreadMsg?.id) return;
     setThreadBusy(true);
     try {
       const res = await invokeApi('send_thread_reply', { messageId: activeThreadMsg.id, body: textBody });
-      if (res.reply) setThreadReplies(prev => [...prev, res.reply]);
+      if (res.reply) {
+        setThreadReplies(prev => {
+          const next = mergeThreadReplies(prev, [res.reply]);
+          setCachedThread(activeThreadMsg.id, next);
+          return next;
+        });
+      }
     } finally {
       setThreadBusy(false);
     }
@@ -639,7 +695,13 @@ export default function TelegramDriverMiniApp() {
         media_mime: up.mime,
         media_duration_sec: durationSec
       });
-      if (res.reply) setThreadReplies(prev => [...prev, res.reply]);
+      if (res.reply) {
+        setThreadReplies(prev => {
+          const next = mergeThreadReplies(prev, [res.reply]);
+          setCachedThread(activeThreadMsg.id, next);
+          return next;
+        });
+      }
     } finally {
       setThreadBusy(false);
     }
@@ -1211,7 +1273,7 @@ export default function TelegramDriverMiniApp() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => openThread(activeThreadMsg)}
+                    onClick={() => openThread(activeThreadMsg, true)}
                     className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
                     title="Actualizar chat"
                   >

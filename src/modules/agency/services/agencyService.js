@@ -583,9 +583,9 @@ export async function resetDriverPinByAdmin(driverId) {
   return data;
 }
 
-export async function fetchAgencyThread(agencyId, messageId) {
+export async function fetchAgencyThread(agencyId, messageId, after = null) {
   const { data, error } = await supabase.functions.invoke('telegram-bot', {
-    body: { type: 'agency_get_thread', agencyId, messageId }
+    body: { type: 'agency_get_thread', agencyId, messageId, after: after || undefined }
   });
   if (error) throw new Error(error.message || 'No se pudo cargar el chat.');
   if (data?.success === false) throw new Error(data.error || 'No se pudo cargar el chat.');

@@ -1,15 +1,41 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Play, Pause, X, Mic, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { fmtAudioDuration } from './DriverChatComposer';
+import { getCachedMediaObjectUrl } from '../services/chatCacheService';
 
-// Caché local de audios en Blob indexada por media_path (nunca se corta si cambia el token de URL)
-const audioBlobCache = new Map();
 let activeAudioEl = null;
+
+function CachedImageBubble({ src, mediaPath, onOpen }) {
+  const [imgSrc, setImgSrc] = useState(src || '');
+  useEffect(() => {
+    let alive = true;
+    getCachedMediaObjectUrl(mediaPath, src).then(url => {
+      if (alive && url) setImgSrc(url);
+    });
+    return () => { alive = false; };
+  }, [mediaPath, src]);
+
+  if (!imgSrc) {
+    return (
+      <div className="flex items-center gap-1.5 text-[11px] opacity-75">
+        <ImageIcon size={14} /> Cargando foto…
+      </div>
+    );
+  }
+  return (
+    <img
+      src={imgSrc}
+      alt="Foto adjunta"
+      onClick={() => onOpen(imgSrc)}
+      className="max-h-56 w-auto rounded-xl object-cover cursor-pointer border border-white/15"
+    />
+  );
+}
 
 function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
   const cacheKey = mediaPath || src;
   const audioRef = useRef(null);
-  const [blobSrc, setBlobSrc] = useState(() => (cacheKey && audioBlobCache.get(cacheKey)) || '');
+  const [blobSrc, setBlobSrc] = useState('');
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -17,15 +43,22 @@ function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
   const [duration, setDuration] = useState(Number(durationSec) || 0);
   const [rate, setRate] = useState(1);
 
-  // Sincronizar con caché en caso de que cambie de mensaje (NO cuando cambia solo el token de src)
+  // Al cambiar de mensaje, resetear estado (NO cuando cambia solo el token de src)
   useEffect(() => {
-    const cached = cacheKey ? audioBlobCache.get(cacheKey) : '';
-    if (cached) setBlobSrc(cached);
+    let alive = true;
+    setBlobSrc('');
     setPlaying(false);
     setCurrent(0);
     setLoadError(false);
     setDuration(Number(durationSec) || 0);
-  }, [cacheKey, durationSec]);
+    if (mediaPath) {
+      // Precargar silenciosamente si ya está en Cache API local (0 peticiones de red)
+      getCachedMediaObjectUrl(mediaPath, '').then(hit => {
+        if (alive && hit) setBlobSrc(hit);
+      });
+    }
+    return () => { alive = false; };
+  }, [cacheKey, mediaPath, durationSec]);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -66,20 +99,11 @@ function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
 
   const ensureBlobLoaded = async () => {
     if (blobSrc) return blobSrc;
-    if (cacheKey && audioBlobCache.has(cacheKey)) {
-      const existing = audioBlobCache.get(cacheKey);
-      setBlobSrc(existing);
-      return existing;
-    }
     setLoadingAudio(true);
     setLoadError(false);
     try {
-      const res = await fetch(src, { cache: 'force-cache' });
-      if (!res.ok) throw new Error('Audio no disponible');
-      const blob = await res.blob();
-      if (!blob || blob.size < 100) throw new Error('Audio vacío');
-      const objUrl = URL.createObjectURL(blob);
-      if (cacheKey) audioBlobCache.set(cacheKey, objUrl);
+      const objUrl = await getCachedMediaObjectUrl(mediaPath, src);
+      if (!objUrl) throw new Error('Audio no disponible');
       setBlobSrc(objUrl);
       return objUrl;
     } catch {
@@ -260,12 +284,11 @@ export default function DriverChatThread({
                   <div className="flex items-center gap-1.5 text-[11px] opacity-75 italic">
                     <ImageIcon size={13} /> Foto eliminada al resolver · resumen guardado
                   </div>
-                ) : r.media_url ? (
-                  <img
+                ) : (r.media_url || r.media_path) ? (
+                  <CachedImageBubble
                     src={r.media_url}
-                    alt="Foto adjunta"
-                    onClick={() => setLightboxUrl(r.media_url)}
-                    className="max-h-56 w-auto rounded-xl object-cover cursor-pointer border border-white/15"
+                    mediaPath={r.media_path}
+                    onOpen={setLightboxUrl}
                   />
                 ) : (
                   <div className="flex items-center gap-1.5 text-[11px] opacity-75">

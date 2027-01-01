@@ -4866,13 +4866,18 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
     const meta = agency?.working_hours?.driver_inbox_meta?.[messageId] || {};
     const mergedParent = { ...meta, ...parent };
-    const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
-    await markThreadRead(agencyId, messageId, 'driver', agency, supabase);
+    const afterIso = payload.after ? String(payload.after).trim() : null;
+    const thread = await readThreadReplies(agencyId, messageId, agency, supabase, afterIso);
+    if (!afterIso || thread.replies.length > 0) {
+      await markThreadRead(agencyId, messageId, 'driver', agency, supabase);
+    }
     const supportPresence = computeSupportPresence(agency, mergedParent.assigned_to_id || null, mergedParent.assigned_to_name || null);
     return jsonRes({
       success: true,
       message: mergedParent,
       replies: thread.replies,
+      delta: Boolean(afterIso),
+      unchanged: Boolean(afterIso && thread.replies.length === 0),
       storageMode: thread.mode,
       supportPresence
     });
@@ -5463,16 +5468,17 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
   return { items: merged, totalUnread };
 }
 
-async function readThreadReplies(agencyId: string, messageId: string, agency: any, supabase: any) {
+async function readThreadReplies(agencyId: string, messageId: string, agency: any, supabase: any, afterIso: string | null = null) {
   const byId = new Map<string, any>();
   let mode = 'table';
 
-  const { data, error } = await supabase
+  let q = supabase
     .from('delivery_driver_message_replies')
     .select('*')
     .eq('message_id', messageId)
-    .eq('agency_id', agencyId)
-    .order('created_at', { ascending: true });
+    .eq('agency_id', agencyId);
+  if (afterIso) q = q.gt('created_at', afterIso);
+  const { data, error } = await q.order('created_at', { ascending: true });
 
   if (!error && Array.isArray(data)) {
     data.forEach(r => byId.set(String(r.id), r));
@@ -5480,16 +5486,23 @@ async function readThreadReplies(agencyId: string, messageId: string, agency: an
     mode = 'agency_fallback';
   }
 
+  // Fusionar posibles respuestas antiguas guardadas en working_hours.driver_inbox[].thread
   const list = await readFallbackInboxList(agencyId, agency, supabase);
   const parent = list.find((m: any) => String(m.id) === String(messageId));
   const th = Array.isArray(parent?.thread) ? parent.thread : [];
+  const afterMs = afterIso ? new Date(afterIso).getTime() : 0;
   th.forEach((r: any) => {
+    if (afterIso && new Date(r.created_at || 0).getTime() <= afterMs) return;
     if (!byId.has(String(r.id))) byId.set(String(r.id), r);
   });
 
   const merged = Array.from(byId.values()).sort(
     (a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()
   );
+  // Si no hay mensajes nuevos en modo delta, NO tocar Storage ni volver a firmar URLs
+  if (afterIso && merged.length === 0) {
+    return { mode, replies: [] };
+  }
   return { mode, replies: await attachSignedUrls(merged, supabase) };
 }
 
@@ -5595,9 +5608,18 @@ async function handleAgencyGetThread(req: Request, body: any, supabase: any) {
   if (!auth.ok) return jsonRes({ success: false, error: auth.error }, auth.status || 403);
 
   const { data: agency } = await supabase.from('delivery_agencies').select('id, name, working_hours').eq('id', agencyId).maybeSingle();
-  const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
-  await markThreadRead(agencyId, messageId, 'agency', agency, supabase);
-  return jsonRes({ success: true, replies: thread.replies, storageMode: thread.mode });
+  const afterIso = body?.after ? String(body.after).trim() : null;
+  const thread = await readThreadReplies(agencyId, messageId, agency, supabase, afterIso);
+  if (!afterIso || thread.replies.length > 0) {
+    await markThreadRead(agencyId, messageId, 'agency', agency, supabase);
+  }
+  return jsonRes({
+    success: true,
+    replies: thread.replies,
+    delta: Boolean(afterIso),
+    unchanged: Boolean(afterIso && thread.replies.length === 0),
+    storageMode: thread.mode
+  });
 }
 
 async function handleAgencyCreateMediaUpload(req: Request, body: any, supabase: any) {
@@ -5799,7 +5821,7 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
 function computeSupportPresence(agency: any, assignedToId: string | null, assignedToName: string | null) {
   const now = Date.now();
   const sups = agency?.working_hours?.support_presence?.supervisors || {};
-  const ONLINE_WINDOW_MS = 75 * 1000;
+  const ONLINE_WINDOW_MS = 120 * 1000;
   const onlineList = Object.entries(sups)
     .map(([id, s]: [string, any]) => ({
       id,
