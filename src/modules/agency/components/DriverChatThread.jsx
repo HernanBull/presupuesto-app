@@ -32,7 +32,7 @@ function CachedImageBubble({ src, mediaPath, onOpen }) {
   );
 }
 
-function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
+function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark, onRequestFreshUrls }) {
   const cacheKey = mediaPath || src;
   const audioRef = useRef(null);
   const [blobSrc, setBlobSrc] = useState('');
@@ -102,7 +102,14 @@ function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark }) {
     setLoadingAudio(true);
     setLoadError(false);
     try {
-      const objUrl = await getCachedMediaObjectUrl(mediaPath, src);
+      let objUrl = await getCachedMediaObjectUrl(mediaPath, src);
+      // Si no estaba en caché ni teníamos URL firmada vigente, pedir firma fresca una sola vez
+      if (!objUrl && onRequestFreshUrls) {
+        const freshUrl = await onRequestFreshUrls(mediaPath);
+        if (freshUrl) {
+          objUrl = await getCachedMediaObjectUrl(mediaPath, freshUrl);
+        }
+      }
       if (!objUrl) throw new Error('Audio no disponible');
       setBlobSrc(objUrl);
       return objUrl;
@@ -222,7 +229,8 @@ export default function DriverChatThread({
   replies = [],
   viewerRole = 'driver', // 'driver' | 'supervisor'
   isDark = true,
-  initialMessage = null
+  initialMessage = null,
+  onRequestFreshUrls = null
 }) {
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const endRef = useRef(null);
@@ -302,13 +310,14 @@ export default function DriverChatThread({
                   <div className="flex items-center gap-1.5 text-[11px] opacity-75 italic">
                     <Mic size={13} /> Audio eliminado al resolver · resumen guardado
                   </div>
-                ) : r.media_url ? (
+                ) : (r.media_url || r.media_path) ? (
                   <AudioBubblePlayer
                     src={r.media_url}
                     mediaPath={r.media_path}
                     durationSec={r.media_duration_sec}
                     isMine={isMine}
                     isDark={isDark}
+                    onRequestFreshUrls={onRequestFreshUrls}
                   />
                 ) : (
                   <div className="flex items-center gap-1.5 text-[11px] opacity-75">

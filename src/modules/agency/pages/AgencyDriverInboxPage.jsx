@@ -24,7 +24,8 @@ import {
   getCachedThread,
   setCachedThread,
   mergeThreadReplies,
-  purgeTicketCache
+  purgeTicketCache,
+  hasUncachedMedia
 } from '../services/chatCacheService';
 
 const TYPE_META = {
@@ -244,7 +245,8 @@ export default function AgencyDriverInboxPage() {
       setThreadLoadingId(msg.id);
     }
     try {
-      const after = cached?.lastCreatedAt || null;
+      const needFull = cached?.replies?.length ? await hasUncachedMedia(cached.replies) : true;
+      const after = (!needFull && cached?.lastCreatedAt) ? cached.lastCreatedAt : null;
       const res = await fetchAgencyThread(agency.id, msg.id, after);
       const merged = after ? mergeThreadReplies(cached?.replies || [], res.replies || []) : (res.replies || []);
       setThreadMap(prev => ({ ...prev, [msg.id]: merged }));
@@ -253,6 +255,19 @@ export default function AgencyDriverInboxPage() {
       if (!cached?.replies?.length) toast.error(e.message || 'No se pudo abrir el chat.');
     } finally {
       setThreadLoadingId('');
+    }
+  };
+
+  const refreshSignedMediaUrl = async (msgId, mediaPath) => {
+    try {
+      const res = await fetchAgencyThread(agency.id, msgId, null);
+      const list = Array.isArray(res.replies) ? res.replies : [];
+      setThreadMap(prev => ({ ...prev, [msgId]: list }));
+      setCachedThread(msgId, list);
+      const hit = list.find(r => r.media_path === mediaPath);
+      return hit?.media_url || '';
+    } catch {
+      return '';
     }
   };
 
@@ -577,6 +592,7 @@ export default function AgencyDriverInboxPage() {
                         viewerRole="supervisor"
                         isDark={isDark}
                         initialMessage={msg}
+                        onRequestFreshUrls={(mp) => refreshSignedMediaUrl(msg.id, mp)}
                       />
                     )}
                     {msg.status === 'resolved' ? (

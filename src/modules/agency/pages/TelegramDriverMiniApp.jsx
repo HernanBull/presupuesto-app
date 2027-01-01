@@ -16,7 +16,8 @@ import {
   getCachedThread,
   setCachedThread,
   mergeThreadReplies,
-  purgeTicketCache
+  purgeTicketCache,
+  hasUncachedMedia
 } from '../services/chatCacheService';
 
 const SESSION_STORAGE_KEY = 'axon_tg_driver_session';
@@ -583,7 +584,8 @@ export default function TelegramDriverMiniApp() {
     }
     setThreadBusy(!cached?.replies?.length);
     try {
-      const after = (!forceFull && cached?.lastCreatedAt) ? cached.lastCreatedAt : null;
+      const needFull = forceFull || !cached?.replies?.length ? true : await hasUncachedMedia(cached.replies);
+      const after = (!needFull && cached?.lastCreatedAt) ? cached.lastCreatedAt : null;
       const res = await invokeApi('get_thread', { messageId: msg.id, ...(after ? { after } : {}) });
       if (res.message?.status === 'resolved') {
         setThreadReplies([]);
@@ -1293,6 +1295,17 @@ export default function TelegramDriverMiniApp() {
                     viewerRole="driver"
                     isDark={isDark}
                     initialMessage={activeThreadMsg}
+                    onRequestFreshUrls={async (mp) => {
+                      try {
+                        const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
+                        const list = Array.isArray(res.replies) ? res.replies : [];
+                        setThreadReplies(list);
+                        setCachedThread(activeThreadMsg.id, list);
+                        return list.find(r => r.media_path === mp)?.media_url || '';
+                      } catch {
+                        return '';
+                      }
+                    }}
                   />
                 </div>
 

@@ -155,6 +155,28 @@ export async function getCachedMediaObjectUrl(mediaPath, remoteUrl = '') {
   }
 }
 
+export async function hasMediaInCache(mediaPath) {
+  const key = mediaPath || '';
+  if (!key) return false;
+  if (ramMediaUrls.has(key)) return true;
+  const cacheUrl = normalizeMediaCacheKey(key);
+  if (cacheUrl && typeof window !== 'undefined' && 'caches' in window) {
+    try {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+      const hit = await cache.match(cacheUrl);
+      return Boolean(hit);
+    } catch {}
+  }
+  return false;
+}
+
+export async function hasUncachedMedia(replies = []) {
+  const pending = (replies || []).filter(r => r && !r.media_deleted && r.media_path && (r.media_type === 'image' || r.media_type === 'audio'));
+  if (pending.length === 0) return false;
+  const checks = await Promise.all(pending.map(r => hasMediaInCache(r.media_path)));
+  return checks.some(ok => !ok);
+}
+
 async function trimMediaCache(cache) {
   try {
     const keys = await cache.keys();
