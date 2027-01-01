@@ -5370,7 +5370,8 @@ async function handleUpdateDriverMessageStatus(req: Request, body: any, supabase
   let extraPatch: any = {};
 
   if (nextStatus === 'resolved') {
-    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, actor, supabase);
+    const closingNote = String(body?.closingNote || '').trim();
+    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, actor, supabase, closingNote);
     extraPatch = {
       resolution_summary: cleanup.summary,
       media_cleaned_at: cleanup.cleanedAt,
@@ -5764,7 +5765,7 @@ async function handleAgencySendThreadReply(req: Request, body: any, supabase: an
   if (nextStatus === 'resolved') {
     corePatch.resolved_at = nowIso;
     corePatch.resolved_by = senderLabel;
-    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, senderLabel, supabase);
+    const cleanup = await buildResolutionSummaryAndCleanupMedia(agencyId, messageId, agency, senderLabel, supabase, textBody);
     extraPatch = {
       ...extraPatch,
       resolution_summary: cleanup.summary,
@@ -5829,7 +5830,7 @@ async function safeUpdateDriverMessage(agencyId: string, messageId: string, core
   }
 }
 
-async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId: string, agency: any, actor: string, supabase: any) {
+async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId: string, agency: any, actor: string, supabase: any, closingNote = '') {
   const parent = await findDriverMessageById(agencyId, messageId, agency, supabase);
   const thread = await readThreadReplies(agencyId, messageId, agency, supabase);
   const replies = thread.replies || [];
@@ -5871,13 +5872,28 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
 
   const createdMs = parent?.created_at ? new Date(parent.created_at).getTime() : Date.now();
   const durationMin = Math.max(1, Math.round((Date.now() - createdMs) / 60000));
-  const vzClose = new Date().toLocaleString('es-VE', {
-    timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-  });
+  const durationLabel = durationMin >= 60
+    ? `${Math.floor(durationMin / 60)} h ${durationMin % 60} min`
+    : `${durationMin} min`;
+  const fmtVz = (iso: any) => iso
+    ? new Date(iso).toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '—';
+  const fmtHm = (iso: any) => iso
+    ? new Date(iso).toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit', hour12: false })
+    : '--:--';
+  const vzClose = fmtVz(new Date().toISOString());
+  const vzOpen = fmtVz(parent?.created_at);
+
+  const driverMsgs = replies.filter((r: any) => r.sender_role === 'driver').length;
+  const supMsgs = replies.filter((r: any) => r.sender_role === 'supervisor').length;
   const totalImgs = replies.filter((r: any) => r.media_type === 'image').length;
   const totalAuds = replies.filter((r: any) => r.media_type === 'audio').length;
-  const lastSup = [...replies].reverse().find((r: any) => r.sender_role === 'supervisor' && r.body);
-  const clip = (s: any, max = 140) => {
+  const supervisors = Array.from(new Set([
+    actor,
+    parent?.assigned_to_name,
+    ...replies.filter((r: any) => r.sender_role === 'supervisor').map((r: any) => r.sender_name)
+  ].filter(Boolean)));
+  const clip = (s: any, max = 180) => {
     const t = String(s || '').trim().replace(/\s+/g, ' ');
     return t.length > max ? t.slice(0, max - 1) + '…' : t;
   };
@@ -5886,13 +5902,34 @@ async function buildResolutionSummaryAndCleanupMedia(agencyId: string, messageId
     || agency?.working_hours?.driver_inbox_meta?.[messageId]?.ticket_code
     || formatFallbackTicketCode(parent?.type || 'help', messageId);
 
+  // Cronología condensada (hasta 25 líneas) conservando transcripciones de voz y marcas de foto
+  const timeline = replies.slice(-25).map((r: any) => {
+    const who = r.sender_role === 'supervisor' ? `${r.sender_name || 'Supervisión'} (Sup.)` : (r.sender_name || parent?.driver_name || 'Repartidor');
+    let content = '';
+    if (r.media_type === 'image') {
+      content = r.body ? `[Foto] ${clip(r.body, 140)}` : '[Foto enviada]';
+    } else if (r.media_type === 'audio') {
+      const dur = r.media_duration_sec ? ` ${r.media_duration_sec}s` : '';
+      content = r.body ? `[Audio${dur}] "${clip(r.body, 180)}"` : `[Audio${dur} sin transcripción]`;
+    } else {
+      content = clip(r.body, 180);
+    }
+    return `  ${fmtHm(r.created_at)} · ${who}: ${content}`;
+  });
+
+  const lastSup = [...replies].reverse().find((r: any) => r.sender_role === 'supervisor' && r.body);
+  const finalResolution = closingNote ? clip(closingNote, 240) : (lastSup?.body ? clip(lastSup.body, 220) : '');
+
   const lines = [
-    `Resumen de auditoría · Ticket ${ticketCode} (${vzClose})`,
-    `• Caso: ${parent?.title || parent?.type || 'Soporte'} — ${parent?.driver_name || 'Repartidor'}${parent?.driver_code ? ` (${parent.driver_code})` : ''}`,
-    `• Atendido por: ${actor} · Tiempo: ${durationMin} min`,
-    `• Intercambio borrado al cerrar: ${replies.length} mensaje(s)${(totalImgs || totalAuds) ? ` (${totalImgs} foto(s), ${totalAuds} audio(s) — ${deletedCount} archivo(s) liberado(s))` : ''}`,
-    parent?.message ? `• Inicio: "${clip(parent.message)}"` : null,
-    lastSup?.body ? `• Cierre: "${clip(lastSup.body)}"` : null
+    `RESUMEN DE AUDITORÍA · Ticket ${ticketCode}`,
+    `• Caso: ${parent?.title || parent?.type || 'Soporte'}`,
+    `• Repartidor: ${parent?.driver_name || 'Repartidor'}${parent?.driver_code ? ` (${parent.driver_code})` : ''}${parent?.vehicle_info ? ` · ${parent.vehicle_info}` : ''}${parent?.driver_phone ? ` · Tel: ${parent.driver_phone}` : ''}`,
+    `• Supervisión: ${supervisors.join(', ')}`,
+    `• Apertura: ${vzOpen} → Cierre: ${vzClose} (Duración: ${durationLabel})`,
+    `• Actividad: ${replies.length} mensaje(s) (${driverMsgs} repartidor / ${supMsgs} supervisión) · ${totalImgs} foto(s) · ${totalAuds} audio(s) · ${deletedCount} archivo(s) borrado(s)`,
+    parent?.message ? `• Reporte inicial: "${clip(parent.message, 220)}"` : null,
+    finalResolution ? `• Solución / cierre: "${finalResolution}"` : null,
+    timeline.length > 0 ? `\nCronología del intercambio (respaldo texto):\n${timeline.join('\n')}` : null
   ].filter(Boolean);
 
   return {

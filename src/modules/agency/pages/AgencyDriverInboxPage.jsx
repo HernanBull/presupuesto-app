@@ -152,8 +152,9 @@ export default function AgencyDriverInboxPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return messages.filter(m => {
+      // Bandeja de Flota solo muestra tickets ABIERTOS (los resueltos viven exclusivamente en Auditoría Tickets)
+      if (m.status === 'resolved') return false;
       if (typeFilter !== 'all' && m.type !== typeFilter) return false;
-      if (statusFilter === 'active' && m.status === 'resolved') return false;
       if (statusFilter !== 'all' && statusFilter !== 'active' && m.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -169,13 +170,18 @@ export default function AgencyDriverInboxPage() {
   }, [messages, typeFilter, statusFilter, search]);
 
   const handleStatusChange = async (msg, nextStatus) => {
+    let closingNote = '';
     if (nextStatus === 'resolved') {
-      const confirmText = '¿Cerrar este ticket como resuelto?\n\nSe guardará únicamente el resumen de auditoría y se borrarán TODOS los mensajes, fotos y audios de este chat para ahorrar espacio en Supabase.';
-      if (!window.confirm(confirmText)) return;
+      const note = window.prompt(
+        `¿Cerrar el ticket ${getDisplayTicketCode(msg)} como resuelto?\n\nSe moverá a "Auditoría Tickets" con su resumen completo y se borrarán el chat, fotos y audios para ahorrar espacio.\n\nSolución o nota de cierre (opcional):`,
+        ''
+      );
+      if (note === null) return;
+      closingNote = note.trim();
     }
     setBusyId(msg.id);
     try {
-      const res = await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: nextStatus });
+      const res = await updateDriverInboxStatus({ agencyId: agency.id, messageId: msg.id, status: nextStatus, closingNote });
       const patch = res?.patch || {};
       setMessages(prev => {
         const next = prev.map(x => (x.id === msg.id ? {
@@ -197,7 +203,7 @@ export default function AgencyDriverInboxPage() {
       }
       toast.success(
         nextStatus === 'resolved'
-          ? 'Ticket cerrado · chat y archivos borrados (resumen de auditoría guardado).'
+          ? `Ticket ${getDisplayTicketCode(msg)} enviado a Auditoría Tickets.`
           : 'Ticket reabierto.'
       );
     } catch (e) {
@@ -444,9 +450,7 @@ export default function AgencyDriverInboxPage() {
             {[
               { id: 'active', label: 'Activos' },
               { id: 'pending', label: 'Pendientes' },
-              { id: 'in_progress', label: 'En atención' },
-              { id: 'resolved', label: 'Resueltos' },
-              { id: 'all', label: 'Todos' }
+              { id: 'in_progress', label: 'En atención' }
             ].map(s => (
               <button
                 key={s.id}
@@ -565,23 +569,7 @@ export default function AgencyDriverInboxPage() {
                   <p className={muted}>{msg.message}</p>
                 </div>
 
-                {msg.resolution_summary && (
-                  <div className={`border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-3 text-xs space-y-1`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-black text-[11px] text-emerald-500 flex items-center gap-1">
-                        <FileText size={13} /> Resumen de auditoría · {ticketCode}
-                      </span>
-                      {Number(msg.media_deleted_count) > 0 && (
-                        <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${card} flex items-center gap-1`}>
-                          <Trash2 size={10} className="text-emerald-500" /> {msg.media_deleted_count} archivo(s) liberado(s)
-                        </span>
-                      )}
-                    </div>
-                    <p className="whitespace-pre-wrap text-[11px] leading-relaxed">{msg.resolution_summary}</p>
-                  </div>
-                )}
-
-                {msg.reply_text && !isChatOpen && !msg.resolution_summary && (
+                {msg.reply_text && !isChatOpen && (
                   <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-xl p-2.5 text-xs space-y-0.5">
                     <p className="font-bold text-emerald-500 text-[11px]">
                       Última respuesta en la App {msg.replied_at ? `· ${fmtDate(msg.replied_at)}` : ''}

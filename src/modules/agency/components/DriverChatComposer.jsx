@@ -88,6 +88,7 @@ export default function DriverChatComposer({
   const [photoPreview, setPhotoPreview] = useState(null); // { url, blob, mime }
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
+  const [liveTranscript, setLiveTranscript] = useState('');
 
   const fileInputRef = useRef(null);
   const recorderRef = useRef(null);
@@ -96,6 +97,8 @@ export default function DriverChatComposer({
   const timerRef = useRef(null);
   const recStartRef = useRef(0);
   const cancelFlagRef = useRef(false);
+  const recognitionRef = useRef(null);
+  const transcriptRef = useRef('');
 
   const surface = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
   const inputCls = isDark
@@ -104,6 +107,10 @@ export default function DriverChatComposer({
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
 
   const cleanupStream = () => {
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      recognitionRef.current = null;
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -179,9 +186,12 @@ export default function DriverChatComposer({
         const elapsedSec = Math.max(1, Math.min(MAX_AUDIO_SEC, Math.round((Date.now() - recStartRef.current) / 1000)));
         const mime = (recorder.mimeType || chosenMime || 'audio/webm').split(';')[0];
         const chunks = chunksRef.current;
+        const capturedTranscript = String(transcriptRef.current || '').trim();
         cleanupStream();
         setRecording(false);
         setRecSeconds(0);
+        setLiveTranscript('');
+        transcriptRef.current = '';
         if (cancelFlagRef.current || chunks.length === 0) return;
 
         const blob = new Blob(chunks, { type: mime });
@@ -192,12 +202,40 @@ export default function DriverChatComposer({
             mime,
             mediaType: 'audio',
             durationSec: elapsedSec,
-            caption: ''
+            caption: capturedTranscript
           });
         } catch (err) {
           toast.error(err.message || 'No se pudo enviar la nota de voz.');
         }
       };
+
+      // Transcripción local gratuita en paralelo (Web Speech API, 0 costo de servidor / IA)
+      transcriptRef.current = '';
+      setLiveTranscript('');
+      try {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRec) {
+          const rec = new SpeechRec();
+          rec.lang = 'es-VE';
+          rec.continuous = true;
+          rec.interimResults = true;
+          let finalText = '';
+          rec.onresult = (ev) => {
+            let interim = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const t = ev.results[i][0]?.transcript || '';
+              if (ev.results[i].isFinal) finalText += t + ' ';
+              else interim += t;
+            }
+            const combined = (finalText + interim).trim();
+            transcriptRef.current = combined;
+            setLiveTranscript(combined);
+          };
+          rec.onerror = () => {};
+          rec.start();
+          recognitionRef.current = rec;
+        }
+      } catch {}
 
       recStartRef.current = Date.now();
       setRecSeconds(0);
@@ -291,9 +329,15 @@ export default function DriverChatComposer({
         </div>
       )}
 
-      {/* Modo grabación tipo WhatsApp */}
+      {/* Modo grabación tipo WhatsApp (+ transcripción local en vivo) */}
       {recording ? (
-        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+        <div className="space-y-1.5">
+          {liveTranscript && (
+            <p className={`text-[11px] italic px-2 line-clamp-2 ${muted}`}>
+              “{liveTranscript}”
+            </p>
+          )}
+          <div className="flex items-center justify-between gap-2 px-2 py-1.5">
           <button
             type="button"
             onClick={() => stopRecording(true)}
@@ -315,6 +359,7 @@ export default function DriverChatComposer({
           >
             <Square size={12} className="fill-white" /> Enviar
           </button>
+          </div>
         </div>
       ) : (
         <div className="flex items-end gap-1.5">

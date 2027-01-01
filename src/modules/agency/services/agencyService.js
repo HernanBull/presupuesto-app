@@ -564,13 +564,14 @@ export async function replyDriverInboxMessage({ agencyId, messageId, driverId, r
   return data;
 }
 
-export async function updateDriverInboxStatus({ agencyId, messageId, status }) {
+export async function updateDriverInboxStatus({ agencyId, messageId, status, closingNote = '' }) {
   const { data, error } = await supabase.functions.invoke('telegram-bot', {
     body: {
       type: 'update_driver_message_status',
       agencyId,
       messageId,
-      status
+      status,
+      closingNote: closingNote || undefined
     }
   });
   if (error) {
