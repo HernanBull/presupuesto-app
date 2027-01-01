@@ -4586,6 +4586,10 @@ async function handleWebAppAction(body: any, supabase: any) {
     const deliveredTodayList = (todayOrders || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
     const freightTodayUsd = deliveredTodayList.reduce((a: number, o: any) => a + extractOrderDeliveryFee(o.shipping_info, fallbackFee), 0);
 
+    const shiftCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
+    const workedBaseMinToday = Number(shiftCfg.worked_minutes_by_day?.[vzDateStr] || 0);
+    const shiftActiveNow = Boolean(shiftCfg.shift_started_at);
+
     return new Response(JSON.stringify({
       success: true,
       telegramUser: {
@@ -4617,6 +4621,11 @@ async function handleWebAppAction(body: any, supabase: any) {
         delivered: deliveredTodayList.length,
         freightUsd: Number(freightTodayUsd.toFixed(2)),
         freightBs: bcvUsd > 0 ? Number((freightTodayUsd * bcvUsd).toFixed(2)) : 0
+      },
+      shift: {
+        active: shiftActiveNow,
+        startedAt: shiftCfg.shift_started_at || null,
+        baseMinToday: workedBaseMinToday
       }
     }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
@@ -4856,6 +4865,16 @@ async function handleWebAppAction(body: any, supabase: any) {
         }
       });
     }
+    if (payload.maintenance_last_km && typeof payload.maintenance_last_km === 'object') {
+      (['oil', 'brakes', 'chain', 'tires'] as const).forEach(k => {
+        if (payload.maintenance_last_km[k] !== undefined) {
+          nextMaint[k] = {
+            ...nextMaint[k],
+            last_km: Math.round(numOr(payload.maintenance_last_km[k], nextMaint[k].last_km, 0, 999999))
+          };
+        }
+      });
+    }
 
     const nextCfg = {
       ...cur,
@@ -4912,6 +4931,164 @@ async function handleWebAppAction(body: any, supabase: any) {
     };
     const refreshed = await computeDriverStatsPayload(agency, driver, driverId, String(payload.period || 'today'), fallbackFee, bcvUsd, supabase);
     return jsonRes({ success: true, ...refreshed });
+  }
+
+  // 6e. CONTROL EXPLÍCITO DE TURNO ("Iniciar Turno" / "Finalizar Turno")
+  if (action === 'shift_control' && driver && agency?.id) {
+    const mode = String(payload.mode || '');
+    if (mode !== 'start' && mode !== 'end') {
+      return jsonRes({ success: false, error: 'Modo de turno inválido.' }, 400);
+    }
+    const isCar = driver.vehicle_type === 'car';
+    const cfg = readDriverStatsConfig(agency, driverId, isCar);
+    const now = Date.now();
+    const dayKey = getVzlaDayKey(new Date(now));
+
+    if (mode === 'start') {
+      cfg.shift_started_at = cfg.shift_started_at || new Date(now).toISOString();
+      await writeDriverStatsConfig(agency.id, driverId, cfg, supabase);
+      await supabase.from('delivery_drivers').update({ status: 'disponible' }).eq('id', driverId);
+      return jsonRes({
+        success: true,
+        status: 'disponible',
+        shift: {
+          active: true,
+          startedAt: cfg.shift_started_at,
+          baseMinToday: Number(cfg.worked_minutes_by_day?.[dayKey] || 0)
+        }
+      });
+    } else {
+      const mapDays = { ...cfg.worked_minutes_by_day };
+      if (cfg.shift_started_at) {
+        const startMs = new Date(cfg.shift_started_at).getTime();
+        const mins = Math.max(0, Math.min(16 * 60, Math.round((now - startMs) / 60000)));
+        mapDays[dayKey] = Number(mapDays[dayKey] || 0) + mins;
+        const keys = Object.keys(mapDays).sort();
+        while (keys.length > 45) {
+          const old = keys.shift();
+          if (old) delete mapDays[old];
+        }
+      }
+      cfg.worked_minutes_by_day = mapDays;
+      cfg.shift_started_at = null;
+      await writeDriverStatsConfig(agency.id, driverId, cfg, supabase);
+      await supabase.from('delivery_drivers').update({ status: 'descansando' }).eq('id', driverId);
+      return jsonRes({
+        success: true,
+        status: 'descansando',
+        shift: {
+          active: false,
+          startedAt: null,
+          baseMinToday: Number(mapDays[dayKey] || 0)
+        }
+      });
+    }
+  }
+
+  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR
+  if (action === 'list_pending_orders' && driver) {
+    let q = supabase.from('delivery_pending_trips').select('*').limit(30);
+    if (agency?.id) q = q.or(`agency_id.eq.${agency.id},agency_id.is.null`);
+    const { data: pendingRows } = await q;
+    const list = Array.isArray(pendingRows) ? pendingRows : [];
+    const orderIds = list.map((p: any) => p.order_id).filter(Boolean);
+    const orderMap: Record<string, any> = {};
+    if (orderIds.length > 0) {
+      const { data: ords } = await supabase
+        .from('ecommerce_orders_v2')
+        .select('id, date, pickup_store_name, address, shipping_info, customer_data')
+        .in('id', orderIds);
+      (ords || []).forEach((o: any) => { orderMap[String(o.id)] = o; });
+    }
+    const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
+    const items = list.map((p: any) => {
+      const ord = orderMap[String(p.order_id)] || {};
+      const feeUsd = extractOrderDeliveryFee(ord.shipping_info, fallbackFee);
+      const dist = estimateOrderDistanceKm(ord, statsCfg.pickup_avg_km);
+      return {
+        order_id: p.order_id,
+        store: ord.pickup_store_name || p.customer_data?.storeName || 'Comercio aliado',
+        customer: p.customer_data?.name || ord.customer_data?.name || 'Cliente',
+        address: ord.address || p.customer_data?.address || '',
+        feeUsd: Number(feeUsd.toFixed(2)),
+        feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0,
+        distanceKm: dist.totalKm,
+        distanceEstimated: dist.estimated,
+        createdAt: ord.date || p.created_at || null
+      };
+    }).sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+    return jsonRes({ success: true, items });
+  }
+
+  // 6g. ACEPTAR UN PEDIDO PENDIENTE DESDE LA MINI APP (bloqueo atómico seguro)
+  if (action === 'accept_pending_order' && driver) {
+    const orderId = String(payload.orderId || '').trim();
+    if (!orderId) return jsonRes({ success: false, error: 'ID de pedido inválido.' }, 400);
+
+    const { data: existingMyTrip } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id')
+      .eq('driver_id', driverId)
+      .limit(1)
+      .maybeSingle();
+    if (existingMyTrip?.order_id) {
+      return jsonRes({ success: false, error: `Ya tienes el viaje activo #${existingMyTrip.order_id}. Finalízalo antes de aceptar otro.` });
+    }
+
+    const { data: activeAlready } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id')
+      .eq('order_id', orderId)
+      .maybeSingle();
+    if (activeAlready) {
+      return jsonRes({ success: false, error: 'Este pedido ya fue aceptado por otro repartidor.' });
+    }
+
+    const { data: pendingOrder } = await supabase
+      .from('delivery_pending_trips')
+      .select('*')
+      .eq('order_id', orderId)
+      .maybeSingle();
+    if (!pendingOrder) {
+      return jsonRes({ success: false, error: 'Este pedido ya no está disponible.' });
+    }
+
+    // Borrar de pendientes primero (evita doble asignación)
+    await supabase.from('delivery_pending_trips').delete().eq('order_id', orderId);
+    const activeTripInsert: any = {
+      order_id: orderId,
+      driver_id: driverId,
+      customer_name: pendingOrder.customer_data?.name || 'Cliente',
+      customer_data: pendingOrder.customer_data || {},
+      pin: pendingOrder.delivery_pin || null,
+      start_time: new Date().toISOString()
+    };
+    const { error: insErr } = await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+    if (insErr) {
+      return jsonRes({ success: false, error: 'Otro repartidor tomó este pedido al mismo tiempo.' });
+    }
+
+    await supabase.from('ecommerce_orders_v2').update({
+      delivery_driver_id: driverId,
+      delivery_driver_name: driver.name || tgUser.first_name,
+      delivery_telegram_status: 'assigned'
+    }).eq('id', orderId);
+
+    const prevStatus = String(driver.status || 'disponible').toLowerCase();
+    await supabase.from('delivery_drivers').update({ status: 'ocupado' }).eq('id', driverId);
+    if (agency?.id) {
+      await recordDriverShiftTransition(agency, driverId, prevStatus, 'ocupado', driver.vehicle_type === 'car', supabase);
+    }
+
+    try {
+      const groupId = await resolveDispatchGroupForOrder(orderId, supabase);
+      if (groupId) {
+        await sendMessageToChat(groupId, `🛵 Pedido <b>#${escHtml(orderId)}</b> aceptado por <b>${escHtml(driver.name || tgUser.first_name)}</b> desde la App.`);
+      }
+    } catch {}
+
+    return jsonRes({ success: true, orderId });
   }
 
   // 7. ACTUALIZAR PERFIL BÁSICO
@@ -6414,7 +6591,9 @@ async function computeDriverStatsPayload(agency: any, driver: any, driverId: str
     isCar,
     bcvUsd,
     odometerKm,
-    shiftActive: activeShiftMin > 0 || ['disponible', 'ocupado'].includes(String(driver?.status || '').toLowerCase()),
+    shiftActive: Boolean(cfg.shift_started_at),
+    shiftStartedAt: cfg.shift_started_at || null,
+    workedBaseMinToday: Number(cfg.worked_minutes_by_day?.[todayKey] || 0),
     summary: {
       trips,
       kmTotal: Number(kmTotal.toFixed(1)),

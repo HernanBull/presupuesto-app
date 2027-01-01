@@ -3,7 +3,7 @@ import {
   Bike, Calendar, User, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
   X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck,
-  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench
+  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench, Package, Play, Square
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -11,7 +11,7 @@ import { getDisplayTicketCode } from '../services/agencyService';
 import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '../components/DriverPinGate';
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
-import DriverStatsView from '../components/DriverStatsView';
+import DriverStatsView, { fmtLiveClock } from '../components/DriverStatsView';
 import {
   getCachedChatList,
   setCachedChatList,
@@ -58,9 +58,15 @@ export default function TelegramDriverMiniApp() {
   const [todayStats, setTodayStats] = useState({ delivered: 0, freightUsd: 0, freightBs: 0 });
   const [registered, setRegistered] = useState(true);
 
-  // Estadísticas / Historial
-  const [statsSubTab, setStatsSubTab] = useState('stats'); // 'stats' | 'history'
+  // Pedidos / Estadísticas (Pedidos primero, Resumen & Moto segundo)
+  const [statsSubTab, setStatsSubTab] = useState('orders'); // 'orders' | 'stats'
+  const [pendingOrders, setPendingOrders] = useState([]);
+  const [pendingLoading, setPendingLoading] = useState(false);
+  const [acceptingId, setAcceptingId] = useState('');
   const [maintAlert, setMaintAlert] = useState(null);
+  const [shiftInfo, setShiftInfo] = useState({ active: false, startedAt: null, baseMinToday: 0 });
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [shiftNowMs, setShiftNowMs] = useState(Date.now());
   const [histPeriod, setHistPeriod] = useState('today');
   const [histItems, setHistItems] = useState([]);
   const [histTotalUsd, setHistTotalUsd] = useState(0);
@@ -188,6 +194,7 @@ export default function TelegramDriverMiniApp() {
       setAgency(data.agency);
       setActiveTrip(data.activeTrip);
       setTodayStats(data.todayStats || { delivered: 0, freightUsd: 0, freightBs: 0 });
+      if (data.shift) setShiftInfo(data.shift);
       if (data.driver) {
         setProfileForm({
           telefono: data.driver.telefono || '',
@@ -300,9 +307,62 @@ export default function TelegramDriverMiniApp() {
     }
   }, [initData, invokeApi]);
 
+  const loadPendingOrders = useCallback(async () => {
+    if (!initData || !sessionToken || !registered) return;
+    setPendingLoading(true);
+    try {
+      const data = await invokeApi('list_pending_orders');
+      setPendingOrders(data.items || []);
+    } catch {}
+    finally {
+      setPendingLoading(false);
+    }
+  }, [initData, sessionToken, registered, invokeApi]);
+
+  const handleAcceptPending = async (orderId) => {
+    haptic('heavy');
+    setAcceptingId(orderId);
+    try {
+      await invokeApi('accept_pending_order', { orderId });
+      toast.success(`Pedido #${orderId} aceptado.`);
+      await loadBootstrap();
+      setTab('home');
+    } catch (e) {
+      toast.error(e.message || 'No se pudo aceptar el pedido.');
+      loadPendingOrders();
+    } finally {
+      setAcceptingId('');
+    }
+  };
+
+  const handleShiftToggle = async (mode) => {
+    haptic('medium');
+    setShiftBusy(true);
+    try {
+      const res = await invokeApi('shift_control', { mode });
+      if (res.shift) setShiftInfo(res.shift);
+      if (res.status) setDriver(prev => (prev ? { ...prev, status: res.status } : prev));
+      toast.success(mode === 'start' ? 'Turno iniciado. ¡Buen trabajo!' : 'Turno finalizado. Tiempo guardado.');
+    } catch (e) {
+      toast.error(e.message || 'No se pudo actualizar el turno.');
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  // Reloj en vivo HH:MM:SS cuando el turno está activo
   useEffect(() => {
-    if (tab === 'history' && statsSubTab === 'history') loadHistory(histPeriod);
-  }, [tab, statsSubTab, histPeriod, loadHistory]);
+    if (!shiftInfo.active) return undefined;
+    const t = setInterval(() => setShiftNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [shiftInfo.active]);
+
+  useEffect(() => {
+    if (tab === 'history' && statsSubTab === 'orders') {
+      loadPendingOrders();
+      loadHistory(histPeriod);
+    }
+  }, [tab, statsSubTab, histPeriod, loadHistory, loadPendingOrders]);
 
   // Refresco de contador "hace X s"
   useEffect(() => {
@@ -884,6 +944,34 @@ export default function TelegramDriverMiniApp() {
         {/* TAB 1: INICIO */}
         {tab === 'home' && (
           <>
+            {/* Botón explícito de Inicio / Fin de Turno con reloj en vivo */}
+            {registered && (
+              <div className={`border rounded-2xl p-3.5 flex items-center justify-between gap-2 ${
+                shiftInfo.active ? 'border-emerald-500/40 bg-emerald-500/10' : card
+              }`}>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <span className={`w-2 h-2 rounded-full ${shiftInfo.active ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                    <span>{shiftInfo.active ? 'En turno ahora' : 'Fuera de turno'}</span>
+                  </div>
+                  <p className="text-xl font-black font-mono tabular-nums mt-0.5">
+                    {fmtLiveClock(shiftInfo.baseMinToday, shiftInfo.active ? shiftInfo.startedAt : null, shiftNowMs)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={shiftBusy}
+                  onClick={() => handleShiftToggle(shiftInfo.active ? 'end' : 'start')}
+                  className={`px-3.5 py-2.5 rounded-xl text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 ${
+                    shiftInfo.active ? 'bg-slate-700 hover:bg-slate-600' : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
+                >
+                  {shiftInfo.active ? <Square size={12} className="fill-white" /> : <Play size={12} className="fill-white" />}
+                  <span>{shiftInfo.active ? 'Finalizar Turno' : 'Iniciar Turno'}</span>
+                </button>
+              </div>
+            )}
+
             {/* Estado táctil grande */}
             <div className={`border rounded-2xl p-4 space-y-3 ${card}`}>
               <div className="flex items-center justify-between">
@@ -1050,10 +1138,19 @@ export default function TelegramDriverMiniApp() {
           </>
         )}
 
-        {/* TAB 2: ESTADÍSTICAS & MOTO | HISTORIAL */}
+        {/* TAB 2: PEDIDOS (primero) | RESUMEN & MOTO (segundo) */}
         {tab === 'history' && (
           <div className="space-y-3">
             <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+              <button
+                type="button"
+                onClick={() => setStatsSubTab('orders')}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  statsSubTab === 'orders' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                <Package size={14} /> Pedidos {pendingOrders.length > 0 ? `(${pendingOrders.length})` : ''}
+              </button>
               <button
                 type="button"
                 onClick={() => setStatsSubTab('stats')}
@@ -1063,15 +1160,6 @@ export default function TelegramDriverMiniApp() {
               >
                 <BarChart3 size={14} /> Resumen & Moto
               </button>
-              <button
-                type="button"
-                onClick={() => setStatsSubTab('history')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
-                  statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
-                }`}
-              >
-                <Calendar size={14} /> Historial
-              </button>
             </div>
 
             {statsSubTab === 'stats' ? (
@@ -1080,9 +1168,64 @@ export default function TelegramDriverMiniApp() {
                 driverId={driver?.id || tgUser?.id || ''}
                 invokeApi={invokeApi}
                 onMaintenanceAlert={setMaintAlert}
+                shiftInfo={shiftInfo}
+                onShiftToggle={handleShiftToggle}
+                shiftBusy={shiftBusy}
               />
             ) : (
               <>
+                {/* Pedidos disponibles para aceptar en vivo */}
+                <div className={`border rounded-2xl p-3.5 space-y-2.5 ${card}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black flex items-center gap-1.5">
+                      <Package size={14} className="text-blue-500" /> Pedidos disponibles ({pendingOrders.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={loadPendingOrders}
+                      className={`p-1.5 rounded-lg border cursor-pointer ${sub}`}
+                      title="Buscar nuevos pedidos"
+                    >
+                      <RefreshCw size={12} className={pendingLoading ? 'animate-spin' : ''} />
+                    </button>
+                  </div>
+
+                  {pendingOrders.length === 0 ? (
+                    <p className={`text-[11px] text-center py-3 ${muted}`}>
+                      No hay pedidos pendientes ahora mismo.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {pendingOrders.map(po => (
+                        <div key={po.order_id} className="border border-blue-500/35 bg-blue-500/10 rounded-xl p-3 space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-black truncate">#{po.order_id} · {po.store}</p>
+                              <p className={`text-[11px] truncate ${muted}`}>
+                                {po.customer}{po.distanceKm ? ` · ${po.distanceEstimated ? '~' : ''}${po.distanceKm} km` : ''}
+                              </p>
+                              {po.address && <p className={`text-[11px] truncate ${muted}`}>{po.address}</p>}
+                            </div>
+                            <div className="text-right font-mono shrink-0">
+                              <div className="font-black text-emerald-500">${po.feeUsd.toFixed(2)}</div>
+                              {po.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(po.feeBs)}</div>}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={Boolean(acceptingId)}
+                            onClick={() => handleAcceptPending(po.order_id)}
+                            className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                          >
+                            {acceptingId === po.order_id ? 'Aceptando...' : 'Aceptar Pedido'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Entregas completadas */}
                 <div className={`border rounded-2xl p-1.5 grid grid-cols-3 gap-1 ${card}`}>
                   {[
                     { id: 'today', label: 'Hoy' },
@@ -1101,7 +1244,7 @@ export default function TelegramDriverMiniApp() {
                 </div>
 
                 <div className={`border rounded-2xl p-3.5 flex items-center justify-between text-xs ${card}`}>
-                  <span className={muted}><b>{histItems.length}</b> entregas</span>
+                  <span className={muted}><b>{histItems.length}</b> entregas realizadas</span>
                   <span className="font-mono font-black text-emerald-500 text-sm">${histTotalUsd.toFixed(2)} USD</span>
                 </div>
 
