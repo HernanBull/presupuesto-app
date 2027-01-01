@@ -63,6 +63,7 @@ export default function TelegramDriverMiniApp() {
   const [ordersSubTab, setOrdersSubTab] = useState('queue'); // 'queue' | 'accepted'
   const [statsSubTab, setStatsSubTab] = useState('stats'); // 'stats' | 'history'
   const [pendingOrders, setPendingOrders] = useState([]);
+  const [pendingBlockedReason, setPendingBlockedReason] = useState(null); // 'status' | 'banned' | null
   const [pendingLoading, setPendingLoading] = useState(false);
   const [acceptingId, setAcceptingId] = useState('');
   const [maintAlert, setMaintAlert] = useState(null);
@@ -318,6 +319,7 @@ export default function TelegramDriverMiniApp() {
     try {
       const data = await invokeApi('list_pending_orders');
       setPendingOrders(data.items || []);
+      setPendingBlockedReason(data.blockedReason || null);
     } catch { }
     finally {
       setPendingLoading(false);
@@ -394,6 +396,16 @@ export default function TelegramDriverMiniApp() {
     if (tab === 'orders') loadPendingOrders();
     if (tab === 'history' && statsSubTab === 'history') loadHistory(histPeriod);
   }, [tab, statsSubTab, histPeriod, loadHistory, loadPendingOrders]);
+
+  // Refresco automático cada 15s en Pedidos → En cola cuando está Disponible (avanza Oleadas 1 → 2 → 3)
+  useEffect(() => {
+    if (!sessionToken || !registered || tab !== 'orders' || ordersSubTab !== 'queue') return undefined;
+    if (driver?.status !== 'disponible') return undefined;
+    const t = setInterval(() => {
+      if (!document.hidden) loadPendingOrders();
+    }, 15000);
+    return () => clearInterval(t);
+  }, [sessionToken, registered, tab, ordersSubTab, driver?.status, loadPendingOrders]);
 
   // Refresco de contador "hace X s"
   useEffect(() => {
@@ -482,6 +494,13 @@ export default function TelegramDriverMiniApp() {
     try {
       await invokeApi('set_status', { status });
       setDriver(prev => (prev ? { ...prev, status } : prev));
+      if (status !== 'disponible') {
+        setPendingOrders([]);
+        setPendingBlockedReason('status');
+      } else {
+        setPendingBlockedReason(null);
+        loadPendingOrders();
+      }
       toast.success(`Estado actualizado: ${STATUS_META[status]?.label || status}`);
     } catch (e) {
       toast.error(e.message);
@@ -1283,18 +1302,64 @@ export default function TelegramDriverMiniApp() {
                   </button>
                 )}
 
-                {pendingLoading && pendingOrders.length === 0 ? (
+                {pendingBlockedReason === 'banned' ? (
+                  <div className="border border-orange-500/40 bg-orange-500/10 rounded-2xl p-6 text-center space-y-2 text-xs">
+                    <ShieldAlert size={28} className="mx-auto text-orange-500" />
+                    <p className="font-black text-orange-500">Cuenta suspendida temporalmente</p>
+                    <p className={muted}>Comunícate con tu agencia desde la pestaña Mensajes.</p>
+                  </div>
+                ) : driver?.status !== 'disponible' || pendingBlockedReason === 'status' ? (
+                  <div className={`border border-amber-500/40 bg-amber-500/10 rounded-2xl p-6 text-center space-y-3 text-xs`}>
+                    <Moon size={28} className="mx-auto text-amber-500" />
+                    <div className="space-y-1">
+                      <p className="font-black text-amber-500">
+                        Estás en modo {STATUS_META[driver?.status || 'descansando']?.label || 'No disponible'}
+                      </p>
+                      <p className={muted}>
+                        No recibirás pedidos mientras estés en <b>Ocupado</b>, <b>Descansando</b> o <b>Falla/Accidente</b>.
+                      </p>
+                    </div>
+                    {!activeTrip && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSetStatus('disponible')}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        🟢 Ponerme Disponible
+                      </button>
+                    )}
+                  </div>
+                ) : pendingLoading && pendingOrders.length === 0 ? (
                   <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
                 ) : pendingOrders.length === 0 ? (
                   <div className={`border border-dashed rounded-2xl p-8 text-center space-y-1.5 text-xs ${card}`}>
                     <Package size={28} className={`mx-auto ${muted}`} />
-                    <p className="font-bold">Sin viajes en cola ahora</p>
-                    <p className={muted}>Cuando entre una orden a tu agencia aparecerá aquí al instante.</p>
+                    <p className="font-bold">Sin viajes en cola para tu zona ahora</p>
+                    <p className={muted}>Estás <b>Disponible</b>. Los pedidos cercanos a tu base o por turno equitativo aparecerán aquí al instante.</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {pendingOrders.map(po => (
                   <div key={po.order_id} className={`border border-blue-500/35 rounded-2xl p-4 space-y-3 text-xs ${card}`}>
+                    {/* Badges inteligentes: Base cercana + Turno equitativo + Ola */}
+                    {po.dispatch && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {po.dispatch.isYourTurn && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[10px] font-black">
+                            ⚖️ Turno equitativo
+                          </span>
+                        )}
+                        {po.dispatch.baseName && (
+                          <span className="px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-500 text-[10px] font-bold">
+                            📍 {po.dispatch.baseName}{po.dispatch.distFromBaseKm !== null && po.dispatch.distFromBaseKm !== undefined ? ` · ${po.dispatch.distFromBaseKm} km` : ''}
+                          </span>
+                        )}
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${sub} ${muted}`}>
+                          Ola {po.dispatch.wave}
+                        </span>
+                      </div>
+                    )}
                     {/* Encabezado: #Pedido + Pago */}
                     <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-inherit">
                       <div className="min-w-0">

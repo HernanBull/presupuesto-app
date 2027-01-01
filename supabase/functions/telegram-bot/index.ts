@@ -1224,7 +1224,7 @@ async function handleTelegramUpdate(update, supabase) {
 
     if (driverData.status !== 'disponible') {
       const statusText = driverData.status ? driverData.status.toUpperCase() : 'INACTIVO';
-      await sendMessageToChat(chatId, `❌ No puedes aceptar el viaje porque tu estado actual es <b>${statusText}</b>.\nCambia tu estado presionando el botón <b>🟢 Disponible</b> en tu teclado inferior.`);
+      await sendMessageToChat(chatId, `❌ No puedes aceptar el viaje porque tu estado actual es <b>${statusText}</b>.\nAbre tu <b>App de Repartidor</b> y cambia tu estado a <b>Disponible</b>.`);
       return new Response("OK", { headers: corsHeaders });
     }
 
@@ -4996,27 +4996,54 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
   }
 
-  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR (ficha completa idéntica al grupo)
+  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES (estado estricto + reparto inteligente por bases y equidad)
   if (action === 'list_pending_orders' && driver) {
+    const curStatus = String(driver.status || 'descansando').toLowerCase();
+    if (driver.banned) {
+      return jsonRes({ success: true, items: [], blockedReason: 'banned', driverStatus: curStatus });
+    }
+    if (curStatus !== 'disponible') {
+      return jsonRes({ success: true, items: [], blockedReason: 'status', driverStatus: curStatus });
+    }
+
     let q = supabase.from('delivery_pending_trips').select('*').limit(30);
     if (agency?.id) q = q.or(`agency_id.eq.${agency.id},agency_id.is.null`);
     const { data: pendingRows } = await q;
     const list = Array.isArray(pendingRows) ? pendingRows : [];
+    if (list.length === 0) {
+      return jsonRes({ success: true, items: [], blockedReason: null, driverStatus: curStatus });
+    }
+
     const orderIds = list.map((p: any) => p.order_id).filter(Boolean);
     const orderMap: Record<string, any> = {};
     const wsIdSet = new Set<string>();
     list.forEach((p: any) => { if (p.workspace_id) wsIdSet.add(String(p.workspace_id)); });
 
-    if (orderIds.length > 0) {
-      const { data: ords } = await supabase
-        .from('ecommerce_orders_v2')
-        .select('id, workspace_id, date, pickup_store_name, pickup_address, pickup_phone, address, shipping_info, customer_data, items')
-        .in('id', orderIds);
-      (ords || []).forEach((o: any) => {
-        orderMap[String(o.id)] = o;
-        if (o.workspace_id) wsIdSet.add(String(o.workspace_id));
-      });
-    }
+    const vzDateStr = getVzlaDayKey(new Date());
+    const startTodayIso = new Date(`${vzDateStr}T00:00:00-04:00`).toISOString();
+
+    // Cargar órdenes pendientes, flota disponible y entregas de hoy en paralelo para equidad
+    let driversQ = supabase.from('delivery_drivers').select('id, status, banned, vehicle_type').eq('status', 'disponible');
+    if (agency?.id) driversQ = driversQ.or(`agency_id.eq.${agency.id},agency_id.is.null`);
+
+    const [ordsRes, availDriversRes, activeTripsRes, todayDeliveredRes] = await Promise.all([
+      orderIds.length > 0
+        ? supabase.from('ecommerce_orders_v2')
+            .select('id, workspace_id, date, pickup_store_name, pickup_address, pickup_phone, address, shipping_info, customer_data, items')
+            .in('id', orderIds)
+        : Promise.resolve({ data: [] }),
+      driversQ,
+      supabase.from('delivery_active_trips').select('driver_id'),
+      supabase.from('ecommerce_orders_v2')
+        .select('delivery_driver_id, date, status, delivery_telegram_status')
+        .gte('date', startTodayIso)
+        .limit(400)
+    ]);
+
+    (ordsRes.data || []).forEach((o: any) => {
+      orderMap[String(o.id)] = o;
+      if (o.workspace_id) wsIdSet.add(String(o.workspace_id));
+    });
 
     const wsMap: Record<string, any> = {};
     const wsIds = Array.from(wsIdSet);
@@ -5028,12 +5055,55 @@ async function handleWebAppAction(body: any, supabase: any) {
       (wsRows || []).forEach((w: any) => { wsMap[String(w.id)] = w; });
     }
 
+    const busyDriverSet = new Set((activeTripsRes.data || []).map((t: any) => String(t.driver_id)));
+    const eligibleDrivers = (availDriversRes.data || []).filter(
+      (d: any) => !d.banned && !busyDriverSet.has(String(d.id))
+    );
+    // Asegurar que el driver actual esté evaluado si no tiene viaje activo
+    if (!busyDriverSet.has(String(driverId)) && !eligibleDrivers.some((d: any) => String(d.id) === String(driverId))) {
+      eligibleDrivers.push({ id: driverId, status: curStatus, banned: false, vehicle_type: driver.vehicle_type });
+    }
+
+    // Conteo equitativo de carreras de hoy + última actividad por repartidor
+    const tripsTodayByDriver: Record<string, number> = {};
+    const lastTripMsByDriver: Record<string, number> = {};
+    (todayDeliveredRes.data || []).forEach((o: any) => {
+      if (!o.delivery_driver_id) return;
+      if (o.status !== 'Entregado' && o.delivery_telegram_status !== 'delivered') return;
+      const dKey = String(o.delivery_driver_id);
+      tripsTodayByDriver[dKey] = (tripsTodayByDriver[dKey] || 0) + 1;
+      const ms = o.date ? new Date(o.date).getTime() : 0;
+      if (ms > (lastTripMsByDriver[dKey] || 0)) lastTripMsByDriver[dKey] = ms;
+    });
+
+    const bases = Array.isArray(agency?.working_hours?.bases)
+      ? agency.working_hours.bases.filter((b: any) => b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)))
+      : [];
+    const dispatchRules = agency?.working_hours?.dispatch_rules || {};
+
     const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
-    const items = list.map((p: any) => {
+    const items: any[] = [];
+    for (const p of list) {
       const ord = orderMap[String(p.order_id)] || null;
       const wsId = p.workspace_id || ord?.workspace_id || null;
       const ws = wsId ? (wsMap[String(wsId)] || null) : null;
-      return buildOrderDispatchDetails({
+
+      const storeLatLng = extractStoreLatLngFromOrder(p, ord, ws);
+      const createdIso = p.created_at || ord?.date || new Date().toISOString();
+      const dispatch = evaluateSmartDispatchForOrder({
+        driverId: String(driverId),
+        eligibleDrivers,
+        bases,
+        storePoint: storeLatLng,
+        orderCreatedIso: createdIso,
+        tripsTodayByDriver,
+        lastTripMsByDriver,
+        rules: dispatchRules
+      });
+
+      if (!dispatch.visibleToDriver) continue;
+
+      const details = buildOrderDispatchDetails({
         orderId: p.order_id,
         pendingRow: p,
         orderRow: ord,
@@ -5043,13 +5113,41 @@ async function handleWebAppAction(body: any, supabase: any) {
         statsPickupKm: statsCfg.pickup_avg_km,
         includeSecrets: false
       });
-    }).sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-    return jsonRes({ success: true, items });
+      items.push({
+        ...details,
+        dispatch: {
+          wave: dispatch.wave,
+          waveLabel: dispatch.waveLabel,
+          baseName: dispatch.baseName,
+          distFromBaseKm: dispatch.distFromBaseKm,
+          isYourTurn: dispatch.isYourTurn,
+          todayTrips: dispatch.todayTrips,
+          queuePosition: dispatch.queuePosition,
+          eligibleCount: dispatch.eligibleCount
+        }
+      });
+    }
+
+    items.sort((a: any, b: any) => {
+      if (Boolean(a.dispatch?.isYourTurn) !== Boolean(b.dispatch?.isYourTurn)) {
+        return a.dispatch?.isYourTurn ? -1 : 1;
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+
+    return jsonRes({ success: true, items, blockedReason: null, driverStatus: curStatus });
   }
 
   // 6g. ACEPTAR UN PEDIDO PENDIENTE DESDE LA MINI APP (paridad 1 a 1 con /start accept_)
   if (action === 'accept_pending_order' && driver) {
+    if (driver.banned) {
+      return jsonRes({ success: false, error: 'Tu cuenta se encuentra suspendida. Contacta a tu agencia.' });
+    }
+    if (String(driver.status || '').toLowerCase() !== 'disponible') {
+      return jsonRes({ success: false, error: 'Debes estar en estado Disponible para aceptar pedidos.' });
+    }
+
     const orderId = String(payload.orderId || '').trim();
     if (!orderId) return jsonRes({ success: false, error: 'ID de pedido inválido.' }, 400);
 
@@ -6773,6 +6871,162 @@ function buildOrderDispatchDetails(opts: {
     };
   }
   return base;
+}
+
+function extractStoreLatLngFromOrder(pendingRow: any, orderRow: any, wsRow: any): { lat: number; lng: number } | null {
+  const rowCd = safeParseJson(pendingRow?.customer_data);
+  const pickup = safeParseJson(rowCd.pickupInfo);
+  const lat = pickup.location?.lat ?? pickup.lat ?? wsRow?.latitude ?? wsRow?.config?.location?.lat ?? wsRow?.config?.expediente?.gps?.lat;
+  const lng = pickup.location?.lng ?? pickup.lng ?? wsRow?.longitude ?? wsRow?.config?.location?.lng ?? wsRow?.config?.expediente?.gps?.lng;
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  if (Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) > 0.01 && Math.abs(nLng) > 0.01) {
+    return { lat: nLat, lng: nLng };
+  }
+  return null;
+}
+
+/**
+ * Motor de reparto inteligente y equitativo:
+ * 1) Proximidad por Base operativa asignada al repartidor (distancia vial urbana ~1.28x Haversine).
+ * 2) 3 oleadas por tiempo en cola (Ola 1: <= 2.5 km o base más cercana, Ola 2: <= 5 km, Ola 3: toda la flota).
+ * 3) Equidad (Round-Robin): prioriza quien tiene MENOS carreras hoy y MÁS tiempo esperando libre.
+ */
+function evaluateSmartDispatchForOrder(opts: {
+  driverId: string;
+  eligibleDrivers: any[];
+  bases: any[];
+  storePoint: { lat: number; lng: number } | null;
+  orderCreatedIso: string;
+  tripsTodayByDriver: Record<string, number>;
+  lastTripMsByDriver: Record<string, number>;
+  rules?: any;
+}) {
+  const {
+    driverId,
+    eligibleDrivers,
+    bases,
+    storePoint,
+    orderCreatedIso,
+    tripsTodayByDriver,
+    lastTripMsByDriver,
+    rules = {}
+  } = opts;
+
+  const wave1RadiusKm = Number(rules.wave1_radius_km) > 0 ? Number(rules.wave1_radius_km) : 2.5;
+  const wave2RadiusKm = Number(rules.wave2_radius_km) > 0 ? Number(rules.wave2_radius_km) : 5.0;
+  const exclusiveSec = Number(rules.exclusive_sec) >= 0 ? Number(rules.exclusive_sec) : 20;
+  const wave1Sec = Number(rules.wave1_sec) > 0 ? Number(rules.wave1_sec) : 60;
+  const wave2Sec = Number(rules.wave2_sec) > 0 ? Number(rules.wave2_sec) : 120;
+  const fairnessWeight = Number(rules.fairness_weight) > 0 ? Number(rules.fairness_weight) : 3.5;
+  const proximityWeight = Number(rules.proximity_weight) > 0 ? Number(rules.proximity_weight) : 2.0;
+  const idleCreditPerMin = Number(rules.idle_credit_per_min) >= 0 ? Number(rules.idle_credit_per_min) : 0.08;
+
+  const nowMs = Date.now();
+  const createdMs = orderCreatedIso ? new Date(orderCreatedIso).getTime() : nowMs;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - (Number.isFinite(createdMs) ? createdMs : nowMs)) / 1000));
+
+  // Mapear cada repartidor a su base más cercana asignada (si existe)
+  const driverBaseMap: Record<string, { name: string; lat: number; lng: number; distKm: number | null }> = {};
+  (bases || []).forEach((b: any) => {
+    const ids = Array.isArray(b.driver_ids) ? b.driver_ids.map(String) : [];
+    const distKm = storePoint
+      ? Number((haversineKmBot(Number(b.lat), Number(b.lng), storePoint.lat, storePoint.lng) * 1.28).toFixed(2))
+      : null;
+    ids.forEach((id: string) => {
+      const prev = driverBaseMap[id];
+      if (!prev || (distKm !== null && (prev.distKm === null || distKm < prev.distKm))) {
+        driverBaseMap[id] = {
+          name: String(b.name || 'Base operativa'),
+          lat: Number(b.lat),
+          lng: Number(b.lng),
+          distKm
+        };
+      }
+    });
+  });
+
+  const anyBaseHasEligible = eligibleDrivers.some((d: any) => Boolean(driverBaseMap[String(d.id)]));
+  const useBases = Boolean(storePoint && bases.length > 0 && anyBaseHasEligible);
+
+  const scored = eligibleDrivers.map((d: any) => {
+    const id = String(d.id);
+    const todayTrips = Number(tripsTodayByDriver[id] || 0);
+    const lastMs = lastTripMsByDriver[id] || 0;
+    const idleMin = lastMs > 0 ? Math.min(180, Math.max(0, (nowMs - lastMs) / 60000)) : 180;
+    const baseInfo = driverBaseMap[id] || null;
+    const distKm = baseInfo?.distKm ?? null;
+    const proxTerm = useBases && distKm !== null ? distKm * proximityWeight : 0;
+    const score = Number((proxTerm + todayTrips * fairnessWeight - idleMin * idleCreditPerMin).toFixed(3));
+    return { id, todayTrips, idleMin, baseName: baseInfo?.name || null, distKm, score };
+  }).sort((a, b) => a.score - b.score || a.todayTrips - b.todayTrips || b.idleMin - a.idleMin);
+
+  const myEntry = scored.find(x => x.id === driverId) || {
+    id: driverId,
+    todayTrips: Number(tripsTodayByDriver[driverId] || 0),
+    idleMin: 180,
+    baseName: driverBaseMap[driverId]?.name || null,
+    distKm: driverBaseMap[driverId]?.distKm ?? null,
+    score: 0
+  };
+
+  let wave = 3;
+  let waveLabel = 'Toda la flota disponible';
+  let waveCandidates = scored;
+
+  if (elapsedSec < wave1Sec) {
+    wave = 1;
+    if (useBases) {
+      const within1 = scored.filter(x => x.distKm !== null && x.distKm <= wave1RadiusKm);
+      if (within1.length > 0) {
+        waveCandidates = within1;
+        waveLabel = `Ola 1 · Base cercana (≤ ${wave1RadiusKm} km)`;
+      } else {
+        const withBase = scored.filter(x => x.distKm !== null).sort((a, b) => (a.distKm as number) - (b.distKm as number));
+        const nearestDist = withBase.length > 0 ? (withBase[0].distKm as number) : null;
+        waveCandidates = nearestDist !== null
+          ? scored.filter(x => x.distKm !== null && x.distKm <= nearestDist + 0.5)
+          : scored;
+        waveLabel = 'Ola 1 · Base más cercana';
+      }
+    } else {
+      waveLabel = 'Ola 1 · Turno equitativo';
+    }
+  } else if (elapsedSec < wave2Sec) {
+    wave = 2;
+    if (useBases) {
+      const within2 = scored.filter(x => x.distKm !== null && x.distKm <= wave2RadiusKm);
+      waveCandidates = within2.length > 0 ? within2 : scored;
+      waveLabel = `Ola 2 · Bases vecinas (≤ ${wave2RadiusKm} km)`;
+    } else {
+      waveLabel = 'Ola 2 · Flota disponible';
+    }
+  }
+
+  // En los primeros exclusiveSec (ej. 20 s), el #1 de turno equitativo tiene prioridad exclusiva
+  let visibleToDriver = false;
+  let isYourTurn = false;
+  const queuePosition = Math.max(1, waveCandidates.findIndex(x => x.id === driverId) + 1);
+
+  if (waveCandidates.length > 0 && elapsedSec < exclusiveSec && waveCandidates.length > 1) {
+    isYourTurn = waveCandidates[0].id === driverId;
+    visibleToDriver = isYourTurn;
+  } else {
+    visibleToDriver = waveCandidates.some(x => x.id === driverId);
+    isYourTurn = waveCandidates.length > 0 && waveCandidates[0].id === driverId;
+  }
+
+  return {
+    visibleToDriver,
+    wave,
+    waveLabel,
+    baseName: myEntry.baseName,
+    distFromBaseKm: myEntry.distKm,
+    isYourTurn,
+    todayTrips: myEntry.todayTrips,
+    queuePosition,
+    eligibleCount: eligibleDrivers.length
+  };
 }
 
 async function computeDriverStatsPayload(agency: any, driver: any, driverId: string, period: string, fallbackFee: number, bcvUsd: number, supabase: any) {
