@@ -5476,6 +5476,24 @@ async function findDriverMessageById(agencyId: string, messageId: string, agency
   return found ? { ...found, __source: 'agency_fallback' } : null;
 }
 
+function mergeDriverMessageMeta(item: any, meta: any) {
+  const m = meta && typeof meta === 'object' ? meta : {};
+  const isResolved = item?.status === 'resolved' || m.status === 'resolved' || Boolean(m.resolution_summary || item?.resolution_summary);
+  const merged = {
+    ...m,
+    ...item,
+    status: isResolved ? 'resolved' : (item?.status || m.status || 'pending'),
+    resolved_at: item?.resolved_at || m.resolved_at || null,
+    resolved_by: item?.resolved_by || m.resolved_by || null,
+    resolution_summary: item?.resolution_summary || m.resolution_summary || null,
+    ticket_code: item?.ticket_code || m.ticket_code || null,
+    assigned_to_name: item?.assigned_to_name || m.assigned_to_name || null,
+    assigned_to_id: item?.assigned_to_id || m.assigned_to_id || null
+  };
+  if (!merged.ticket_code) merged.ticket_code = formatFallbackTicketCode(merged.type, merged.id);
+  return merged;
+}
+
 async function listDriverMessagesForDriver(agencyId: string, driverId: string, agency: any, supabase: any) {
   const byId = new Map<string, any>();
 
@@ -5537,24 +5555,6 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
           : (m.reply_text || null)
       });
     });
-
-function mergeDriverMessageMeta(item: any, meta: any) {
-  const m = meta && typeof meta === 'object' ? meta : {};
-  const isResolved = item?.status === 'resolved' || m.status === 'resolved' || Boolean(m.resolution_summary || item?.resolution_summary);
-  const merged = {
-    ...m,
-    ...item,
-    status: isResolved ? 'resolved' : (item?.status || m.status || 'pending'),
-    resolved_at: item?.resolved_at || m.resolved_at || null,
-    resolved_by: item?.resolved_by || m.resolved_by || null,
-    resolution_summary: item?.resolution_summary || m.resolution_summary || null,
-    ticket_code: item?.ticket_code || m.ticket_code || null,
-    assigned_to_name: item?.assigned_to_name || m.assigned_to_name || null,
-    assigned_to_id: item?.assigned_to_id || m.assigned_to_id || null
-  };
-  if (!merged.ticket_code) merged.ticket_code = formatFallbackTicketCode(merged.type, merged.id);
-  return merged;
-}
 
   const metaMap = (agency?.working_hours?.driver_inbox_meta && typeof agency.working_hours.driver_inbox_meta === 'object')
     ? agency.working_hours.driver_inbox_meta
