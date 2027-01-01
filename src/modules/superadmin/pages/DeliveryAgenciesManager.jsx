@@ -213,10 +213,37 @@ export default function DeliveryAgenciesManager({ onAgenciesChange }) {
         }
 
         if (form.id && /^[0-9a-f-]{36}$/i.test(String(form.id))) {
-          const { error } = await supabase.from('delivery_agencies').update(record).eq('id', form.id);
+          const updateRecord = {
+            ...record,
+            moto_base_fee: record.base_fee
+          };
+          let { error } = await supabase.from('delivery_agencies').update(updateRecord).eq('id', form.id);
+          if (error) {
+            const retry = await supabase.from('delivery_agencies').update(record).eq('id', form.id);
+            error = retry.error;
+          }
           if (error) throw error;
         } else {
-          const { error } = await supabase.from('delivery_agencies').upsert([record], { onConflict: 'telegram_group_id' });
+          // Al crear una agencia nueva, inicializar tarifario base limpio para que
+          // aparezca sincronizada de inmediato en el menú de los comerciantes.
+          const newRecord = {
+            ...record,
+            moto_enabled: true,
+            moto_base_fee: record.base_fee,
+            moto_base_km: 3.0,
+            moto_per_km: 0.5,
+            car_enabled: false,
+            car_base_fee: 4.0,
+            car_base_km: 3.0,
+            car_per_km: 1.0,
+            rate_card: [],
+            surcharges: {}
+          };
+          let { error } = await supabase.from('delivery_agencies').upsert([newRecord], { onConflict: 'telegram_group_id' });
+          if (error) {
+            const retry = await supabase.from('delivery_agencies').upsert([record], { onConflict: 'telegram_group_id' });
+            error = retry.error;
+          }
           if (error) throw error;
         }
 
