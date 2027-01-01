@@ -305,14 +305,6 @@ export default function LogisticsAgenciesPage() {
     );
   };
 
-  const modalFilteredZones = useMemo(() => {
-    if (!rateModalAgency) return [];
-    const q = rateModalSearch.trim().toLowerCase();
-    const list = rateModalAgency.rate_card || [];
-    if (!q) return list;
-    return list.filter(z => z.zone.toLowerCase().includes(q));
-  }, [rateModalAgency, rateModalSearch]);
-
   const toggleSurcharge = (key) => {
     setQuoteSurcharges(prev => ({ ...prev, [key]: !prev[key] }));
   };
