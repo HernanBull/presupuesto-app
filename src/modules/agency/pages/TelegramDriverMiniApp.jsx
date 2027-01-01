@@ -58,8 +58,8 @@ export default function TelegramDriverMiniApp() {
   const [todayStats, setTodayStats] = useState({ delivered: 0, freightUsd: 0, freightBs: 0 });
   const [registered, setRegistered] = useState(true);
 
-  // Pedidos / Estadísticas (Pedidos primero, Resumen & Moto segundo)
-  const [statsSubTab, setStatsSubTab] = useState('orders'); // 'orders' | 'stats'
+  // Pedidos / Estadísticas (Resumen & Moto | Entregas)
+  const [statsSubTab, setStatsSubTab] = useState('stats'); // 'stats' | 'history'
   const [pendingOrders, setPendingOrders] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [acceptingId, setAcceptingId] = useState('');
@@ -357,11 +357,15 @@ export default function TelegramDriverMiniApp() {
     return () => clearInterval(t);
   }, [shiftInfo.active]);
 
+  // Cargar pedidos disponibles al desbloquear (para el badge de la barra inferior) y al entrar a Pedidos
   useEffect(() => {
-    if (tab === 'history' && statsSubTab === 'orders') {
-      loadPendingOrders();
-      loadHistory(histPeriod);
-    }
+    if (!sessionToken || !registered) return;
+    loadPendingOrders();
+  }, [sessionToken, registered, loadPendingOrders]);
+
+  useEffect(() => {
+    if (tab === 'orders') loadPendingOrders();
+    if (tab === 'history' && statsSubTab === 'history') loadHistory(histPeriod);
   }, [tab, statsSubTab, histPeriod, loadHistory, loadPendingOrders]);
 
   // Refresco de contador "hace X s"
@@ -944,30 +948,29 @@ export default function TelegramDriverMiniApp() {
         {/* TAB 1: INICIO */}
         {tab === 'home' && (
           <>
-            {/* Botón explícito de Inicio / Fin de Turno con reloj en vivo */}
+            {/* Tarjeta de acceso rápido a Perfil (reemplaza Iniciar Turno en Inicio) */}
             {registered && (
-              <div className={`border rounded-2xl p-3.5 flex items-center justify-between gap-2 ${
-                shiftInfo.active ? 'border-emerald-500/40 bg-emerald-500/10' : card
-              }`}>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                    <span className={`w-2 h-2 rounded-full ${shiftInfo.active ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                    <span>{shiftInfo.active ? 'En turno ahora' : 'Fuera de turno'}</span>
+              <div className={`border rounded-2xl p-3.5 flex items-center justify-between gap-2.5 ${card}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-500 flex items-center justify-center shrink-0">
+                    <User size={19} />
                   </div>
-                  <p className="text-xl font-black font-mono tabular-nums mt-0.5">
-                    {fmtLiveClock(shiftInfo.baseMinToday, shiftInfo.active ? shiftInfo.startedAt : null, shiftNowMs)}
-                  </p>
+                  <div className="min-w-0">
+                    <p className="font-black text-sm truncate">{driver?.name || tgUser?.first_name || 'Mi Perfil'}</p>
+                    <p className={`text-[11px] font-mono truncate ${muted}`}>
+                      {driver?.driver_code || `ID ${tgUser?.id}`}
+                      {driver?.moto ? ` · ${driver.moto}` : ''}
+                      {driver?.placa ? ` · ${driver.placa}` : ''}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  disabled={shiftBusy}
-                  onClick={() => handleShiftToggle(shiftInfo.active ? 'end' : 'start')}
-                  className={`px-3.5 py-2.5 rounded-xl text-white text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 ${
-                    shiftInfo.active ? 'bg-slate-700 hover:bg-slate-600' : 'bg-emerald-600 hover:bg-emerald-500'
-                  }`}
+                  onClick={() => { haptic('light'); setTab('profile'); }}
+                  className="px-3.5 py-2 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5"
                 >
-                  {shiftInfo.active ? <Square size={12} className="fill-white" /> : <Play size={12} className="fill-white" />}
-                  <span>{shiftInfo.active ? 'Finalizar Turno' : 'Iniciar Turno'}</span>
+                  <User size={13} />
+                  <span>Perfil</span>
                 </button>
               </div>
             )}
@@ -1138,19 +1141,10 @@ export default function TelegramDriverMiniApp() {
           </>
         )}
 
-        {/* TAB 2: PEDIDOS (primero) | RESUMEN & MOTO (segundo) */}
+        {/* TAB 2: ESTADÍSTICAS (Resumen & Moto | Historial de Entregas) */}
         {tab === 'history' && (
           <div className="space-y-3">
             <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
-              <button
-                type="button"
-                onClick={() => setStatsSubTab('orders')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
-                  statsSubTab === 'orders' ? 'bg-[#2F81F7] text-white' : muted
-                }`}
-              >
-                <Package size={14} /> Pedidos {pendingOrders.length > 0 ? `(${pendingOrders.length})` : ''}
-              </button>
               <button
                 type="button"
                 onClick={() => setStatsSubTab('stats')}
@@ -1159,6 +1153,15 @@ export default function TelegramDriverMiniApp() {
                 }`}
               >
                 <BarChart3 size={14} /> Resumen & Moto
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatsSubTab('history')}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                <Calendar size={14} /> Entregas
               </button>
             </div>
 
@@ -1174,58 +1177,6 @@ export default function TelegramDriverMiniApp() {
               />
             ) : (
               <>
-                {/* Pedidos disponibles para aceptar en vivo */}
-                <div className={`border rounded-2xl p-3.5 space-y-2.5 ${card}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black flex items-center gap-1.5">
-                      <Package size={14} className="text-blue-500" /> Pedidos disponibles ({pendingOrders.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={loadPendingOrders}
-                      className={`p-1.5 rounded-lg border cursor-pointer ${sub}`}
-                      title="Buscar nuevos pedidos"
-                    >
-                      <RefreshCw size={12} className={pendingLoading ? 'animate-spin' : ''} />
-                    </button>
-                  </div>
-
-                  {pendingOrders.length === 0 ? (
-                    <p className={`text-[11px] text-center py-3 ${muted}`}>
-                      No hay pedidos pendientes ahora mismo.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {pendingOrders.map(po => (
-                        <div key={po.order_id} className="border border-blue-500/35 bg-blue-500/10 rounded-xl p-3 space-y-2 text-xs">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-black truncate">#{po.order_id} · {po.store}</p>
-                              <p className={`text-[11px] truncate ${muted}`}>
-                                {po.customer}{po.distanceKm ? ` · ${po.distanceEstimated ? '~' : ''}${po.distanceKm} km` : ''}
-                              </p>
-                              {po.address && <p className={`text-[11px] truncate ${muted}`}>{po.address}</p>}
-                            </div>
-                            <div className="text-right font-mono shrink-0">
-                              <div className="font-black text-emerald-500">${po.feeUsd.toFixed(2)}</div>
-                              {po.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(po.feeBs)}</div>}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={Boolean(acceptingId)}
-                            onClick={() => handleAcceptPending(po.order_id)}
-                            className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
-                          >
-                            {acceptingId === po.order_id ? 'Aceptando...' : 'Aceptar Pedido'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Entregas completadas */}
                 <div className={`border rounded-2xl p-1.5 grid grid-cols-3 gap-1 ${card}`}>
                   {[
                     { id: 'today', label: 'Hoy' },
@@ -1275,6 +1226,146 @@ export default function TelegramDriverMiniApp() {
                   </div>
                 )}
               </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: PEDIDOS DISPONIBLES (misma ficha completa que Repartidores Cagua) */}
+        {tab === 'orders' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-black text-sm flex items-center gap-1.5">
+                  <Package size={16} className="text-blue-500" /> Pedidos Disponibles ({pendingOrders.length})
+                </h2>
+                <p className={`text-[11px] ${muted}`}>Toma un viaje con todos los detalles del paquete.</p>
+              </div>
+              <button
+                type="button"
+                onClick={loadPendingOrders}
+                className={`p-2 rounded-xl border cursor-pointer shrink-0 ${card}`}
+                title="Actualizar pedidos"
+              >
+                <RefreshCw size={14} className={pendingLoading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+
+            {pendingLoading && pendingOrders.length === 0 ? (
+              <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
+            ) : pendingOrders.length === 0 ? (
+              <div className={`border border-dashed rounded-2xl p-8 text-center space-y-1.5 text-xs ${card}`}>
+                <Package size={28} className={`mx-auto ${muted}`} />
+                <p className="font-bold">Sin pedidos disponibles ahora</p>
+                <p className={muted}>Cuando entre una orden a tu agencia aparecerá aquí al instante.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingOrders.map(po => (
+                  <div key={po.order_id} className={`border border-blue-500/35 rounded-2xl p-4 space-y-3 text-xs ${card}`}>
+                    {/* Encabezado: #Pedido + Pago */}
+                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-inherit">
+                      <div className="min-w-0">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-blue-500">
+                          🚨 Nuevo Viaje Disponible
+                        </span>
+                        <p className="font-black text-sm font-mono mt-0.5">Pedido #{po.order_id}</p>
+                        {po.distanceKm > 0 && (
+                          <p className={`text-[11px] font-mono ${muted}`}>
+                            Distancia: {po.distanceEstimated ? '~' : ''}{po.distanceKm} km
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right font-mono shrink-0 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-2.5 py-1.5">
+                        <div className="text-[9px] uppercase font-bold text-emerald-500">Pago Delivery</div>
+                        <div className="text-base font-black text-emerald-500">${Number(po.feeUsd || 0).toFixed(2)}</div>
+                        {po.feeBs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(po.feeBs)}</div>}
+                      </div>
+                    </div>
+
+                    {/* Paso 1: Recogida en tienda */}
+                    <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
+                      <p className="text-[10px] font-black uppercase tracking-wider text-blue-500">
+                        🏪 Paso 1 · Recogida en Tienda
+                      </p>
+                      <p className="font-bold">{po.store}</p>
+                      {po.pickupAddress && <p className={muted}>{po.pickupAddress}</p>}
+                    </div>
+
+                    {/* Paso 2: Entrega al cliente */}
+                    <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
+                      <p className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                        🏠 Paso 2 · Entrega al Cliente
+                      </p>
+                      <p className="font-bold">{po.customer}</p>
+                      <p className={muted}>{po.deliveryZone || po.address || 'Por confirmar'}</p>
+                    </div>
+
+                    {/* Detalles del paquete */}
+                    <div className={`border rounded-xl p-2.5 space-y-1.5 ${sub}`}>
+                      <p className="text-[10px] font-black uppercase tracking-wider">
+                        📦 Detalles del Paquete
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        <span className={`px-2 py-0.5 rounded-md border font-bold ${card}`}>
+                          {po.packageType || 'Paquete E-commerce'}
+                        </span>
+                        {po.weight && (
+                          <span className={`px-2 py-0.5 rounded-md border font-mono font-bold ${card}`}>
+                            ⚖️ {po.weight} kg
+                          </span>
+                        )}
+                        {po.quantity && (
+                          <span className={`px-2 py-0.5 rounded-md border font-mono font-bold ${card}`}>
+                            🔢 {po.quantity} uds
+                          </span>
+                        )}
+                      </div>
+                      <p className={`font-mono text-[11px] whitespace-pre-wrap ${muted}`}>
+                        {po.productList || 'Artículos de la tienda'}
+                      </p>
+                    </div>
+
+                    {/* Mapas */}
+                    {(po.pickupGpsUrl || po.customerMapsUrl) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {po.pickupGpsUrl ? (
+                          <a
+                            href={po.pickupGpsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`py-2 rounded-xl border font-bold flex items-center justify-center gap-1 ${sub}`}
+                          >
+                            <MapPin size={13} className="text-blue-500" /> Ver Tienda
+                          </a>
+                        ) : <div />}
+                        {po.customerMapsUrl && (
+                          <a
+                            href={po.customerMapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`py-2 rounded-xl border font-bold flex items-center justify-center gap-1 ${sub}`}
+                          >
+                            <Navigation size={13} className="text-amber-500" /> Ver Destino
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    <p className={`text-[10px] italic text-center ${muted}`}>
+                      ⚠️ Al aceptar recibirás el Código de Retiro y el PIN Secreto del cliente.
+                    </p>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(acceptingId)}
+                      onClick={() => handleAcceptPending(po.order_id)}
+                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-50 active:scale-98"
+                    >
+                      {acceptingId === po.order_id ? 'Aceptando viaje...' : '🚗 Aceptar Pedido'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -1729,7 +1820,7 @@ export default function TelegramDriverMiniApp() {
         {[
           { id: 'home', label: 'Inicio', icon: Bike },
           { id: 'history', label: 'Estadísticas', icon: BarChart3 },
-          { id: 'profile', label: 'Perfil', icon: User },
+          { id: 'orders', label: 'Pedidos', icon: Package, badge: pendingOrders.length },
           { id: 'help', label: 'Mensajes', icon: MessageSquare, badge: unreadMessagesCount }
         ].map(({ id, label, icon: Icon, badge }) => {
           const active = tab === id;

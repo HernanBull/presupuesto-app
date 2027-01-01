@@ -4985,7 +4985,7 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
   }
 
-  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR
+  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR (ficha completa igual al grupo)
   if (action === 'list_pending_orders' && driver) {
     let q = supabase.from('delivery_pending_trips').select('*').limit(30);
     if (agency?.id) q = q.or(`agency_id.eq.${agency.id},agency_id.is.null`);
@@ -4996,20 +4996,49 @@ async function handleWebAppAction(body: any, supabase: any) {
     if (orderIds.length > 0) {
       const { data: ords } = await supabase
         .from('ecommerce_orders_v2')
-        .select('id, date, pickup_store_name, address, shipping_info, customer_data')
+        .select('id, date, pickup_store_name, pickup_address, address, shipping_info, customer_data')
         .in('id', orderIds);
       (ords || []).forEach((o: any) => { orderMap[String(o.id)] = o; });
     }
+    const safeParse = (v: any) => {
+      if (!v) return {};
+      if (typeof v === 'object') return v;
+      try { return JSON.parse(v); } catch { return {}; }
+    };
     const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
     const items = list.map((p: any) => {
       const ord = orderMap[String(p.order_id)] || {};
-      const feeUsd = extractOrderDeliveryFee(ord.shipping_info, fallbackFee);
+      const cd = safeParse(p.customer_data);
+      const ordCd = safeParse(ord.customer_data);
+      const pickup = cd.pickupInfo || {};
+      const ship = safeParse(ord.shipping_info);
+
+      const rawFee = cd.deliveryFee !== undefined && cd.deliveryFee !== null && cd.deliveryFee !== ''
+        ? Number(cd.deliveryFee)
+        : extractOrderDeliveryFee(ship, fallbackFee);
+      const feeUsd = Number.isFinite(rawFee) ? rawFee : fallbackFee;
       const dist = estimateOrderDistanceKm(ord, statsCfg.pickup_avg_km);
+
+      const storeName = pickup.storeName || ord.pickup_store_name || cd.storeName || 'Comercio aliado';
+      const storeAddress = pickup.address || ord.pickup_address || '';
+      const storeGpsUrl = pickup.gpsUrl || (pickup.lat && pickup.lng ? `https://maps.google.com/?q=${pickup.lat},${pickup.lng}` : null);
+      const destZone = cd.zone || ord.address || cd.address || '';
+      const destAddr = ord.address || cd.address || cd.zone || '';
+      const destGpsUrl = cd.customerMapsUrl || cd.gpsUrl || (cd.lat && cd.lng ? `https://maps.google.com/?q=${cd.lat},${cd.lng}` : (destAddr ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destZone || destAddr)}` : null));
+
       return {
         order_id: p.order_id,
-        store: ord.pickup_store_name || p.customer_data?.storeName || 'Comercio aliado',
-        customer: p.customer_data?.name || ord.customer_data?.name || 'Cliente',
-        address: ord.address || p.customer_data?.address || '',
+        store: storeName,
+        pickupAddress: storeAddress,
+        pickupGpsUrl: storeGpsUrl,
+        customer: cd.name || ordCd.name || 'Cliente',
+        deliveryZone: destZone,
+        address: destAddr,
+        customerMapsUrl: destGpsUrl,
+        packageType: cd.packageType || 'Paquete E-commerce',
+        productList: cd.productList || 'Artículos de la tienda',
+        weight: cd.weight || null,
+        quantity: cd.quantity || null,
         feeUsd: Number(feeUsd.toFixed(2)),
         feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0,
         distanceKm: dist.totalKm,
@@ -5054,13 +5083,20 @@ async function handleWebAppAction(body: any, supabase: any) {
       return jsonRes({ success: false, error: 'Este pedido ya no está disponible.' });
     }
 
+    // Parsear customer_data (handleSendDelivery lo guarda como JSON string)
+    const parsedCd = (() => {
+      if (!pendingOrder.customer_data) return {};
+      if (typeof pendingOrder.customer_data === 'object') return pendingOrder.customer_data;
+      try { return JSON.parse(pendingOrder.customer_data); } catch { return {}; }
+    })();
+
     // Borrar de pendientes primero (evita doble asignación)
     await supabase.from('delivery_pending_trips').delete().eq('order_id', orderId);
     const activeTripInsert: any = {
       order_id: orderId,
       driver_id: driverId,
-      customer_name: pendingOrder.customer_data?.name || 'Cliente',
-      customer_data: pendingOrder.customer_data || {},
+      customer_name: parsedCd.name || 'Cliente',
+      customer_data: parsedCd,
       pin: pendingOrder.delivery_pin || null,
       start_time: new Date().toISOString()
     };
@@ -5081,10 +5117,21 @@ async function handleWebAppAction(body: any, supabase: any) {
       await recordDriverShiftTransition(agency, driverId, prevStatus, 'ocupado', driver.vehicle_type === 'car', supabase);
     }
 
+    // Enviar aviso de confirmación + PIN secreto al privado del repartidor
     try {
       const groupId = await resolveDispatchGroupForOrder(orderId, supabase);
       if (groupId) {
         await sendMessageToChat(groupId, `🛵 Pedido <b>#${escHtml(orderId)}</b> aceptado por <b>${escHtml(driver.name || tgUser.first_name)}</b> desde la App.`);
+      }
+      if (pendingOrder.delivery_pin) {
+        await sendMessageToChat(
+          driverId,
+          `✅ <b>Viaje #${escHtml(orderId)} asignado</b>\n` +
+          `🔐 <b>PIN Secreto de Entrega:</b> <code>${escHtml(pendingOrder.delivery_pin)}</code>\n` +
+          (parsedCd.pickupInfo?.storeName ? `🏪 <b>Retiro:</b> ${escHtml(parsedCd.pickupInfo.storeName)}\n` : '') +
+          (parsedCd.phone ? `📞 <b>Tel cliente:</b> ${escHtml(parsedCd.phone)}\n` : '') +
+          `\n<i>Sigue tu viaje desde la App de Repartidor.</i>`
+        );
       }
     } catch {}
 
