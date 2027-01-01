@@ -434,7 +434,7 @@ export default function DriverChatComposer({
 
       {/* Aviso discreto */}
       <div className={`flex items-center justify-between text-[10px] px-1 ${muted}`}>
-        <span>Fotos y audios ilimitados · se borran al cerrar</span>
+        <span>Fotos y notas de voz</span>
         <span className="font-mono">Audio máx. 1:00</span>
       </div>
     </div>

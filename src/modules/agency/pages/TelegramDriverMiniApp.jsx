@@ -78,6 +78,7 @@ export default function TelegramDriverMiniApp() {
   const [threadReplies, setThreadReplies] = useState([]);
   const [threadBusy, setThreadBusy] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [msgTab, setMsgTab] = useState('active'); // 'active' | 'resolved'
   const [supportPresence, setSupportPresence] = useState(null);
 
   // Perfil & Ayuda
@@ -1281,7 +1282,7 @@ export default function TelegramDriverMiniApp() {
                       </div>
                       <p className={`text-[10px] ${muted}`}>
                         {activeThreadMsg.status === 'resolved'
-                          ? 'Caso resuelto · resumen guardado'
+                          ? 'Ticket cerrado · conversación finalizada'
                           : activeThreadMsg.assigned_to_name
                             ? `Atendido por ${activeThreadMsg.assigned_to_name}`
                             : 'Esperando que Supervisión tome tu caso'}
@@ -1325,8 +1326,8 @@ export default function TelegramDriverMiniApp() {
                 </div>
 
                 {activeThreadMsg.status === 'resolved' ? (
-                  <div className={`border rounded-2xl p-3 text-center text-[11px] ${sub} ${muted}`}>
-                    Este ticket fue cerrado y su chat/archivos se eliminaron para ahorrar espacio. Solo queda el resumen de auditoría.
+                  <div className={`border rounded-2xl p-3 text-center text-[11px] font-semibold ${sub} ${muted}`}>
+                    Ticket cerrado · esta conversación ha finalizado.
                   </div>
                 ) : (
                   <DriverChatComposer
@@ -1343,7 +1344,7 @@ export default function TelegramDriverMiniApp() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="font-black text-sm">Mensajes con Supervisión</h2>
-                    <p className={`text-[11px] ${muted}`}>Todo se guarda aquí con fotos y notas de voz.</p>
+                    <p className={`text-[11px] ${muted}`}>Soporte directo con tu agencia.</p>
                   </div>
                   <button
                     type="button"
@@ -1351,6 +1352,28 @@ export default function TelegramDriverMiniApp() {
                     className="px-3 py-2 rounded-xl bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <Plus size={14} /> Nuevo
+                  </button>
+                </div>
+
+                {/* Pestañas Activos vs Tickets Resueltos */}
+                <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+                  <button
+                    type="button"
+                    onClick={() => setMsgTab('active')}
+                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                      msgTab === 'active' ? 'bg-[#2F81F7] text-white' : muted
+                    }`}
+                  >
+                    Activos ({myMessages.filter(m => m.status !== 'resolved').length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMsgTab('resolved')}
+                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                      msgTab === 'resolved' ? 'bg-emerald-600 text-white' : muted
+                    }`}
+                  >
+                    Tickets Resueltos ({myMessages.filter(m => m.status === 'resolved').length})
                   </button>
                 </div>
 
@@ -1369,15 +1392,26 @@ export default function TelegramDriverMiniApp() {
 
                 {msgLoading ? (
                   <div className="py-10 text-center"><Loader2 size={22} className="animate-spin mx-auto text-blue-500" /></div>
-                ) : myMessages.length === 0 ? (
-                  <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
-                    <MessageSquare size={26} className={`mx-auto ${muted}`} />
-                    <p className="font-bold">Sin conversaciones aún</p>
-                    <p className={muted}>Pulsa <b>+ Nuevo</b> para escribir, mandar una foto o grabar una nota de voz a tu supervisor.</p>
-                  </div>
-                ) : (
+                ) : (() => {
+                  const visibleList = myMessages.filter(m => (msgTab === 'resolved' ? m.status === 'resolved' : m.status !== 'resolved'));
+                  if (visibleList.length === 0) {
+                    return (
+                      <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
+                        <MessageSquare size={26} className={`mx-auto ${muted}`} />
+                        <p className="font-bold">
+                          {msgTab === 'resolved' ? 'Aún no tienes tickets resueltos' : 'Sin conversaciones activas'}
+                        </p>
+                        <p className={muted}>
+                          {msgTab === 'resolved'
+                            ? 'Cuando Supervisión cierre una consulta, aparecerá aquí.'
+                            : <>Pulsa <b>+ Nuevo</b> para escribir, mandar una foto o grabar una nota de voz a tu supervisor.</>}
+                        </p>
+                      </div>
+                    );
+                  }
+                  return (
                   <div className="space-y-2">
-                    {myMessages.map(m => (
+                    {visibleList.map(m => (
                       <button
                         key={m.id}
                         type="button"
@@ -1408,7 +1442,8 @@ export default function TelegramDriverMiniApp() {
                       </button>
                     ))}
                   </div>
-                )}
+                  );
+                })()}
 
                 {tg && (
                   <button

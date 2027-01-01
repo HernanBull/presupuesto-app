@@ -173,7 +173,7 @@ export default function AgencyDriverInboxPage() {
     let closingNote = '';
     if (nextStatus === 'resolved') {
       const note = window.prompt(
-        `¿Cerrar el ticket ${getDisplayTicketCode(msg)} como resuelto?\n\nSe moverá a "Auditoría Tickets" con su resumen completo y se borrarán el chat, fotos y audios para ahorrar espacio.\n\nSolución o nota de cierre (opcional):`,
+        `¿Marcar el ticket ${getDisplayTicketCode(msg)} como resuelto?\n\nSe guardará su resumen en Auditoría Tickets.\n\nSolución o nota de cierre (opcional):`,
         ''
       );
       if (note === null) return;

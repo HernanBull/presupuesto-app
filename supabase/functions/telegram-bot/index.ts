@@ -4867,10 +4867,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       return jsonRes({ success: false, error: 'Conversación no encontrada.' }, 404);
     }
     const meta = agency?.working_hours?.driver_inbox_meta?.[messageId] || {};
-    const mergedParent = { ...meta, ...parent };
-    if (!mergedParent.ticket_code) {
-      mergedParent.ticket_code = formatFallbackTicketCode(mergedParent.type, mergedParent.id);
-    }
+    const mergedParent = mergeDriverMessageMeta(parent, meta);
     const afterIso = payload.after ? String(payload.after).trim() : null;
     const thread = await readThreadReplies(agencyId, messageId, agency, supabase, afterIso);
     if (!afterIso || thread.replies.length > 0) {
@@ -5541,14 +5538,31 @@ async function listDriverMessagesForDriver(agencyId: string, driverId: string, a
       });
     });
 
+function mergeDriverMessageMeta(item: any, meta: any) {
+  const m = meta && typeof meta === 'object' ? meta : {};
+  const isResolved = item?.status === 'resolved' || m.status === 'resolved' || Boolean(m.resolution_summary || item?.resolution_summary);
+  const merged = {
+    ...m,
+    ...item,
+    status: isResolved ? 'resolved' : (item?.status || m.status || 'pending'),
+    resolved_at: item?.resolved_at || m.resolved_at || null,
+    resolved_by: item?.resolved_by || m.resolved_by || null,
+    resolution_summary: item?.resolution_summary || m.resolution_summary || null,
+    ticket_code: item?.ticket_code || m.ticket_code || null,
+    assigned_to_name: item?.assigned_to_name || m.assigned_to_name || null,
+    assigned_to_id: item?.assigned_to_id || m.assigned_to_id || null
+  };
+  if (!merged.ticket_code) merged.ticket_code = formatFallbackTicketCode(merged.type, merged.id);
+  return merged;
+}
+
   const metaMap = (agency?.working_hours?.driver_inbox_meta && typeof agency.working_hours.driver_inbox_meta === 'object')
     ? agency.working_hours.driver_inbox_meta
     : {};
   const merged = Array.from(byId.values())
     .map(m => {
       const meta = metaMap[m.id] || {};
-      const mergedItem = { ...meta, ...m };
-      if (!mergedItem.ticket_code) mergedItem.ticket_code = formatFallbackTicketCode(mergedItem.type, mergedItem.id);
+      const mergedItem = mergeDriverMessageMeta(m, meta);
       return mergedItem;
     })
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
