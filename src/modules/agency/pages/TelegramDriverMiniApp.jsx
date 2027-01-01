@@ -3,7 +3,7 @@ import {
   Bike, Calendar, User, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
   X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck,
-  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench, Package, Play, Square
+  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench, Package, Play, Square, Wallet
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -12,6 +12,7 @@ import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '..
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 import DriverStatsView, { fmtLiveClock } from '../components/DriverStatsView';
+import DriverExpensesView from '../components/DriverExpensesView';
 import DriverActiveTripCard from '../components/DriverActiveTripCard';
 import {
   getCachedChatList,
@@ -1150,25 +1151,33 @@ export default function TelegramDriverMiniApp() {
           </>
         )}
 
-        {/* TAB 2: ESTADÍSTICAS (Resumen & Moto | Historial de Entregas) */}
+        {/* TAB 2: ESTADÍSTICAS (Resumen & Moto | Gastos | Entregas) */}
         {tab === 'history' && (
           <div className="space-y-3">
-            <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+            <div className={`border rounded-2xl p-1 grid grid-cols-3 gap-1 ${card}`}>
               <button
                 type="button"
                 onClick={() => setStatsSubTab('stats')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${statsSubTab === 'stats' ? 'bg-[#2F81F7] text-white' : muted
+                className={`py-2 px-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 ${statsSubTab === 'stats' ? 'bg-[#2F81F7] text-white' : muted
                   }`}
               >
-                <BarChart3 size={14} /> Resumen & Moto
+                <BarChart3 size={13} /> Resumen
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatsSubTab('expenses')}
+                className={`py-2 px-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 ${statsSubTab === 'expenses' ? 'bg-orange-600 text-white' : muted
+                  }`}
+              >
+                <Wallet size={13} /> Gastos
               </button>
               <button
                 type="button"
                 onClick={() => setStatsSubTab('history')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
+                className={`py-2 px-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 ${statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
                   }`}
               >
-                <Calendar size={14} /> Entregas
+                <Calendar size={13} /> Entregas
               </button>
             </div>
 
@@ -1181,6 +1190,15 @@ export default function TelegramDriverMiniApp() {
                 shiftInfo={shiftInfo}
                 onShiftToggle={handleShiftToggle}
                 shiftBusy={shiftBusy}
+              />
+            ) : statsSubTab === 'expenses' ? (
+              <DriverExpensesView
+                isDark={isDark}
+                driverId={driver?.id || tgUser?.id || ''}
+                bcvRate={Number(agency?.bcv_usd || 0)}
+                todayFreightUsd={Number(todayStats?.freightUsd || 0)}
+                todayDelivered={Number(todayStats?.delivered || 0)}
+                driverPct={70}
               />
             ) : (
               <>
