@@ -13,7 +13,7 @@ import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 import DriverStatsView, { fmtLiveClock } from '../components/DriverStatsView';
 import DriverExpensesView from '../components/DriverExpensesView';
-import DriverProfileFinanceCard from '../components/DriverProfileFinanceCard';
+import DriverFinanceHubView from '../components/DriverFinanceHubView';
 import DriverActiveTripCard from '../components/DriverActiveTripCard';
 import {
   getCachedChatList,
@@ -1118,6 +1118,30 @@ export default function TelegramDriverMiniApp() {
               </div>
             </div>
 
+            {/* Acceso destacado a la herramienta completa Mis Finanzas */}
+            {registered && (
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setTab('finance'); }}
+                className={`w-full border border-emerald-500/40 bg-emerald-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-2.5 text-left cursor-pointer active:scale-98`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/35 text-emerald-500 flex items-center justify-center shrink-0">
+                    <Wallet size={20} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-black text-sm text-emerald-500 truncate">Mis Finanzas Personales</p>
+                    <p className={`text-[11px] truncate ${muted}`}>
+                      Gastos (gasolina, aceite), ingresos extras, alcancía y balance semanal
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold shrink-0">
+                  Abrir
+                </span>
+              </button>
+            )}
+
             {/* Alerta compacta de mantenimiento si hay servicio próximo o vencido */}
             {maintAlert && (
               <button
@@ -1150,6 +1174,17 @@ export default function TelegramDriverMiniApp() {
               <span>Reportar Falla / Accidente</span>
             </button>
           </>
+        )}
+
+        {/* PANTALLA DEDICADA: MIS FINANZAS PERSONALES (4 sub-módulos) */}
+        {tab === 'finance' && (
+          <DriverFinanceHubView
+            isDark={isDark}
+            driverId={driver?.id || tgUser?.id || ''}
+            bcvRateInitial={Number(agency?.bcv_usd || 0)}
+            invokeApi={invokeApi}
+            onBack={() => setTab('home')}
+          />
         )}
 
         {/* TAB 2: ESTADÍSTICAS (Resumen & Moto | Gastos | Entregas) */}
@@ -1537,13 +1572,20 @@ export default function TelegramDriverMiniApp() {
             </div>
 
             {driver && (
-              <DriverProfileFinanceCard
-                isDark={isDark}
-                driverId={driver?.id || tgUser?.id || ''}
-                bcvRate={Number(agency?.bcv_usd || 0)}
-                driverPct={70}
-                invokeApi={invokeApi}
-              />
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setTab('finance'); }}
+                className={`w-full border border-emerald-500/35 bg-emerald-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-2 text-left cursor-pointer ${card}`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Wallet size={18} className="text-emerald-500 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-black text-xs text-emerald-500">Mis Finanzas Personales</p>
+                    <p className={`text-[10px] truncate ${muted}`}>Gastos, ingresos, alcancía de moto y reporte semanal</p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold shrink-0">Abrir</span>
+              </button>
             )}
 
             {driver && (

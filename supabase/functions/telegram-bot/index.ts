@@ -5444,6 +5444,83 @@ async function handleWebAppAction(body: any, supabase: any) {
     return jsonRes({ success: true, orderId, activeTrip: activeTripResponse });
   }
 
+  // 6h. FINANZAS PERSONALES DEL REPARTIDOR: CARGAR (movimientos + metas + carreras reales)
+  if (action === 'driver_finance_load' && driver) {
+    const finMap = agency?.working_hours?.driver_finance && typeof agency.working_hours.driver_finance === 'object'
+      ? agency.working_hours.driver_finance
+      : {};
+    const saved = finMap[String(driverId)] || {};
+
+    const { data: rows } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('id, date, status, delivery_telegram_status, shipping_info')
+      .eq('delivery_driver_id', driverId)
+      .order('date', { ascending: false })
+      .limit(500);
+
+    const trips = (rows || [])
+      .filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered')
+      .map((o: any) => {
+        const feeUsd = extractOrderDeliveryFee(o.shipping_info, fallbackFee);
+        return {
+          id: o.id,
+          date: o.date,
+          dayKey: getVzlaDayKey(new Date(o.date)),
+          feeUsd: Number(feeUsd.toFixed(2))
+        };
+      });
+
+    return jsonRes({
+      success: true,
+      bcvUsd: bcvUsd || 0,
+      finance: {
+        entries: Array.isArray(saved.entries) ? saved.entries : [],
+        fixedExpenses: Array.isArray(saved.fixedExpenses) ? saved.fixedExpenses : [],
+        settings: saved.settings && typeof saved.settings === 'object' ? saved.settings : {}
+      },
+      trips
+    });
+  }
+
+  // 6i. FINANZAS PERSONALES DEL REPARTIDOR: GUARDAR EN LA NUBE (aislado por driverId)
+  if (action === 'driver_finance_save' && driver) {
+    if (!agency?.id) {
+      return jsonRes({ success: true, savedLocally: true });
+    }
+    const entries = Array.isArray(payload.entries) ? payload.entries.slice(0, 500) : [];
+    const fixedExpenses = Array.isArray(payload.fixedExpenses) ? payload.fixedExpenses.slice(0, 50) : [];
+    const settings = payload.settings && typeof payload.settings === 'object' ? payload.settings : {};
+
+    const { data: freshAg } = await supabase
+      .from('delivery_agencies')
+      .select('working_hours')
+      .eq('id', agency.id)
+      .maybeSingle();
+
+    const prevWh = freshAg?.working_hours && typeof freshAg.working_hours === 'object' ? freshAg.working_hours : {};
+    const prevFin = prevWh.driver_finance && typeof prevWh.driver_finance === 'object' ? prevWh.driver_finance : {};
+
+    const nextFin = {
+      ...prevFin,
+      [String(driverId)]: {
+        entries,
+        fixedExpenses,
+        settings,
+        updated_at: new Date().toISOString()
+      }
+    };
+
+    const { error: saveErr } = await supabase
+      .from('delivery_agencies')
+      .update({ working_hours: { ...prevWh, driver_finance: nextFin } })
+      .eq('id', agency.id);
+
+    if (saveErr) {
+      return jsonRes({ success: false, error: 'No se pudo sincronizar con la nube.' });
+    }
+    return jsonRes({ success: true, updatedAt: new Date().toISOString() });
+  }
+
   // 7. ACTUALIZAR PERFIL BÁSICO
   if (action === 'update_profile' && driver) {
     const patch: any = {};
