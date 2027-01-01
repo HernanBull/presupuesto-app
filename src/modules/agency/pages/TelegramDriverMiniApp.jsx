@@ -59,7 +59,8 @@ export default function TelegramDriverMiniApp() {
   const [todayStats, setTodayStats] = useState({ delivered: 0, freightUsd: 0, freightBs: 0 });
   const [registered, setRegistered] = useState(true);
 
-  // Pedidos / Estadísticas (Resumen & Moto | Entregas)
+  // Pedidos (En cola | Aceptado) y Estadísticas (Resumen & Moto | Entregas)
+  const [ordersSubTab, setOrdersSubTab] = useState('queue'); // 'queue' | 'accepted'
   const [statsSubTab, setStatsSubTab] = useState('stats'); // 'stats' | 'history'
   const [pendingOrders, setPendingOrders] = useState([]);
   const [pendingLoading, setPendingLoading] = useState(false);
@@ -194,6 +195,9 @@ export default function TelegramDriverMiniApp() {
       setDriver(data.driver);
       setAgency(data.agency);
       setActiveTrip(data.activeTrip);
+      if (data.activeTrip) {
+        setOrdersSubTab('accepted');
+      }
       setTodayStats(data.todayStats || { delivered: 0, freightUsd: 0, freightBs: 0 });
       if (data.shift) setShiftInfo(data.shift);
       if (data.driver) {
@@ -333,7 +337,8 @@ export default function TelegramDriverMiniApp() {
       } else {
         await loadBootstrap();
       }
-      setTab('home');
+      setTab('orders');
+      setOrdersSubTab('accepted');
     } catch (e) {
       toast.error(e.message || 'No se pudo aceptar el pedido.');
       loadPendingOrders();
@@ -520,7 +525,9 @@ export default function TelegramDriverMiniApp() {
     try {
       await invokeApi('complete_trip', { orderId: activeTrip.order_id });
       toast.success(`Pedido #${activeTrip.order_id} marcado como entregado.`);
+      setOrdersSubTab('queue');
       await loadBootstrap();
+      loadPendingOrders();
     } catch (e) {
       toast.error(e.message);
     } finally {
@@ -1029,21 +1036,28 @@ export default function TelegramDriverMiniApp() {
               </div>
             </div>
 
-            {/* Viaje activo (flujo idéntico al bot: Paso 1 Tienda -> Paso 2 Cliente) */}
+            {/* Acceso compacto si hay viaje aceptado (el detalle vive dentro de Pedidos → Aceptado) */}
             {activeTrip ? (
-              <DriverActiveTripCard
-                trip={activeTrip}
-                isDark={isDark}
-                busy={busy}
-                liveTracking={liveTracking}
-                lastPingAt={lastPingAt}
-                gpsError={gpsError}
-                nowTick={nowTick}
-                onToggleLiveTracking={() => { haptic('medium'); setLiveTracking(v => !v); }}
-                onConfirmPickup={handleConfirmPickup}
-                onCompleteTrip={handleCompleteTrip}
-                haptic={haptic}
-              />
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setOrdersSubTab('accepted'); setTab('orders'); }}
+                className="w-full border border-emerald-500/40 bg-emerald-500/10 rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2 text-xs cursor-pointer active:scale-98"
+              >
+                <div className="min-w-0 text-left">
+                  <p className="font-black text-emerald-500 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="truncate">Viaje activo #{activeTrip.order_id}</span>
+                  </p>
+                  <p className={`text-[11px] truncate ${muted}`}>
+                    {activeTrip.delivery_telegram_status === 'picked_up'
+                      ? `Paso 2 · Entrega a ${activeTrip.customer_name || 'Cliente'}`
+                      : `Paso 1 · Retiro en ${activeTrip.pickup_store_name || 'Tienda'}`}
+                  </p>
+                </div>
+                <span className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px] shrink-0">
+                  Ver pedido
+                </span>
+              </button>
             ) : (
               <div className={`border border-dashed rounded-2xl p-4 text-center text-xs ${card} ${muted}`}>
                 Sin viaje activo ahora mismo. Ve a la pestaña <b>Pedidos</b> para tomar una carrera disponible.
@@ -1184,11 +1198,35 @@ export default function TelegramDriverMiniApp() {
           </div>
         )}
 
-        {/* TAB 3: PEDIDOS DISPONIBLES (mismo flujo exacto 2 pasos que el bot de Telegram) */}
+        {/* TAB 3: PEDIDOS (En cola | Aceptado — todo ordenado en la misma ventana) */}
         {tab === 'orders' && (
           <div className="space-y-3">
-            {activeTrip && (
-              <div className="space-y-2">
+            {/* Selector En cola / Aceptado */}
+            <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setOrdersSubTab('queue'); loadPendingOrders(); }}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  ordersSubTab === 'queue' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                <Package size={14} />
+                <span>En cola ({pendingOrders.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setOrdersSubTab('accepted'); }}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                  ordersSubTab === 'accepted' ? 'bg-emerald-600 text-white' : muted
+                }`}
+              >
+                <CheckCircle2 size={14} />
+                <span>Aceptado ({activeTrip ? 1 : 0})</span>
+              </button>
+            </div>
+
+            {ordersSubTab === 'accepted' ? (
+              activeTrip ? (
                 <DriverActiveTripCard
                   trip={activeTrip}
                   isDark={isDark}
@@ -1202,42 +1240,60 @@ export default function TelegramDriverMiniApp() {
                   onCompleteTrip={handleCompleteTrip}
                   haptic={haptic}
                 />
-                {pendingOrders.length > 0 && (
-                  <p className={`text-[11px] text-center px-3 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-500 font-bold`}>
-                    Tienes el viaje #{activeTrip.order_id} en curso. Finalízalo antes de aceptar otro.
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="font-black text-sm flex items-center gap-1.5">
-                  <Package size={16} className="text-blue-500" /> Pedidos Disponibles ({pendingOrders.length})
-                </h2>
-                <p className={`text-[11px] ${muted}`}>Toma un viaje con todos los detalles del paquete.</p>
-              </div>
-              <button
-                type="button"
-                onClick={loadPendingOrders}
-                className={`p-2 rounded-xl border cursor-pointer shrink-0 ${card}`}
-                title="Actualizar pedidos"
-              >
-                <RefreshCw size={14} className={pendingLoading ? 'animate-spin' : ''} />
-              </button>
-            </div>
-
-            {pendingLoading && pendingOrders.length === 0 ? (
-              <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
-            ) : pendingOrders.length === 0 ? (
-              <div className={`border border-dashed rounded-2xl p-8 text-center space-y-1.5 text-xs ${card}`}>
-                <Package size={28} className={`mx-auto ${muted}`} />
-                <p className="font-bold">Sin pedidos disponibles ahora</p>
-                <p className={muted}>Cuando entre una orden a tu agencia aparecerá aquí al instante.</p>
-              </div>
+              ) : (
+                <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
+                  <CheckCircle2 size={28} className={`mx-auto ${muted}`} />
+                  <p className="font-bold">Sin viaje aceptado en curso</p>
+                  <p className={muted}>Cuando aceptes un pedido aparecerá aquí con el Código de Retiro y el PIN de Entrega.</p>
+                  <button
+                    type="button"
+                    onClick={() => { haptic('light'); setOrdersSubTab('queue'); }}
+                    className="mt-1 px-4 py-2 rounded-xl bg-[#2F81F7] text-white font-bold text-xs cursor-pointer"
+                  >
+                    Ver viajes en cola ({pendingOrders.length})
+                  </button>
+                </div>
+              )
             ) : (
-              <div className="space-y-3">
-                {pendingOrders.map(po => (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-black text-sm flex items-center gap-1.5">
+                      <Package size={16} className="text-blue-500" /> Viajes en cola ({pendingOrders.length})
+                    </h2>
+                    <p className={`text-[11px] ${muted}`}>Toma un viaje con todos los detalles del paquete.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadPendingOrders}
+                    className={`p-2 rounded-xl border cursor-pointer shrink-0 ${card}`}
+                    title="Actualizar pedidos"
+                  >
+                    <RefreshCw size={14} className={pendingLoading ? 'animate-spin' : ''} />
+                  </button>
+                </div>
+
+                {activeTrip && pendingOrders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { haptic('light'); setOrdersSubTab('accepted'); }}
+                    className="w-full text-[11px] text-center px-3 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-500 font-bold cursor-pointer"
+                  >
+                    Tienes el viaje #{activeTrip.order_id} aceptado. Tócalo para abrirlo y finalizarlo.
+                  </button>
+                )}
+
+                {pendingLoading && pendingOrders.length === 0 ? (
+                  <div className="py-12 text-center"><Loader2 size={24} className="animate-spin mx-auto text-blue-500" /></div>
+                ) : pendingOrders.length === 0 ? (
+                  <div className={`border border-dashed rounded-2xl p-8 text-center space-y-1.5 text-xs ${card}`}>
+                    <Package size={28} className={`mx-auto ${muted}`} />
+                    <p className="font-bold">Sin viajes en cola ahora</p>
+                    <p className={muted}>Cuando entre una orden a tu agencia aparecerá aquí al instante.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingOrders.map(po => (
                   <div key={po.order_id} className={`border border-blue-500/35 rounded-2xl p-4 space-y-3 text-xs ${card}`}>
                     {/* Encabezado: #Pedido + Pago */}
                     <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-inherit">
@@ -1340,7 +1396,9 @@ export default function TelegramDriverMiniApp() {
                     </button>
                   </div>
                 ))}
-              </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
