@@ -1,5 +1,6 @@
 import { supabase } from '../../../supabaseClient';
 import { DEFAULT_HUB, haversineKm, isPointInPolygon, quoteDeliveryFromConfig } from './mapsService';
+import { fetchAllPublishedCoverageAreasMap } from './coverageStorageService';
 
 // Columnas públicas seguras para el catálogo de comerciantes y filtro del carrito (sin datos privados de flota)
 export const PUBLIC_AGENCY_COLUMNS = [
@@ -217,16 +218,32 @@ export function normalizePublicAgency(row) {
  * Incluye fallback automático si la base de datos aún no tiene columnas extendidas.
  */
 export async function fetchPublicDeliveryAgencies() {
-  const { data, error } = await supabase
-    .from('delivery_agencies')
-    .select(PUBLIC_AGENCY_COLUMNS)
-    .eq('is_active', true)
-    .order('is_master', { ascending: false })
-    .order('name', { ascending: true });
+  const [agRes, pubAreasMap] = await Promise.all([
+    supabase
+      .from('delivery_agencies')
+      .select(PUBLIC_AGENCY_COLUMNS)
+      .eq('is_active', true)
+      .order('is_master', { ascending: false })
+      .order('name', { ascending: true }),
+    fetchAllPublishedCoverageAreasMap().catch(() => null)
+  ]);
 
-  if (!error && Array.isArray(data)) {
+  const attachAreas = (row) => {
+    const norm = normalizePublicAgency(row);
+    if (!norm) return null;
+    if (pubAreasMap && Object.prototype.hasOwnProperty.call(pubAreasMap, String(norm.id))) {
+      const fromTable = pubAreasMap[String(norm.id)];
+      if (Array.isArray(fromTable) && fromTable.length > 0) {
+        norm.public_coverage = fromTable;
+        norm.has_map_coverage = true;
+      }
+    }
+    return norm;
+  };
+
+  if (!agRes.error && Array.isArray(agRes.data)) {
     return {
-      agencies: data.map(normalizePublicAgency).filter(Boolean),
+      agencies: agRes.data.map(attachAreas).filter(Boolean),
       tableReady: true
     };
   }
@@ -241,7 +258,7 @@ export async function fetchPublicDeliveryAgencies() {
 
   if (!baseErr && Array.isArray(baseData)) {
     return {
-      agencies: baseData.map(normalizePublicAgency).filter(Boolean),
+      agencies: baseData.map(attachAreas).filter(Boolean),
       tableReady: true
     };
   }
@@ -438,6 +455,19 @@ export async function fetchAgencyForWorkspace(workspaceId) {
     } catch { }
   }
 
+  const mergeTableCoverage = async (row) => {
+    const norm = normalizePublicAgency(row);
+    if (!norm) return null;
+    try {
+      const pubAreasMap = await fetchAllPublishedCoverageAreasMap();
+      if (pubAreasMap && Array.isArray(pubAreasMap[String(norm.id)]) && pubAreasMap[String(norm.id)].length > 0) {
+        norm.public_coverage = pubAreasMap[String(norm.id)];
+        norm.has_map_coverage = true;
+      }
+    } catch {}
+    return norm;
+  };
+
   if (targetId) {
     const { data: ag } = await supabase
       .from('delivery_agencies')
@@ -445,7 +475,7 @@ export async function fetchAgencyForWorkspace(workspaceId) {
       .eq('id', targetId)
       .eq('is_active', true)
       .maybeSingle();
-    if (ag) return normalizePublicAgency(ag);
+    if (ag) return mergeTableCoverage(ag);
   }
 
   // Fallback a la agencia principal / maestra activa (AxonMarket)
@@ -458,7 +488,7 @@ export async function fetchAgencyForWorkspace(workspaceId) {
     .limit(1)
     .maybeSingle();
 
-  return master ? normalizePublicAgency(master) : null;
+  return master ? mergeTableCoverage(master) : null;
 }
 
 /**
@@ -667,6 +697,13 @@ export function subscribeToAgenciesChanges(onChange) {
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'delivery_agencies' },
+      (payload) => {
+        if (typeof onChange === 'function') onChange(payload);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'delivery_agency_coverage_areas' },
       (payload) => {
         if (typeof onChange === 'function') onChange(payload);
       }

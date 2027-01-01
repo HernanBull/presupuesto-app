@@ -33,6 +33,12 @@ import {
   saveAgencyCoverage
 } from '../services/mapsService';
 import { fetchBcvRate, fetchAgencyDrivers, formatWhatsAppUrl } from '../services/agencyService';
+import {
+  fetchAgencyCoverageAreas,
+  upsertAgencyCoverageArea,
+  deleteAgencyCoverageArea,
+  toggleCoverageAreaVisibility
+} from '../services/coverageStorageService';
 
 export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
@@ -59,6 +65,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [editingPublicCovId, setEditingPublicCovId] = useState(null);
   // Vista previa bajo demanda: el mapa de la agencia arranca limpio y solo sombrea la zona que presiones
   const [previewPublicCovId, setPreviewPublicCovId] = useState(null);
+  const [savingAreaCloud, setSavingAreaCloud] = useState(false);
+  const [cloudSource, setCloudSource] = useState('');
+  const [focusBounds, setFocusBounds] = useState({ points: null, key: 0 });
 
   // Múltiples bases / puntos de reunión con colores y motorizados asignados
   const [bases, setBases] = useState(() => extractAgencyBases(agency));
@@ -142,6 +151,13 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     fetchBcvRate().then(r => { if (r) setBcvRate(r); });
     if (agency?.id) {
       fetchAgencyDrivers(agency.id).then(list => setDrivers(list || [])).catch(() => {});
+      // Carga fresca de zonas de cobertura propias de esta agencia (aisladas por agency_id)
+      fetchAgencyCoverageAreas(agency.id)
+        .then(({ areas, source }) => {
+          setPublicCoverage(areas || []);
+          setCloudSource(source || '');
+        })
+        .catch(() => {});
     }
   }, [agency?.id]);
 
@@ -505,40 +521,58 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
     setTimeout(() => setCopiedQuote(false), 2500);
   };
 
-  const handleFinishPublicCoverage = () => {
+  const handleFinishPublicCoverage = async () => {
     if (drawingPoints.length < 3) {
       toast.error('Coloca al menos 3 pines en el mapa para cerrar y sombrear tu zona.');
       return;
     }
+    const cleanPoints = drawingPoints.map(pt => ({ lat: Number(pt.lat), lng: Number(pt.lng) }));
+    let targetArea;
+    let nextList;
+
     if (editingPublicCovId) {
       const updatedName = publicCovDraft.name.trim() || 'Área de cobertura';
-      setPublicCoverage(prev => prev.map(a => (
-        a.id === editingPublicCovId
-          ? { ...a, name: updatedName, color: publicCovDraft.color || a.color || '#10B981', points: drawingPoints }
-          : a
-      )));
-      setEditingPublicCovId(null);
-      setPreviewPublicCovId(null);
-      setDrawingPoints([]);
-      setPublicCovDraft({ name: '', color: '#10B981' });
-      setMapMode('explore');
-      toast.success(`Pines de "${updatedName}" actualizados. Pulsa GUARDAR COBERTURA.`);
-      return;
+      const existing = publicCoverage.find(a => a.id === editingPublicCovId);
+      targetArea = {
+        ...(existing || {}),
+        id: editingPublicCovId,
+        name: updatedName,
+        color: publicCovDraft.color || existing?.color || '#10B981',
+        visible: existing ? existing.visible !== false : true,
+        points: cleanPoints
+      };
+      nextList = publicCoverage.map(a => (a.id === editingPublicCovId ? targetArea : a));
+    } else {
+      const areaName = publicCovDraft.name.trim() || `Cobertura ${publicCoverage.length + 1}`;
+      targetArea = {
+        id: `pubcov-${agency?.id ? String(agency.id).slice(0, 8) : 'ag'}-${Date.now()}`,
+        name: areaName,
+        color: publicCovDraft.color || '#10B981',
+        visible: true,
+        points: cleanPoints
+      };
+      nextList = [...publicCoverage, targetArea];
     }
-    const areaName = publicCovDraft.name.trim() || `Cobertura ${publicCoverage.length + 1}`;
-    const newArea = {
-      id: `pubcov-${Date.now()}`,
-      name: areaName,
-      color: publicCovDraft.color || '#10B981',
-      visible: true,
-      points: drawingPoints
-    };
-    setPublicCoverage(prev => [...prev, newArea]);
+
+    setPublicCoverage(nextList);
+    setEditingPublicCovId(null);
     setPreviewPublicCovId(null);
     setDrawingPoints([]);
     setPublicCovDraft({ name: '', color: '#10B981' });
     setMapMode('explore');
-    toast.success(`"${areaName}" guardada como anotación. Tócala abajo para verla en el mapa y pulsa GUARDAR COBERTURA.`);
+
+    if (agency?.id) {
+      setSavingAreaCloud(true);
+      try {
+        const res = await upsertAgencyCoverageArea(agency.id, targetArea, nextList);
+        setCloudSource(res.savedTo || 'cloud');
+        toast.success(`"${targetArea.name}" guardada en la nube. Toca el ojo para verla en tu mapa.`);
+      } catch (err) {
+        toast.error('Error guardando zona en la nube: ' + (err.message || err));
+      } finally {
+        setSavingAreaCloud(false);
+      }
+    }
   };
 
   const handleEditPublicCoveragePins = (area) => {
@@ -1174,6 +1208,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           showMeasures={showMeasures}
           selectedPolygonId={selectedPolygonId}
           focusCenter={focusCenter}
+          focusBoundsPoints={focusBounds.points}
+          focusBoundsKey={focusBounds.key}
           pricingMode={pricingMode}
           publicCoverage={
             previewPublicCovId && previewPublicCovId !== editingPublicCovId
@@ -1515,12 +1551,18 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       <div className={`border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-              <ShieldCheck size={16} className="text-emerald-500" />
-              <span>Cobertura Pública Sombreada ({publicCoverage.length})</span>
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+                <ShieldCheck size={16} className="text-emerald-500" />
+                <span>Cobertura Pública Sombreada ({publicCoverage.length})</span>
+              </h2>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+                <span className={`w-1.5 h-1.5 rounded-full bg-emerald-500 ${savingAreaCloud ? 'animate-pulse' : ''}`} />
+                {savingAreaCloud ? 'Guardando...' : `Auto-guardado · ${agency?.name || 'Tu agencia'}`}
+              </span>
+            </div>
             <p className={`text-xs mt-0.5 ${muted}`}>
-              Lo que marques aquí se muestra sombreado al comerciante y filtra automáticamente el carrito de compra del cliente.
+              Cada zona que marcas se guarda al instante para tu agencia (<b>{agency?.code || 'aislada por ID'}</b>). Toca el ojo 👁 para hacer zoom y verla en el mapa.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1548,8 +1590,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                   setPreviewPublicCovId(null);
                 } else {
                   setPreviewPublicCovId(area.id);
-                  const m = computePolygonMetrics(area.points);
-                  if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+                  setFocusBounds({ points: area.points, key: Date.now() });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
               };
@@ -1607,9 +1648,19 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           if (isPreviewing) setPreviewPublicCovId(null);
-                          setPublicCoverage(prev => prev.filter(a => a.id !== area.id));
+                          const nextList = publicCoverage.filter(a => a.id !== area.id);
+                          setPublicCoverage(nextList);
+                          if (agency?.id) {
+                            setSavingAreaCloud(true);
+                            try {
+                              await deleteAgencyCoverageArea(agency.id, area.id, nextList);
+                              toast.success(`"${area.name}" eliminada.`);
+                            } finally {
+                              setSavingAreaCloud(false);
+                            }
+                          }
                         }}
                         className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
                         title="Eliminar área"
@@ -1624,7 +1675,20 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
                     <span className={muted}>Comerciantes y carrito:</span>
                     <button
                       type="button"
-                      onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
+                      onClick={async () => {
+                        const nextVisible = !isPublished;
+                        const nextList = publicCoverage.map(a => a.id === area.id ? { ...a, visible: nextVisible } : a);
+                        setPublicCoverage(nextList);
+                        if (agency?.id) {
+                          setSavingAreaCloud(true);
+                          try {
+                            await toggleCoverageAreaVisibility(agency.id, area.id, nextVisible, nextList);
+                            toast.success(nextVisible ? `"${area.name}" publicada a comerciantes.` : `"${area.name}" pasada a borrador.`);
+                          } finally {
+                            setSavingAreaCloud(false);
+                          }
+                        }
+                      }}
                       className={`px-2 py-0.5 rounded-full font-bold border cursor-pointer transition-colors ${
                         isPublished
                           ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-600 dark:text-emerald-400'

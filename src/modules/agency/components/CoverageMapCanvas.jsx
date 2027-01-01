@@ -92,6 +92,21 @@ function LeafletRecenter({ center }) {
   return null;
 }
 
+function LeafletFocusBounds({ points, requestKey }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!Array.isArray(points) || points.length < 2) return;
+    const valid = points
+      .filter(pt => pt && Number.isFinite(Number(pt.lat)) && Number.isFinite(Number(pt.lng)))
+      .map(pt => [Number(pt.lat), Number(pt.lng)]);
+    if (valid.length < 2) return;
+    try {
+      map.fitBounds(L.latLngBounds(valid), { padding: [45, 45], maxZoom: 15, animate: true });
+    } catch {}
+  }, [requestKey, map]);
+  return null;
+}
+
 function LeafletFitCoverageBounds({ enabled, hub, maxRadiusKm, publicCoverage, polygons }) {
   const map = useMap();
   const fittedRef = useRef(false);
@@ -310,6 +325,8 @@ function GoogleCoverageMap({
   showMeasures = false,
   selectedPolygonId = null,
   focusCenter = null,
+  focusBoundsPoints = null,
+  focusBoundsKey = 0,
   pricingMode,
   isDark,
   onMapClick,
@@ -743,6 +760,19 @@ function GoogleCoverageMap({
   }, [ready, hub, bases, selectedBaseId, maxRadiusKm, rings, polygons, publicCoverage, drawingPoints, drawingColor, pickupPoint, quotePoint, routePath, quoteMode, mapMode, liveTrips, showLive, alliedStores, showStores, hotZones, showHotZones, hotZoneStyle, showMeasures, selectedPolygonId, pricingMode]);
 
   useEffect(() => {
+    if (!ready || !mapRef.current || !Array.isArray(focusBoundsPoints) || focusBoundsPoints.length < 2) return;
+    const gmaps = window.google?.maps;
+    if (!gmaps?.LatLngBounds) return;
+    const bounds = new gmaps.LatLngBounds();
+    focusBoundsPoints.forEach(pt => {
+      if (pt && Number.isFinite(Number(pt.lat)) && Number.isFinite(Number(pt.lng))) {
+        bounds.extend({ lat: Number(pt.lat), lng: Number(pt.lng) });
+      }
+    });
+    if (!bounds.isEmpty()) mapRef.current.fitBounds(bounds, 48);
+  }, [focusBoundsKey, ready]);
+
+  useEffect(() => {
     const target = focusCenter || hub;
     if (mapRef.current && target?.lat && target?.lng) {
       mapRef.current.panTo({ lat: target.lat, lng: target.lng });
@@ -784,6 +814,8 @@ export default function CoverageMapCanvas(props) {
     showMeasures = false,
     selectedPolygonId = null,
     focusCenter = null,
+    focusBoundsPoints = null,
+    focusBoundsKey = 0,
     pricingMode = 'polygons',
     isDark = false,
     onMapClick,
@@ -872,6 +904,9 @@ export default function CoverageMapCanvas(props) {
         <TileLayer url={tileUrl} attribution="&copy; OpenStreetMap" />
         <LeafletClickHandler onMapClick={onMapClick} />
         {!autoFitCoverage && <LeafletRecenter center={focusCenter || hub} />}
+        {focusBoundsPoints && focusBoundsPoints.length >= 2 && (
+          <LeafletFocusBounds points={focusBoundsPoints} requestKey={focusBoundsKey} />
+        )}
         {autoFitCoverage && (
           <LeafletFitCoverageBounds
             enabled={autoFitCoverage}
