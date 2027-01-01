@@ -27,6 +27,11 @@ import { offlineSyncManager } from '../services/offlineSyncService';
 import logoAxon from '../../presupuesto/logo/logo-sin-fondo.png';
 import FlashOfferCountdown from '../components/FlashOfferCountdown';
 import QrPwaInstallOverlay from '../components/QrPwaInstallOverlay';
+import {
+  fetchAgencyForWorkspace,
+  checkCustomerCoverageForAgency,
+  subscribeToAgenciesChanges
+} from '../../agency/services/agencyTariffSyncService';
 
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -472,6 +477,32 @@ export default function PublicStore() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState('');
   const [discountCode, setDiscountCode] = useState('');
+
+  // Agencia de delivery activa del comercio y filtro automático de cobertura en el carrito
+  const [storeAgency, setStoreAgency] = useState(null);
+  const [deliveryMode, setDeliveryMode] = useState('delivery'); // 'delivery' | 'pickup'
+  const [deliveryVehicle, setDeliveryVehicle] = useState('moto'); // 'moto' | 'car'
+
+  useEffect(() => {
+    if (!workspaceId) return undefined;
+    let active = true;
+    const loadAg = () => {
+      fetchAgencyForWorkspace(workspaceId)
+        .then(ag => { if (active) setStoreAgency(ag); })
+        .catch(() => { });
+    };
+    loadAg();
+    const unsub = subscribeToAgenciesChanges(() => loadAg());
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [workspaceId]);
+
+  const deliveryCoverage = useMemo(
+    () => checkCustomerCoverageForAgency(storeAgency, checkoutLocation, { vehicleType: deliveryVehicle }),
+    [storeAgency, checkoutLocation, deliveryVehicle]
+  );
 
   // Estados para seguimiento de compras/pedidos del cliente en esta tienda (Mis compras)
   const [customerStoreOrders, setCustomerStoreOrders] = useState([]);
@@ -1640,9 +1671,20 @@ export default function PublicStore() {
     
     const subtotal = orderItems.reduce((acc, item) => acc + (item.price * item.quantity), 0);
     
-    // Calcular Envío
-    const isFreeShipping = config?.shippingProfile?.freeShipping;
-    const flatRate = config?.shippingProfile?.flatRate ? Number(config.shippingProfile.flatRate) : 0;
+    // Validar cobertura si es Delivery con ubicación GPS fuera de la zona de la agencia
+    if (deliveryMode === 'delivery' && deliveryCoverage?.checked && deliveryCoverage.inCoverage === false) {
+      alert(`Tu ubicación está fuera de cobertura de ${storeAgency?.name || 'la agencia de delivery'}. Cambia la ubicación o selecciona Retiro en tienda.`);
+      return;
+    }
+
+    // Calcular Envío (hereda tarifa de la zona trazada por la agencia si aplica)
+    const isFreeShipping = deliveryMode === 'pickup' || config?.shippingProfile?.freeShipping || appliedDiscount?.type === 'Envío Gratis';
+    const agencyZoneCost = deliveryCoverage?.checked && deliveryCoverage.inCoverage && Number(deliveryCoverage.price) > 0
+      ? Number(deliveryCoverage.price)
+      : null;
+    const flatRate = agencyZoneCost !== null
+      ? agencyZoneCost
+      : (config?.shippingProfile?.flatRate ? Number(config.shippingProfile.flatRate) : 0);
     const finalTotal = subtotal + (isFreeShipping ? 0 : flatRate);
 
     // Generar PIN Secreto de Entrega único de 6 dígitos (Cliente ↔ Repartidor)
@@ -1655,7 +1697,9 @@ export default function PublicStore() {
       workspace_id: workspaceId,
       customer: checkoutName || currentCustomer.name,
       customer_email: currentCustomer.email,
-      address: checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress,
+      address: deliveryMode === 'pickup'
+        ? 'Retiro en tienda'
+        : (checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress),
       discount_code: appliedDiscount ? appliedDiscount.code : null,
       total: finalTotal,
       items: orderItems,
@@ -1670,14 +1714,25 @@ export default function PublicStore() {
         phone: checkoutPhone || (selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].phone : (currentCustomer.phone || '')),
         docId: selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].cedula : (currentCustomer.docId || ''),
         titular: checkoutName || (selectedPaymentMethod === 'pago_movil' && selectedPaymentProfileIdx !== '' && customerPaymentProfiles[selectedPaymentProfileIdx] ? customerPaymentProfiles[selectedPaymentProfileIdx].titular : currentCustomer.name),
-        address: checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress,
+        address: deliveryMode === 'pickup'
+        ? 'Retiro en tienda'
+        : (checkoutCity ? `${checkoutAddress} (${checkoutCity})` : checkoutAddress),
         cardLast4: selectedPaymentMethod === 'card' && cardNumber ? cardNumber.replace(/\s+/g, '').slice(-4) : undefined
       },
       shipping_info: {
          cost: isFreeShipping ? 0 : flatRate,
-         location: checkoutLocation,
-         maps_url: checkoutLocation ? `https://maps.google.com/?q=${checkoutLocation.lat},${checkoutLocation.lng}` : null,
+         method: deliveryMode,
+         vehicle_type: deliveryMode === 'delivery' ? deliveryVehicle : null,
+         location: deliveryMode === 'delivery' ? checkoutLocation : null,
+         maps_url: (deliveryMode === 'delivery' && checkoutLocation) ? `https://maps.google.com/?q=${checkoutLocation.lat},${checkoutLocation.lng}` : null,
          accuracy: checkoutLocation?.accuracy || null,
+         agency_id: storeAgency?.id || null,
+         agency_name: storeAgency?.name || null,
+         zone_name: deliveryCoverage?.zoneName || null,
+         distance_km: deliveryCoverage?.distanceKm || null,
+         in_coverage: deliveryMode === 'pickup' ? true : (deliveryCoverage?.checked ? deliveryCoverage.inCoverage : true),
+         bcv_rate: storeAgency?.exchange_rates?.bcv_usd || bcvRate || null,
+         eur_rate: storeAgency?.exchange_rates?.bcv_eur || null,
          pickup_pin: generatedPickupPin
       },
       date: new Date().toISOString()
@@ -3658,7 +3713,11 @@ export default function PublicStore() {
     return acc + (Number(price) * qty);
   }, 0);
 
-  let shippingCost = config?.shippingProfile?.freeShipping ? 0 : Number(config?.shippingProfile?.flatRate || 0);
+  let shippingCost = deliveryMode === 'pickup' || config?.shippingProfile?.freeShipping
+    ? 0
+    : (deliveryCoverage?.checked && deliveryCoverage.inCoverage && Number(deliveryCoverage.price) > 0
+      ? Number(deliveryCoverage.price)
+      : Number(config?.shippingProfile?.flatRate || 0));
   let discountAmount = 0;
 
   if (appliedDiscount) {
@@ -6598,6 +6657,12 @@ export default function PublicStore() {
         getLocationFromGPS={getLocationFromGPS}
         gpsLoading={gpsLoading}
         gpsError={gpsError}
+        storeAgency={storeAgency}
+        deliveryMode={deliveryMode}
+        setDeliveryMode={setDeliveryMode}
+        deliveryVehicle={deliveryVehicle}
+        setDeliveryVehicle={setDeliveryVehicle}
+        deliveryCoverage={deliveryCoverage}
         selectedPaymentMethod={selectedPaymentMethod}
         setSelectedPaymentMethod={setSelectedPaymentMethod}
         pmTransferType={pmTransferType}

@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Copy, CreditCard,
   Loader2, MapPin, Minus, Navigation, Package, Phone, Plus, ShieldCheck,
   Smartphone, Store, Trash2, Truck, UploadCloud, User, X, Zap, AlertTriangle,
-  Banknote, Calendar, Sparkles, Maximize2
+  Banknote, Calendar, Sparkles, Maximize2, Bike
 } from 'lucide-react';
 import L from 'leaflet';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
@@ -80,6 +80,13 @@ export default function CartCheckoutFlow({
   getLocationFromGPS,
   gpsLoading,
   gpsError,
+  // Cobertura de agencia de delivery
+  storeAgency = null,
+  deliveryMode = 'delivery',
+  setDeliveryMode,
+  deliveryVehicle = 'moto',
+  setDeliveryVehicle,
+  deliveryCoverage = null,
   // Pago
   selectedPaymentMethod,
   setSelectedPaymentMethod,
@@ -563,6 +570,105 @@ export default function CartCheckoutFlow({
           {/* ================= PÁGINA 2: CHECKOUT / ENVÍO Y GPS ================= */}
           {flowStep === 2 && (
             <div className="space-y-4">
+              {/* Selector Delivery vs Retiro en tienda */}
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode?.('delivery')}
+                  className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    deliveryMode === 'delivery' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                  }`}
+                >
+                  <Bike size={14} /> Delivery
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMode?.('pickup')}
+                  className={`py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    deliveryMode === 'pickup' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                  }`}
+                >
+                  <Store size={14} /> Retiro en tienda
+                </button>
+              </div>
+
+              {/* Selector Moto / Carro si la agencia ofrece ambos */}
+              {deliveryMode === 'delivery' && storeAgency?.car_enabled && (
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <span className="text-[11px] font-bold text-slate-500">Tipo de vehículo</span>
+                  <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryVehicle?.('moto')}
+                      className={`px-3 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                        deliveryVehicle === 'moto' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      Moto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryVehicle?.('car')}
+                      className={`px-3 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                        deliveryVehicle === 'car' ? 'bg-blue-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      Carro
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Banner de validación de cobertura dibujada por la agencia */}
+              {deliveryMode === 'delivery' && deliveryCoverage?.checked && (
+                deliveryCoverage.inCoverage ? (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-emerald-800">
+                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold">
+                        Cobertura confirmada · {deliveryCoverage.zoneName || deliveryCoverage.label}
+                      </p>
+                      <p className="text-[11px] text-emerald-700 mt-0.5">
+                        {storeAgency?.name || 'Agencia aliada'}
+                        {deliveryCoverage.distanceKm ? ` · ~${deliveryCoverage.distanceKm} km` : ''}
+                        {deliveryCoverage.estimatedMin ? ` · ~${deliveryCoverage.estimatedMin} min` : ''}
+                        {deliveryCoverage.price > 0 ? ` · Envío ${deliveryCoverage.symbol}${Number(deliveryCoverage.price).toFixed(2)}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 space-y-2.5 text-xs text-amber-900">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-black">Tu ubicación está fuera de cobertura</p>
+                        <p className="text-[11px] text-amber-800 mt-0.5">
+                          {storeAgency?.name || 'La agencia de delivery'} no cubre esta zona ({deliveryCoverage.label}). Cambia la ubicación o retira directamente en tienda.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryMode?.('pickup')}
+                      className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Cambiar a Retiro en tienda (Gratis)
+                    </button>
+                  </div>
+                )
+              )}
+
+              {deliveryMode === 'pickup' ? (
+                <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-1.5 text-xs">
+                  <p className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Store size={15} className="text-blue-600" /> Retiro directo en tienda · Gratis ($0.00)
+                  </p>
+                  <p className="text-slate-600">
+                    {config?.location?.address || config?.expediente?.address || 'Recibirás la dirección exacta y el código al confirmar tu pedido.'}
+                  </p>
+                </div>
+              ) : (
+              <div className="space-y-4">
               <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-2xs space-y-3">
                 <h3 className="text-sm font-extrabold text-slate-900">Dirección de Envío</h3>
 
@@ -785,6 +891,8 @@ export default function CartCheckoutFlow({
                   </div>
                 </div>
               </div>
+              </div>
+              )}
             </div>
           )}
 
@@ -1423,20 +1531,24 @@ export default function CartCheckoutFlow({
                   <ArrowRight size={17} />
                 </button>
               )
-            ) : flowStep === 2 ? (
-              <button
-                type="button"
-                disabled={!checkoutAddress}
-                onClick={() => setFlowStep(3)}
-                className={`w-full py-3.5 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all ${
-                  checkoutAddress ? 'shadow-lg cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                }`}
-                style={checkoutAddress ? { backgroundColor: primaryColor || '#2563eb', color: primaryTextColor } : {}}
-              >
-                <span>Continuar al Pago</span>
-                <ArrowRight size={17} />
-              </button>
-            ) : (
+            ) : flowStep === 2 ? (() => {
+              const outOfCoverage = deliveryMode === 'delivery' && deliveryCoverage?.checked && deliveryCoverage.inCoverage === false;
+              const canContinue = deliveryMode === 'pickup' || (Boolean(checkoutAddress) && !outOfCoverage);
+              return (
+                <button
+                  type="button"
+                  disabled={!canContinue}
+                  onClick={() => setFlowStep(3)}
+                  className={`w-full py-3.5 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                    canContinue ? 'shadow-lg cursor-pointer' : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
+                  style={canContinue ? { backgroundColor: primaryColor || '#2563eb', color: primaryTextColor } : {}}
+                >
+                  <span>{outOfCoverage ? 'Fuera de zona de delivery' : 'Continuar al Pago'}</span>
+                  {!outOfCoverage && <ArrowRight size={17} />}
+                </button>
+              );
+            })() : (
               <button
                 type="button"
                 disabled={isSubmittingOrder || Boolean(duplicateRefError)}

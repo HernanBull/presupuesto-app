@@ -16,6 +16,7 @@ import {
   getActiveSurchargesList,
   calculateAgencyQuote
 } from '../../agency/services/agencyTariffSyncService';
+import AgencyDetailModal from '../components/AgencyDetailModal';
 
 function fmtRelativeDate(iso) {
   if (!iso) return null;
@@ -60,9 +61,12 @@ export default function LogisticsAgenciesPage() {
     contingency: false
   });
 
-  // Modal de tarifario completo por sectores
-  const [rateModalAgency, setRateModalAgency] = useState(null);
-  const [rateModalSearch, setRateModalSearch] = useState('');
+  // ID de la agencia abierta en la Ficha Detallada con Mapa Real
+  const [detailAgencyId, setDetailAgencyId] = useState(null);
+  const detailAgency = useMemo(
+    () => (detailAgencyId ? agencies.find(a => String(a.id) === String(detailAgencyId)) || null : null),
+    [agencies, detailAgencyId]
+  );
 
   const workspaceId = localStorage.getItem('activeWorkspace') || '';
   const mountedRef = useRef(true);
@@ -691,17 +695,13 @@ export default function LogisticsAgenciesPage() {
                       </td>
 
                       <td className="py-4 px-4">
-                        {agency.rate_card.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => { setRateModalAgency(agency); setRateModalSearch(''); }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 hover:bg-blue-50 dark:hover:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-slate-200 dark:border-zinc-700 text-[11px] font-bold cursor-pointer"
-                          >
-                            <Eye size={12} /> Ver ({agency.rate_card.length})
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-slate-500">Por km</span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDetailAgencyId(agency.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 hover:bg-blue-50 dark:hover:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-slate-200 dark:border-zinc-700 text-[11px] font-bold cursor-pointer"
+                        >
+                          <MapPin size={12} /> Mapa ({(agency.coverage_polygons || []).filter(p => p.active !== false).length})
+                        </button>
                       </td>
 
                       <td className="py-4 px-4 text-right">
@@ -746,10 +746,14 @@ export default function LogisticsAgenciesPage() {
             return (
               <div
                 key={agency.id}
-                className={`bg-white dark:bg-zinc-900 border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all shadow-xs ${
+                onClick={() => setDetailAgencyId(agency.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailAgencyId(agency.id); } }}
+                className={`bg-white dark:bg-zinc-900 border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all shadow-xs cursor-pointer ${
                   isEffectiveActive
                     ? 'border-blue-500 ring-2 ring-blue-500/15'
-                    : 'border-slate-200 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-zinc-600'
+                    : 'border-slate-200 dark:border-zinc-800 hover:border-blue-400 dark:hover:border-blue-500/50'
                 }`}
               >
                 <div className="space-y-3">
@@ -868,39 +872,26 @@ export default function LogisticsAgenciesPage() {
                       </div>
                     )}
 
-                    {/* Tarifas por sector */}
+                    {/* Mapa / Zonas trazadas */}
                     <div className="pt-2.5 border-t border-slate-200 dark:border-zinc-800 text-[11px]">
-                      {agency.rate_card.length > 0 ? (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-slate-700 dark:text-zinc-300">
-                              Sectores publicados ({agency.rate_card.length})
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700 dark:text-zinc-300 inline-flex items-center gap-1">
+                          <MapPin size={12} className="text-blue-600 dark:text-blue-400" />
+                          {(agency.coverage_polygons || []).filter(p => p.active !== false).length > 0
+                            ? `${(agency.coverage_polygons || []).filter(p => p.active !== false).length} zona(s) en mapa · ${agency.max_radius_km} km`
+                            : `Alcance hasta ${agency.max_radius_km} km`}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                          <Eye size={12} /> Ver mapa
+                        </span>
+                      </div>
+                      {agency.rate_card.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {agency.rate_card.slice(0, 4).map((z) => (
+                            <span key={z.id} className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 font-mono text-[10px] text-slate-700 dark:text-zinc-300">
+                              {z.zone}: {sym}{Number(z.moto_price || 0).toFixed(2)}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => { setRateModalAgency(agency); setRateModalSearch(''); }}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                            >
-                              <Eye size={12} /> Ver tarifario completo
-                            </button>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {agency.rate_card.slice(0, 4).map((z) => (
-                              <span key={z.id} className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 font-mono text-[10px] text-slate-700 dark:text-zinc-300">
-                                {z.zone}: {sym}{Number(z.moto_price || 0).toFixed(2)}
-                              </span>
-                            ))}
-                            {agency.rate_card.length > 4 && (
-                              <span className="px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-zinc-800 text-[10px] font-bold text-slate-600 dark:text-zinc-300">
-                                +{agency.rate_card.length - 4} más
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between text-slate-500 dark:text-zinc-400">
-                          <span>Modalidad de cobro</span>
-                          <span className="font-semibold text-slate-700 dark:text-zinc-300">Base + km adicional</span>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -936,6 +927,7 @@ export default function LogisticsAgenciesPage() {
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 font-bold text-[11px] shrink-0 hover:bg-emerald-100 transition-colors"
                         >
                           <MessageCircle size={12} /> WhatsApp
@@ -945,32 +937,42 @@ export default function LogisticsAgenciesPage() {
                   )}
                 </div>
 
-                {/* Botón de selección */}
-                <button
-                  type="button"
-                  onClick={() => handleSelectAgency(agency)}
-                  disabled={isExplicitlySelected || isSaving}
-                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    isEffectiveActive
-                      ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-                      : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
-                  }`}
-                >
-                  {isSaving ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : isEffectiveActive ? (
-                    <CheckCircle2 size={15} />
-                  ) : (
-                    <Truck size={15} />
-                  )}
-                  <span>
-                    {isExplicitlySelected
-                      ? 'Agencia seleccionada para tus envíos'
-                      : isEffectiveActive
-                        ? 'Activa por defecto (fijar)'
-                        : 'Seleccionar esta agencia'}
-                  </span>
-                </button>
+                {/* Acciones */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setDetailAgencyId(agency.id); }}
+                    className="py-2.5 px-3 rounded-xl text-xs font-bold border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <MapPin size={14} />
+                    <span>Ver mapa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleSelectAgency(agency); }}
+                    disabled={isExplicitlySelected || isSaving}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      isEffectiveActive
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                    }`}
+                  >
+                    {isSaving ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : isEffectiveActive ? (
+                      <CheckCircle2 size={14} />
+                    ) : (
+                      <Truck size={14} />
+                    )}
+                    <span className="truncate">
+                      {isExplicitlySelected
+                        ? 'Seleccionada'
+                        : isEffectiveActive
+                          ? 'Fijar activa'
+                          : 'Elegir'}
+                    </span>
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -994,94 +996,15 @@ export default function LogisticsAgenciesPage() {
         </div>
       )}
 
-      {/* Modal: Tarifario completo por sectores */}
-      {rateModalAgency && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-zinc-800 flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white">
-                  Tarifario completo · {rateModalAgency.name}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Precios por sector en {rateModalAgency.exchange_rates.billing_currency} y equivalente en Bolívares
-                  {rateModalAgency.exchange_rates.bcv_usd > 0 && rateModalAgency.exchange_rates.billing_currency === 'USD'
-                    ? ` (BCV ${rateModalAgency.exchange_rates.bcv_usd.toFixed(2)})`
-                    : rateModalAgency.exchange_rates.bcv_eur > 0 && rateModalAgency.exchange_rates.billing_currency === 'EUR'
-                      ? ` (EUR ${rateModalAgency.exchange_rates.bcv_eur.toFixed(2)})`
-                      : ''}.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRateModalAgency(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-zinc-800">
-              <div className="relative">
-                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar sector o zona..."
-                  value={rateModalSearch}
-                  onChange={e => setRateModalSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-y-auto p-3 sm:p-4 flex-1">
-              {modalFilteredZones.length === 0 ? (
-                <p className="text-center text-xs text-slate-500 py-8">Sin sectores que coincidan con tu búsqueda.</p>
-              ) : (
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-zinc-800 text-[10px] font-bold uppercase text-slate-500 dark:text-zinc-400">
-                      <th className="py-2.5 px-2">Sector / Zona</th>
-                      <th className="py-2.5 px-2 text-right">Moto</th>
-                      {rateModalAgency.car_enabled && <th className="py-2.5 px-2 text-right">Carro</th>}
-                      <th className="py-2.5 px-2 text-right">Tiempo est.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {modalFilteredZones.map(z => {
-                      const sym = getCurrencySymbol(rateModalAgency);
-                      const motoBs = convertAgencyAmountToBs(z.moto_price, rateModalAgency);
-                      const carBs = convertAgencyAmountToBs(z.car_price, rateModalAgency);
-                      return (
-                        <tr key={z.id} className="border-b border-slate-100 dark:border-zinc-800/70">
-                          <td className="py-2.5 px-2 font-bold text-slate-800 dark:text-zinc-200">{z.zone}</td>
-                          <td className="py-2.5 px-2 text-right font-mono">
-                            <span className="font-black text-emerald-700 dark:text-emerald-400">
-                              {sym}{Number(z.moto_price || 0).toFixed(2)}
-                            </span>
-                            {motoBs > 0 && <span className="block text-[10px] text-slate-500">{formatBs(motoBs)}</span>}
-                          </td>
-                          {rateModalAgency.car_enabled && (
-                            <td className="py-2.5 px-2 text-right font-mono">
-                              <span className="font-black text-blue-600 dark:text-blue-400">
-                                {sym}{Number(z.car_price || 0).toFixed(2)}
-                              </span>
-                              {carBs > 0 && <span className="block text-[10px] text-slate-500">{formatBs(carBs)}</span>}
-                            </td>
-                          )}
-                          <td className="py-2.5 px-2 text-right text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                            ~{z.estimated_min} min
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Ficha Detallada Interactiva con Mapa Real de Cobertura */}
+      <AgencyDetailModal
+        agency={detailAgency}
+        isSelected={Boolean(detailAgency && String(selectedAgencyId) === String(detailAgency.id))}
+        isEffectiveActive={Boolean(detailAgency && String(activeAgencyObj?.id) === String(detailAgency.id))}
+        saving={Boolean(detailAgency && savingId === detailAgency.id)}
+        onClose={() => setDetailAgencyId(null)}
+        onSelect={handleSelectAgency}
+      />
     </div>
   );
 }
