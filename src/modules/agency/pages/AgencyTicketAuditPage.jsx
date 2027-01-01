@@ -20,9 +20,31 @@ const TYPE_META = {
 
 function calcDurationMin(msg) {
   const start = msg?.created_at ? new Date(msg.created_at).getTime() : 0;
-  const end = msg?.resolved_at ? new Date(msg.resolved_at).getTime() : 0;
-  if (!start || !end || end < start) return null;
-  return Math.max(1, Math.round((end - start) / 60000));
+  const endIso = msg?.resolved_at || msg?.media_cleaned_at || null;
+  const end = endIso ? new Date(endIso).getTime() : 0;
+  if (start && end && end >= start) {
+    return Math.max(1, Math.round((end - start) / 60000));
+  }
+  // Fallback: leer duración directamente desde resolution_summary (ej. "Duración: 17 h 3 min" o "Tiempo: 14 min")
+  const txt = String(msg?.resolution_summary || '');
+  const m = txt.match(/(?:Duración|Tiempo):\s*(?:(\d+)\s*h\s*)?(\d+)\s*min/i);
+  if (m) {
+    const hrs = Number(m[1] || 0);
+    const mins = Number(m[2] || 0);
+    const total = hrs * 60 + mins;
+    if (total > 0) return total;
+  }
+  return null;
+}
+
+function fmtDuration(min) {
+  if (!min || min <= 0) return '—';
+  if (min >= 60) {
+    const h = Math.floor(min / 60);
+    const r = min % 60;
+    return r > 0 ? `${h} h ${r} min` : `${h} h`;
+  }
+  return `${min} min`;
 }
 
 function buildFallbackSummary(msg) {
@@ -257,7 +279,7 @@ export default function AgencyTicketAuditPage() {
         <div className={`border rounded-2xl p-4 ${card}`}>
           <span className={`text-[10px] font-bold uppercase ${muted}`}>Tiempo Promedio</span>
           <p className="text-2xl font-black text-blue-500 tabular-nums mt-0.5">
-            {kpis.avgMin > 0 ? `${kpis.avgMin} min` : '—'}
+            {fmtDuration(kpis.avgMin)}
           </p>
         </div>
         <div className={`border rounded-2xl p-4 ${card}`}>
@@ -375,12 +397,12 @@ export default function AgencyTicketAuditPage() {
                         {m.vehicle_info ? `${m.vehicle_info} · ` : ''}
                         {m.driver_phone ? `Tel: ${m.driver_phone} · ` : ''}
                         Cerró: <b>{m.resolved_by || m.assigned_to_name || 'Supervisión'}</b>
-                        {dur ? ` · ${dur} min` : ''}
+                        {dur ? ` · ${fmtDuration(dur)}` : ''}
                       </p>
                     </div>
                   </div>
                   <div className={`text-[11px] font-mono shrink-0 flex flex-col sm:items-end gap-0.5 ${muted}`}>
-                    <span className="flex items-center gap-1"><Clock size={12} /> {fmtDate(m.resolved_at || m.created_at)}</span>
+                    <span className="flex items-center gap-1"><Clock size={12} /> {fmtDate(m.resolved_at || m.media_cleaned_at || m.created_at)}</span>
                     {Number(m.media_deleted_count) > 0 && (
                       <span className="text-[10px] text-emerald-500 flex items-center gap-1">
                         <Trash2 size={10} /> {m.media_deleted_count} archivo(s) liberado(s)
