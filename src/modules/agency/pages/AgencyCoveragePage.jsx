@@ -57,6 +57,8 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
   const [publicCoverage, setPublicCoverage] = useState(() => extractAgencyPublicCoverage(agency));
   const [publicCovDraft, setPublicCovDraft] = useState({ name: '', color: '#10B981' });
   const [editingPublicCovId, setEditingPublicCovId] = useState(null);
+  // Vista previa bajo demanda: el mapa de la agencia arranca limpio y solo sombrea la zona que presiones
+  const [previewPublicCovId, setPreviewPublicCovId] = useState(null);
 
   // Múltiples bases / puntos de reunión con colores y motorizados asignados
   const [bases, setBases] = useState(() => extractAgencyBases(agency));
@@ -516,6 +518,7 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           : a
       )));
       setEditingPublicCovId(null);
+      setPreviewPublicCovId(null);
       setDrawingPoints([]);
       setPublicCovDraft({ name: '', color: '#10B981' });
       setMapMode('explore');
@@ -531,10 +534,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
       points: drawingPoints
     };
     setPublicCoverage(prev => [...prev, newArea]);
+    setPreviewPublicCovId(null);
     setDrawingPoints([]);
     setPublicCovDraft({ name: '', color: '#10B981' });
     setMapMode('explore');
-    toast.success(`Área sombreada "${areaName}" creada. Pulsa GUARDAR COBERTURA para publicarla.`);
+    toast.success(`"${areaName}" guardada como anotación. Tócala abajo para verla en el mapa y pulsa GUARDAR COBERTURA.`);
   };
 
   const handleEditPublicCoveragePins = (area) => {
@@ -902,19 +906,34 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
             </button>
           </div>
         ) : (
-          <div className={`border rounded-xl px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${sub} ${muted}`}>
+          <div className={`border rounded-xl px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${sub} ${muted}`}>
             <span className="flex items-center gap-1.5">
               <Lock size={12} /> Mapa protegido en modo <b>Explorar</b> (no cotiza ni mueve bases por accidente).
             </span>
-            {(quotePoint || routePath.length > 0) && (
-              <button
-                type="button"
-                onClick={handleClearQuote}
-                className="font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-              >
-                <X size={12} /> Limpiar ruta
-              </button>
-            )}
+            <div className="flex items-center gap-3 shrink-0">
+              {previewPublicCovId && (() => {
+                const pv = publicCoverage.find(a => a.id === previewPublicCovId);
+                if (!pv) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPublicCovId(null)}
+                    className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <X size={12} /> Ocultar "{pv.name}"
+                  </button>
+                );
+              })()}
+              {(quotePoint || routePath.length > 0) && (
+                <button
+                  type="button"
+                  onClick={handleClearQuote}
+                  className="font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <X size={12} /> Limpiar ruta
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -1156,7 +1175,11 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           selectedPolygonId={selectedPolygonId}
           focusCenter={focusCenter}
           pricingMode={pricingMode}
-          publicCoverage={publicCoverage.filter(a => a.id !== editingPublicCovId)}
+          publicCoverage={
+            previewPublicCovId && previewPublicCovId !== editingPublicCovId
+              ? publicCoverage.filter(a => a.id === previewPublicCovId)
+              : []
+          }
           drawingColor={mapMode === 'draw_public_coverage' ? (publicCovDraft.color || '#10B981') : (zoneDraft.color || '#2F81F7')}
           onDrawingPointDrag={(idx, pt) => setDrawingPoints(prev => prev.map((p, i) => (i === idx ? pt : p)))}
           onDrawingPointRemove={(idx) => setDrawingPoints(prev => prev.filter((_, i) => i !== idx))}
@@ -1515,52 +1538,79 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {publicCoverage.map(area => (
-              <div key={area.id} className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs ${sub}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const m = computePolygonMetrics(area.points);
-                    if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
-                  }}
-                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+            {publicCoverage.map(area => {
+              const isPreviewing = previewPublicCovId === area.id;
+              return (
+                <div
+                  key={area.id}
+                  className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs transition-all ${
+                    isPreviewing
+                      ? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30'
+                      : sub
+                  }`}
                 >
-                  <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
-                  <div className="min-w-0">
-                    <p className="font-bold truncate">{area.name}</p>
-                    <p className={`text-[10px] ${muted}`}>
-                      {area.visible !== false ? 'Visible a comerciantes' : 'Oculta'} · {area.points.length} pines
-                    </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isPreviewing) {
+                        setPreviewPublicCovId(null);
+                      } else {
+                        setPreviewPublicCovId(area.id);
+                        const m = computePolygonMetrics(area.points);
+                        if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                    title={isPreviewing ? 'Toca para ocultar del mapa' : 'Toca para ver en el mapa'}
+                  >
+                    <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
+                    <div className="min-w-0">
+                      <p className="font-bold truncate flex items-center gap-1.5">
+                        <span className="truncate">{area.name}</span>
+                        {isPreviewing && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black shrink-0">
+                            En mapa
+                          </span>
+                        )}
+                      </p>
+                      <p className={`text-[10px] ${muted}`}>
+                        {isPreviewing ? 'Toca para ocultar' : 'Toca para ver alcance'} · {area.points.length} pines
+                      </p>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleEditPublicCoveragePins(area)}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${card} text-blue-500`}
+                      title="Editar pines de esta zona"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
+                      className={`p-1.5 rounded-lg border cursor-pointer ${card}`}
+                      title={area.visible !== false ? 'Ocultar a comerciantes' : 'Mostrar a comerciantes'}
+                    >
+                      {area.visible !== false ? <Eye size={13} className="text-emerald-500" /> : <EyeOff size={13} className={muted} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPreviewing) setPreviewPublicCovId(null);
+                        setPublicCoverage(prev => prev.filter(a => a.id !== area.id));
+                      }}
+                      className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
+                      title="Eliminar área"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
-                </button>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleEditPublicCoveragePins(area)}
-                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${card} text-blue-500`}
-                    title="Editar pines de esta zona"
-                  >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
-                    className={`p-1.5 rounded-lg border cursor-pointer ${card}`}
-                    title={area.visible !== false ? 'Ocultar a comerciantes' : 'Mostrar a comerciantes'}
-                  >
-                    {area.visible !== false ? <Eye size={13} className="text-emerald-500" /> : <EyeOff size={13} className={muted} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPublicCoverage(prev => prev.filter(a => a.id !== area.id))}
-                    className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
-                    title="Eliminar área"
-                  >
-                    <Trash2 size={13} />
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
