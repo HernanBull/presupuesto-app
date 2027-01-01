@@ -482,7 +482,6 @@ export default function EcommerceLayout({ theme, toggleTheme }) {
       items: [
         { name: 'Órdenes', path: '/orders', badge: `${deliveredVitrinaCount}` },
         { name: 'Logística & Delivery', path: '/logistics' },
-        { name: 'Liquidación Motorizados', path: '/subscription?tab=mototaxis' },
         { name: 'POS Kiosco', path: '/pos', isPos: true },
         { name: 'Caja Maestra & Turnos', path: '/cash-master' },
       ]
