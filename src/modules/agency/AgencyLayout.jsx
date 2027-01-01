@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Radio, Users, DollarSign, LogOut,
-  Sun, Moon, Truck, BarChart3, MapPin, Calculator, MessageSquare, Inbox
+  Sun, Moon, Truck, BarChart3, MapPin, Calculator, MessageSquare, Inbox, ClipboardList
 } from 'lucide-react';
 import { clearAgencySession, fetchDriverInboxMessages, sendAgencyHeartbeat } from './services/agencyService';
 import { supabase } from '../../supabaseClient';
@@ -16,7 +16,8 @@ const NAV_ITEMS = [
   { to: '/agencia/reportes', label: 'Reportes', fullLabel: 'Reportes & Caja', icon: BarChart3 },
   { to: '/agencia/finanzas', label: 'Fórmula', fullLabel: 'Fórmula & Gastos', icon: Calculator },
   { to: '/agencia/comunicacion', label: 'Canal', fullLabel: 'Canal de Comunicación', icon: MessageSquare },
-  { to: '/agencia/mensajes', label: 'Bandeja', fullLabel: 'Bandeja Flota', icon: Inbox, hasBadge: true }
+  { to: '/agencia/mensajes', label: 'Bandeja', fullLabel: 'Bandeja Flota', icon: Inbox, hasBadge: true },
+  { to: '/agencia/auditoria', label: 'Auditoría', fullLabel: 'Auditoría Tickets', icon: ClipboardList }
 ];
 
 export default function AgencyLayout({ agency, sessionUser, onLogout }) {

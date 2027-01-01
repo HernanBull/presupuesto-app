@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, Link } from 'react-router-dom';
 import {
   Inbox, RefreshCw, Loader2, Search, KeyRound, HelpCircle, AlertTriangle,
   ShieldAlert, MapPin, MessageCircle, CheckCircle2, RotateCcw, Clock, MessageSquare,
-  UserCheck, FileText, Trash2, Copy
+  UserCheck, FileText, Trash2, Copy, ClipboardList
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
@@ -388,14 +388,23 @@ export default function AgencyDriverInboxPage() {
             Mensajes de ayuda, solicitudes de reseteo de PIN, fallas y alertas enviados desde la App de Repartidor.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={load}
-          className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto ${card}`}
-        >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          <span>Actualizar</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <Link
+            to="/agencia/auditoria"
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${card}`}
+          >
+            <ClipboardList size={14} className="text-emerald-500" />
+            <span>Ver Auditoría</span>
+          </Link>
+          <button
+            type="button"
+            onClick={load}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${card}`}
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            <span>Actualizar</span>
+          </button>
+        </div>
       </div>
 
       {/* KPIs */}
@@ -412,10 +421,10 @@ export default function AgencyDriverInboxPage() {
           <span className={`text-[10px] font-bold uppercase ${muted}`}>Fallas / Seguridad</span>
           <p className="text-2xl font-black text-orange-500 tabular-nums mt-0.5">{stats.incidents}</p>
         </div>
-        <div className={`border rounded-2xl p-4 ${card}`}>
-          <span className={`text-[10px] font-bold uppercase ${muted}`}>Resueltos Hoy</span>
+        <Link to="/agencia/auditoria" className={`border rounded-2xl p-4 block hover:border-emerald-500/50 transition-colors ${card}`}>
+          <span className={`text-[10px] font-bold uppercase ${muted}`}>Resueltos Hoy →</span>
           <p className="text-2xl font-black text-emerald-500 tabular-nums mt-0.5">{stats.resolvedToday}</p>
-        </div>
+        </Link>
       </div>
 
       {/* Filtros */}
