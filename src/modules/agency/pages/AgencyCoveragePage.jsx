@@ -1177,7 +1177,9 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           pricingMode={pricingMode}
           publicCoverage={
             previewPublicCovId && previewPublicCovId !== editingPublicCovId
-              ? publicCoverage.filter(a => a.id === previewPublicCovId)
+              ? publicCoverage
+                  .filter(a => a.id === previewPublicCovId)
+                  .map(a => ({ ...a, visible: true }))
               : []
           }
           drawingColor={mapMode === 'draw_public_coverage' ? (publicCovDraft.color || '#10B981') : (zoneDraft.color || '#2F81F7')}
@@ -1540,72 +1542,97 @@ export default function AgencyCoveragePage({ onAgencyUpdated }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {publicCoverage.map(area => {
               const isPreviewing = previewPublicCovId === area.id;
+              const isPublished = area.visible !== false;
+              const toggleMapPreview = () => {
+                if (isPreviewing) {
+                  setPreviewPublicCovId(null);
+                } else {
+                  setPreviewPublicCovId(area.id);
+                  const m = computePolygonMetrics(area.points);
+                  if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              };
               return (
                 <div
                   key={area.id}
-                  className={`border rounded-xl p-3 flex items-center justify-between gap-2 text-xs transition-all ${
+                  className={`border rounded-xl p-3 flex flex-col gap-2.5 text-xs transition-all ${
                     isPreviewing
                       ? 'border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/30'
                       : sub
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isPreviewing) {
-                        setPreviewPublicCovId(null);
-                      } else {
-                        setPreviewPublicCovId(area.id);
-                        const m = computePolygonMetrics(area.points);
-                        if (m?.center) setFocusCenter({ lat: m.center.lat, lng: m.center.lng });
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }
-                    }}
-                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
-                    title={isPreviewing ? 'Toca para ocultar del mapa' : 'Toca para ver en el mapa'}
-                  >
-                    <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
-                    <div className="min-w-0">
-                      <p className="font-bold truncate flex items-center gap-1.5">
-                        <span className="truncate">{area.name}</span>
-                        {isPreviewing && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black shrink-0">
-                            En mapa
-                          </span>
-                        )}
-                      </p>
-                      <p className={`text-[10px] ${muted}`}>
-                        {isPreviewing ? 'Toca para ocultar' : 'Toca para ver alcance'} · {area.points.length} pines
-                      </p>
-                    </div>
-                  </button>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => handleEditPublicCoveragePins(area)}
-                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${card} text-blue-500`}
-                      title="Editar pines de esta zona"
+                      onClick={toggleMapPreview}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                      title={isPreviewing ? 'Toca para ocultar del mapa' : 'Toca para ver en tu mapa'}
                     >
-                      Editar
+                      <span className="w-3.5 h-3.5 rounded-full shrink-0 border border-white shadow-xs" style={{ backgroundColor: area.color || '#10B981' }} />
+                      <div className="min-w-0">
+                        <p className="font-bold truncate flex items-center gap-1.5">
+                          <span className="truncate">{area.name}</span>
+                          {isPreviewing && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black shrink-0">
+                              En mapa
+                            </span>
+                          )}
+                        </p>
+                        <p className={`text-[10px] ${muted}`}>
+                          {isPreviewing ? 'Mostrando en tu mapa' : 'Toca para ver alcance'} · {area.points.length} pines
+                        </p>
+                      </div>
                     </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={toggleMapPreview}
+                        className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                          isPreviewing
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : `${card} hover:border-emerald-500/50`
+                        }`}
+                        title={isPreviewing ? 'Ocultar de tu mapa' : 'Ver esta zona en tu mapa'}
+                      >
+                        {isPreviewing ? <Eye size={13} /> : <EyeOff size={13} className={muted} />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditPublicCoveragePins(area)}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer ${card} text-blue-500`}
+                        title="Editar pines de esta zona"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isPreviewing) setPreviewPublicCovId(null);
+                          setPublicCoverage(prev => prev.filter(a => a.id !== area.id));
+                        }}
+                        className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
+                        title="Eliminar área"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Estado claro de publicación para comerciantes y carrito */}
+                  <div className="flex items-center justify-between pt-2 border-t border-inherit text-[10px]">
+                    <span className={muted}>Comerciantes y carrito:</span>
                     <button
                       type="button"
                       onClick={() => setPublicCoverage(prev => prev.map(a => a.id === area.id ? { ...a, visible: a.visible === false } : a))}
-                      className={`p-1.5 rounded-lg border cursor-pointer ${card}`}
-                      title={area.visible !== false ? 'Ocultar a comerciantes' : 'Mostrar a comerciantes'}
+                      className={`px-2 py-0.5 rounded-full font-bold border cursor-pointer transition-colors ${
+                        isPublished
+                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-600 dark:text-emerald-400'
+                          : `${card} ${muted}`
+                      }`}
+                      title={isPublished ? 'Visible para comerciantes y carrito (clic para pasar a borrador)' : 'Oculta en borrador (clic para publicar)'}
                     >
-                      {area.visible !== false ? <Eye size={13} className="text-emerald-500" /> : <EyeOff size={13} className={muted} />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isPreviewing) setPreviewPublicCovId(null);
-                        setPublicCoverage(prev => prev.filter(a => a.id !== area.id));
-                      }}
-                      className={`p-1.5 rounded-lg border cursor-pointer ${card} text-orange-500`}
-                      title="Eliminar área"
-                    >
-                      <Trash2 size={13} />
+                      {isPublished ? 'Publicada' : 'Borrador'}
                     </button>
                   </div>
                 </div>
