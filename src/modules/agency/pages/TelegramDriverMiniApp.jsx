@@ -1045,6 +1045,30 @@ export default function TelegramDriverMiniApp() {
               </div>
             )}
 
+            {/* Acceso directo a Mis Finanzas Personales (arriba de Tu Estado Actual) */}
+            {registered && (
+              <button
+                type="button"
+                onClick={() => { haptic('light'); setTab('finance'); }}
+                className="w-full border border-emerald-500/40 bg-emerald-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-2.5 text-left cursor-pointer active:scale-98"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/35 text-emerald-500 flex items-center justify-center shrink-0">
+                    <Wallet size={20} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-black text-sm text-emerald-500 truncate">Mis Finanzas Personales</p>
+                    <p className={`text-[11px] truncate ${muted}`}>
+                      Gastos (gasolina, aceite), ingresos extras, alcancía y balance semanal
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0">
+                  Abrir
+                </span>
+              </button>
+            )}
+
             {/* Estado táctil grande */}
             <div className={`border rounded-2xl p-4 space-y-3 ${card}`}>
               <div className="flex items-center justify-between">
@@ -1117,30 +1141,6 @@ export default function TelegramDriverMiniApp() {
                 {todayStats.freightBs > 0 && <p className={`text-[10px] font-mono ${muted}`}>{fmtBs(todayStats.freightBs)}</p>}
               </div>
             </div>
-
-            {/* Acceso destacado a la herramienta completa Mis Finanzas */}
-            {registered && (
-              <button
-                type="button"
-                onClick={() => { haptic('light'); setTab('finance'); }}
-                className={`w-full border border-emerald-500/40 bg-emerald-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-2.5 text-left cursor-pointer active:scale-98`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/35 text-emerald-500 flex items-center justify-center shrink-0">
-                    <Wallet size={20} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-black text-sm text-emerald-500 truncate">Mis Finanzas Personales</p>
-                    <p className={`text-[11px] truncate ${muted}`}>
-                      Gastos (gasolina, aceite), ingresos extras, alcancía y balance semanal
-                    </p>
-                  </div>
-                </div>
-                <span className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold shrink-0">
-                  Abrir
-                </span>
-              </button>
-            )}
 
             {/* Alerta compacta de mantenimiento si hay servicio próximo o vencido */}
             {maintAlert && (
@@ -1570,23 +1570,6 @@ export default function TelegramDriverMiniApp() {
                 </button>
               </div>
             </div>
-
-            {driver && (
-              <button
-                type="button"
-                onClick={() => { haptic('light'); setTab('finance'); }}
-                className={`w-full border border-emerald-500/35 bg-emerald-500/10 rounded-2xl p-3.5 flex items-center justify-between gap-2 text-left cursor-pointer ${card}`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Wallet size={18} className="text-emerald-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="font-black text-xs text-emerald-500">Mis Finanzas Personales</p>
-                    <p className={`text-[10px] truncate ${muted}`}>Gastos, ingresos, alcancía de moto y reporte semanal</p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold shrink-0">Abrir</span>
-              </button>
-            )}
 
             {driver && (
               <form onSubmit={handleSaveProfile} className={`border rounded-2xl p-4 space-y-3 text-xs ${card}`}>
