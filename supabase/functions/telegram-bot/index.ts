@@ -5127,6 +5127,13 @@ function isMissingInboxTableError(err: any): boolean {
   return code === '42P01' || code === 'PGRST205' || msg.includes('delivery_driver_messages');
 }
 
+function isMissingColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('schema cache') || msg.includes('could not find the');
+}
+
 function getTicketPrefix(type: string): string {
   if (type === 'incident') return 'INC';
   if (type === 'pin_reset') return 'PIN';
@@ -5213,14 +5220,14 @@ async function recordDriverMessage(input: {
       } catch {}
     };
 
-    // Intentar insertar con ticket_code; si la columna aún no existe (42703), reintentar sin ella y respaldar en meta
+    // Intentar insertar con ticket_code; si la columna aún no existe (42703 / PGRST204), reintentar sin ella y respaldar en meta
     let { data: ins, error } = await supabase
       .from('delivery_driver_messages')
       .insert({ ...baseRecord, ticket_code: ticketCode })
       .select('id')
       .single();
 
-    if (error && String(error.code || '') === '42703') {
+    if (error && isMissingColumnError(error)) {
       const retry = await supabase
         .from('delivery_driver_messages')
         .insert(baseRecord)
@@ -5799,8 +5806,8 @@ async function safeUpdateDriverMessage(agencyId: string, messageId: string, core
     .eq('agency_id', agencyId)
     .select('id');
 
-  if (error && String(error.code || '') === '42703') {
-    // Columnas opcionales aún no creadas: guardar solo corePatch en tabla y extraPatch en working_hours.driver_inbox_meta
+  if (error && isMissingColumnError(error)) {
+    // Columnas opcionales aún no creadas (42703 o PGRST204): guardar corePatch en tabla y extraPatch en working_hours.driver_inbox_meta
     const retry = await supabase
       .from('delivery_driver_messages')
       .update(corePatch)
@@ -5812,8 +5819,14 @@ async function safeUpdateDriverMessage(agencyId: string, messageId: string, core
   }
 
   const needFbRow = Boolean(error && isMissingInboxTableError(error)) || (!error && (!rows || rows.length === 0));
-  const hasExtra = extraPatch && Object.keys(extraPatch).length > 0;
-  if (needFbRow || hasExtra) {
+  const statusBackup = corePatch?.status ? {
+    status: corePatch.status,
+    resolved_at: corePatch.resolved_at ?? null,
+    resolved_by: corePatch.resolved_by ?? null
+  } : {};
+  const mergedMeta = { ...(extraPatch || {}), ...statusBackup };
+  const hasMeta = Object.keys(mergedMeta).length > 0;
+  if (needFbRow || hasMeta) {
     const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agencyId).maybeSingle();
     const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
     const nextWH: any = { ...wh };
@@ -5821,12 +5834,15 @@ async function safeUpdateDriverMessage(agencyId: string, messageId: string, core
       const list = Array.isArray(wh.driver_inbox) ? wh.driver_inbox : [];
       nextWH.driver_inbox = list.map((m: any) => (String(m.id) === String(messageId) ? { ...m, ...fullPatch } : m));
     }
-    if (hasExtra) {
+    if (hasMeta) {
       const metaMap = (wh.driver_inbox_meta && typeof wh.driver_inbox_meta === 'object') ? { ...wh.driver_inbox_meta } : {};
-      metaMap[messageId] = { ...(metaMap[messageId] || {}), ...extraPatch };
+      metaMap[messageId] = { ...(metaMap[messageId] || {}), ...mergedMeta };
       nextWH.driver_inbox_meta = metaMap;
     }
     await supabase.from('delivery_agencies').update({ working_hours: nextWH }).eq('id', agencyId);
+  }
+  if (error && !isMissingInboxTableError(error)) {
+    console.error('safeUpdateDriverMessage error:', error);
   }
 }
 

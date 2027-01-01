@@ -528,6 +528,11 @@ export async function fetchDriverInboxMessages(agencyId, agencyWorkingHours = nu
       const base = m ? {
         ...m,
         ...item,
+        status: (m.status === 'resolved' || m.resolution_summary || item.resolution_summary) && item.status !== 'resolved'
+          ? 'resolved'
+          : (item.status || m.status || 'pending'),
+        resolved_at: item.resolved_at || m.resolved_at || null,
+        resolved_by: item.resolved_by || m.resolved_by || null,
         ticket_code: item.ticket_code || m.ticket_code,
         resolution_summary: item.resolution_summary || m.resolution_summary,
         assigned_to_name: item.assigned_to_name || m.assigned_to_name,
