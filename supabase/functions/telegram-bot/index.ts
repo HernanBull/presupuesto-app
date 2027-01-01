@@ -5080,6 +5080,9 @@ async function handleWebAppAction(body: any, supabase: any) {
       ? agency.working_hours.bases.filter((b: any) => b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)))
       : [];
     const dispatchRules = agency?.working_hours?.dispatch_rules || {};
+    const dispatchRejectionsMap = agency?.working_hours?.dispatch_rejections && typeof agency.working_hours.dispatch_rejections === 'object'
+      ? agency.working_hours.dispatch_rejections
+      : {};
 
     const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
     const items: any[] = [];
@@ -5088,11 +5091,19 @@ async function handleWebAppAction(body: any, supabase: any) {
       const wsId = p.workspace_id || ord?.workspace_id || null;
       const ws = wsId ? (wsMap[String(wsId)] || null) : null;
 
+      // Excluir repartidores que ya rechazaron este pedido -> salta al instante al siguiente más cercano
+      const pCd = safeParseJson(p.customer_data);
+      const fromCd = Array.isArray(pCd.rejectedDriverIds) ? pCd.rejectedDriverIds.map(String) : [];
+      const fromAg = Array.isArray(dispatchRejectionsMap[String(p.order_id)]) ? dispatchRejectionsMap[String(p.order_id)].map(String) : [];
+      const rejectedSet = new Set([...fromCd, ...fromAg]);
+      if (rejectedSet.has(String(driverId))) continue;
+
+      const orderEligible = eligibleDrivers.filter((d: any) => !rejectedSet.has(String(d.id)));
       const storeLatLng = extractStoreLatLngFromOrder(p, ord, ws);
       const createdIso = p.created_at || ord?.date || new Date().toISOString();
       const dispatch = evaluateSmartDispatchForOrder({
         driverId: String(driverId),
-        eligibleDrivers,
+        eligibleDrivers: orderEligible,
         bases,
         storePoint: storeLatLng,
         orderCreatedIso: createdIso,
@@ -5137,6 +5148,67 @@ async function handleWebAppAction(body: any, supabase: any) {
     });
 
     return jsonRes({ success: true, items, blockedReason: null, driverStatus: curStatus });
+  }
+
+  // 6f-2. RECHAZAR UN PEDIDO PENDIENTE (lo quita de tu cola y pasa de inmediato al siguiente más cercano)
+  if (action === 'reject_pending_order' && driver) {
+    const orderId = String(payload.orderId || '').trim();
+    if (!orderId) return jsonRes({ success: false, error: 'ID de pedido inválido.' }, 400);
+
+    const { data: pendingOrder } = await supabase
+      .from('delivery_pending_trips')
+      .select('order_id, customer_data, agency_id')
+      .eq('order_id', orderId)
+      .maybeSingle();
+
+    if (!pendingOrder) {
+      return jsonRes({ success: true, orderId, alreadyGone: true });
+    }
+
+    const pCd = safeParseJson(pendingOrder.customer_data);
+    const prevRejected = Array.isArray(pCd.rejectedDriverIds) ? pCd.rejectedDriverIds.map(String) : [];
+    const nextRejected = Array.from(new Set([...prevRejected, String(driverId)]));
+
+    // Guardar en customer_data de delivery_pending_trips
+    try {
+      await supabase
+        .from('delivery_pending_trips')
+        .update({ customer_data: JSON.stringify({ ...pCd, rejectedDriverIds: nextRejected }) })
+        .eq('order_id', orderId);
+    } catch {}
+
+    // Espejo en working_hours.dispatch_rejections de la agencia (respaldo seguro)
+    if (agency?.id) {
+      try {
+        const { data: freshAg } = await supabase
+          .from('delivery_agencies')
+          .select('working_hours')
+          .eq('id', agency.id)
+          .maybeSingle();
+        const prevWh = freshAg?.working_hours && typeof freshAg.working_hours === 'object' ? freshAg.working_hours : {};
+        const prevMap = prevWh.dispatch_rejections && typeof prevWh.dispatch_rejections === 'object' ? { ...prevWh.dispatch_rejections } : {};
+        const prevAgList = Array.isArray(prevMap[orderId]) ? prevMap[orderId].map(String) : [];
+        prevMap[orderId] = Array.from(new Set([...prevAgList, ...nextRejected]));
+        // Mantener el mapa limpio (máximo 120 órdenes recientes)
+        const keys = Object.keys(prevMap);
+        if (keys.length > 120) {
+          keys.slice(0, keys.length - 120).forEach(k => delete prevMap[k]);
+        }
+        await supabase
+          .from('delivery_agencies')
+          .update({ working_hours: { ...prevWh, dispatch_rejections: prevMap } })
+          .eq('id', agency.id);
+      } catch {}
+    }
+
+    // Contar si queda otro repartidor disponible cerca para recibirlo ya mismo
+    let othersQ = supabase.from('delivery_drivers').select('id, banned').eq('status', 'disponible');
+    if (agency?.id) othersQ = othersQ.or(`agency_id.eq.${agency.id},agency_id.is.null`);
+    const { data: others } = await othersQ;
+    const rejSet = new Set(nextRejected);
+    const remainingCount = (others || []).filter((d: any) => !d.banned && !rejSet.has(String(d.id))).length;
+
+    return jsonRes({ success: true, orderId, reassignedToNext: remainingCount > 0, remainingCount });
   }
 
   // 6g. ACEPTAR UN PEDIDO PENDIENTE DESDE LA MINI APP (paridad 1 a 1 con /start accept_)
@@ -5311,6 +5383,16 @@ async function handleWebAppAction(body: any, supabase: any) {
     await supabase.from('delivery_drivers').update({ status: 'ocupado' }).eq('id', driverId);
     if (agency?.id) {
       await recordDriverShiftTransition(agency, driverId, prevStatus, 'ocupado', driver.vehicle_type === 'car', supabase);
+      // Limpiar lista temporal de rechazos de esta orden ya aceptada
+      try {
+        const { data: freshAg } = await supabase.from('delivery_agencies').select('working_hours').eq('id', agency.id).maybeSingle();
+        const prevWh = freshAg?.working_hours && typeof freshAg.working_hours === 'object' ? freshAg.working_hours : {};
+        if (prevWh.dispatch_rejections?.[orderId]) {
+          const nextMap = { ...prevWh.dispatch_rejections };
+          delete nextMap[orderId];
+          await supabase.from('delivery_agencies').update({ working_hours: { ...prevWh, dispatch_rejections: nextMap } }).eq('id', agency.id);
+        }
+      } catch {}
     }
 
     // Notificar al grupo y enviar ficha completa al privado del repartidor

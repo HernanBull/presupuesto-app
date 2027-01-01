@@ -66,6 +66,7 @@ export default function TelegramDriverMiniApp() {
   const [pendingBlockedReason, setPendingBlockedReason] = useState(null); // 'status' | 'banned' | null
   const [pendingLoading, setPendingLoading] = useState(false);
   const [acceptingId, setAcceptingId] = useState('');
+  const [rejectingId, setRejectingId] = useState('');
   const [maintAlert, setMaintAlert] = useState(null);
   const [shiftInfo, setShiftInfo] = useState({ active: false, startedAt: null, baseMinToday: 0 });
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -346,6 +347,25 @@ export default function TelegramDriverMiniApp() {
       loadPendingOrders();
     } finally {
       setAcceptingId('');
+    }
+  };
+
+  const handleRejectPending = async (orderId) => {
+    haptic('medium');
+    setRejectingId(orderId);
+    setPendingOrders(prev => prev.filter(p => String(p.order_id) !== String(orderId)));
+    try {
+      const res = await invokeApi('reject_pending_order', { orderId });
+      toast.success(
+        res?.reassignedToNext
+          ? `Pedido #${orderId} rechazado · enviado al siguiente repartidor cercano.`
+          : `Pedido #${orderId} rechazado.`
+      );
+    } catch (e) {
+      toast.error(e.message || 'No se pudo rechazar el pedido.');
+      loadPendingOrders();
+    } finally {
+      setRejectingId('');
     }
   };
 
@@ -1447,18 +1467,29 @@ export default function TelegramDriverMiniApp() {
                       ⚠️ Al presionar "Aceptar Viaje" recibirás el Código de Retiro en Tienda y el PIN Secreto del Cliente.
                     </p>
 
-                    <button
-                      type="button"
-                      disabled={Boolean(acceptingId) || Boolean(activeTrip)}
-                      onClick={() => handleAcceptPending(po.order_id)}
-                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-45 active:scale-98"
-                    >
-                      {acceptingId === po.order_id
-                        ? 'Aceptando viaje...'
-                        : activeTrip
-                          ? 'Finaliza tu viaje activo primero'
-                          : '🚗 Aceptar Viaje'}
-                    </button>
+                    <div className="grid grid-cols-12 gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(acceptingId) || Boolean(rejectingId)}
+                        onClick={() => handleRejectPending(po.order_id)}
+                        className={`col-span-4 py-3 rounded-xl border font-bold text-xs cursor-pointer disabled:opacity-45 active:scale-98 flex items-center justify-center gap-1 ${sub} ${muted} hover:border-orange-500/50 hover:text-orange-500`}
+                      >
+                        <X size={14} />
+                        <span>{rejectingId === po.order_id ? '...' : 'Rechazar'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(acceptingId) || Boolean(rejectingId) || Boolean(activeTrip)}
+                        onClick={() => handleAcceptPending(po.order_id)}
+                        className="col-span-8 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-45 active:scale-98"
+                      >
+                        {acceptingId === po.order_id
+                          ? 'Aceptando viaje...'
+                          : activeTrip
+                            ? 'Finaliza tu viaje activo'
+                            : '🚗 Aceptar Viaje'}
+                      </button>
+                    </div>
                   </div>
                 ))}
                   </div>
