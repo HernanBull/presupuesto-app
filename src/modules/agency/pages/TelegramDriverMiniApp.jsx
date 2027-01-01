@@ -12,6 +12,7 @@ import DriverPinGate, { initTelegramBiometric, requestBiometricEnroll } from '..
 import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 import DriverStatsView, { fmtLiveClock } from '../components/DriverStatsView';
+import DriverActiveTripCard from '../components/DriverActiveTripCard';
 import {
   getCachedChatList,
   setCachedChatList,
@@ -116,7 +117,7 @@ export default function TelegramDriverMiniApp() {
   const lastSentRef = useRef({ ts: 0, lat: 0, lng: 0 });
 
   const haptic = (style = 'light') => {
-    try { tg?.HapticFeedback?.impactOccurred(style); } catch {}
+    try { tg?.HapticFeedback?.impactOccurred(style); } catch { }
   };
 
   const bg = isDark ? 'bg-[#0D1117] text-[#E6EDF3]' : 'bg-[#F6F8FA] text-[#1F2328]';
@@ -128,7 +129,7 @@ export default function TelegramDriverMiniApp() {
     : 'bg-[#F6F8FA] border-[#D0D7DE] text-[#1F2328] placeholder-[#6E7781]';
 
   const clearSession = useCallback(() => {
-    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch { }
     setSessionToken('');
     setLiveTracking(false);
   }, []);
@@ -152,7 +153,7 @@ export default function TelegramDriverMiniApp() {
         const ctx = await error.context?.json?.();
         if (ctx?.error) msg = ctx.error;
         if (ctx?.code) code = ctx.code;
-      } catch {}
+      } catch { }
       if (code === 'AUTH_REQUIRED') {
         clearSession();
       }
@@ -204,7 +205,7 @@ export default function TelegramDriverMiniApp() {
       }
     } catch (e) {
       if (e.code === 'AUTH_REQUIRED') {
-        try { await loadAuthStatus(); } catch {}
+        try { await loadAuthStatus(); } catch { }
       } else {
         setErrorMsg(e.message || 'No se pudo iniciar la sesión.');
       }
@@ -219,7 +220,7 @@ export default function TelegramDriverMiniApp() {
       try {
         tg?.ready();
         tg?.expand();
-      } catch {}
+      } catch { }
       if (!initData) {
         if (!cancelled) {
           setLoading(false);
@@ -262,7 +263,7 @@ export default function TelegramDriverMiniApp() {
         hiddenAtRef.current = 0;
         if (awayMs > 120000 && sessionToken && authInfo?.registered && !liveTracking) {
           clearSession();
-          loadAuthStatus().catch(() => {});
+          loadAuthStatus().catch(() => { });
           toast('Panel bloqueado por seguridad');
         }
       }
@@ -272,7 +273,7 @@ export default function TelegramDriverMiniApp() {
   }, [sessionToken, authInfo?.registered, liveTracking, clearSession, loadAuthStatus]);
 
   const handleUnlocked = useCallback(async (newToken, meta = {}) => {
-    try { sessionStorage.setItem(SESSION_STORAGE_KEY, newToken); } catch {}
+    try { sessionStorage.setItem(SESSION_STORAGE_KEY, newToken); } catch { }
     setSessionToken(newToken);
     setAuthInfo(prev => (prev ? {
       ...prev,
@@ -289,7 +290,7 @@ export default function TelegramDriverMiniApp() {
   const handleManualLock = () => {
     haptic('medium');
     clearSession();
-    loadAuthStatus().catch(() => {});
+    loadAuthStatus().catch(() => { });
     toast.success('Panel bloqueado');
   };
 
@@ -313,7 +314,7 @@ export default function TelegramDriverMiniApp() {
     try {
       const data = await invokeApi('list_pending_orders');
       setPendingOrders(data.items || []);
-    } catch {}
+    } catch { }
     finally {
       setPendingLoading(false);
     }
@@ -323,15 +324,36 @@ export default function TelegramDriverMiniApp() {
     haptic('heavy');
     setAcceptingId(orderId);
     try {
-      await invokeApi('accept_pending_order', { orderId });
-      toast.success(`Pedido #${orderId} aceptado.`);
-      await loadBootstrap();
+      const res = await invokeApi('accept_pending_order', { orderId });
+      toast.success(`¡Viaje #${orderId} aceptado con éxito!`);
+      if (res?.activeTrip) {
+        setActiveTrip(res.activeTrip);
+        setDriver(prev => (prev ? { ...prev, status: 'ocupado' } : prev));
+        setPendingOrders(prev => prev.filter(p => String(p.order_id) !== String(orderId)));
+      } else {
+        await loadBootstrap();
+      }
       setTab('home');
     } catch (e) {
       toast.error(e.message || 'No se pudo aceptar el pedido.');
       loadPendingOrders();
     } finally {
       setAcceptingId('');
+    }
+  };
+
+  const handleConfirmPickup = async () => {
+    if (!activeTrip?.order_id) return;
+    haptic('medium');
+    setBusy(true);
+    try {
+      await invokeApi('confirm_pickup', { orderId: activeTrip.order_id });
+      setActiveTrip(prev => (prev ? { ...prev, delivery_telegram_status: 'picked_up' } : prev));
+      toast.success('Recogida confirmada. ¡Sigue al Paso 2!');
+    } catch (e) {
+      toast.error(e.message || 'No se pudo confirmar la recogida.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -379,11 +401,11 @@ export default function TelegramDriverMiniApp() {
   useEffect(() => {
     const stopAll = () => {
       if (watchIdRef.current !== null && navigator.geolocation) {
-        try { navigator.geolocation.clearWatch(watchIdRef.current); } catch {}
+        try { navigator.geolocation.clearWatch(watchIdRef.current); } catch { }
         watchIdRef.current = null;
       }
       if (wakeLockRef.current) {
-        try { wakeLockRef.current.release(); } catch {}
+        try { wakeLockRef.current.release(); } catch { }
         wakeLockRef.current = null;
       }
     };
@@ -403,9 +425,9 @@ export default function TelegramDriverMiniApp() {
     // Solicitar Wake Lock para mantener pantalla encendida en soporte de moto
     try {
       if ('wakeLock' in navigator) {
-        navigator.wakeLock.request('screen').then(wl => { wakeLockRef.current = wl; }).catch(() => {});
+        navigator.wakeLock.request('screen').then(wl => { wakeLockRef.current = wl; }).catch(() => { });
       }
-    } catch {}
+    } catch { }
 
     const distMeters = (lat1, lng1, lat2, lng2) => {
       const R = 6371000;
@@ -531,7 +553,7 @@ export default function TelegramDriverMiniApp() {
       if (incidentPhoto?.url) URL.revokeObjectURL(incidentPhoto.url);
       setIncidentPhoto(null);
       toast.success(res?.ticketCode ? `Reporte enviado · Ticket ${res.ticketCode}` : 'Reporte enviado a Bandeja de Flota.');
-      loadMyMessages().catch(() => {});
+      loadMyMessages().catch(() => { });
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -554,7 +576,7 @@ export default function TelegramDriverMiniApp() {
           setAuthInfo(prev => (prev ? { ...prev, bioEnabled: true } : prev));
           toast.success('Huella / Face ID activada en este teléfono.');
         } catch (enrollErr) {
-          await invokeApi('disable_bio').catch(() => {});
+          await invokeApi('disable_bio').catch(() => { });
           throw enrollErr;
         }
       }
@@ -582,7 +604,7 @@ export default function TelegramDriverMiniApp() {
         newPin: pinForm.newPin
       });
       if (res.sessionToken) {
-        try { sessionStorage.setItem(SESSION_STORAGE_KEY, res.sessionToken); } catch {}
+        try { sessionStorage.setItem(SESSION_STORAGE_KEY, res.sessionToken); } catch { }
         setSessionToken(res.sessionToken);
       }
       setAuthInfo(prev => (prev ? { ...prev, pinLength: res.pinLength || pinForm.newPin.length } : prev));
@@ -630,7 +652,7 @@ export default function TelegramDriverMiniApp() {
       setUnreadMessagesCount(Number(res.totalUnread || 0));
       if (res.supportPresence) setSupportPresence(res.supportPresence);
       if (cacheScope) setCachedChatList(cacheScope, items, { supportPresence: res.supportPresence || null });
-    } catch {}
+    } catch { }
     finally {
       setMsgLoading(false);
     }
@@ -648,7 +670,7 @@ export default function TelegramDriverMiniApp() {
     }
     // Si el ticket ya está resuelto y tiene resumen en caché, no gastar petición
     if (msg.status === 'resolved' && msg.resolution_summary && !forceFull) {
-      purgeTicketCache(msg.id, cached?.replies || []).catch(() => {});
+      purgeTicketCache(msg.id, cached?.replies || []).catch(() => { });
       return;
     }
     setThreadBusy(!cached?.replies?.length);
@@ -659,7 +681,7 @@ export default function TelegramDriverMiniApp() {
       if (res.message?.status === 'resolved') {
         setThreadReplies([]);
         setActiveThreadMsg(res.message);
-        purgeTicketCache(msg.id, cached?.replies || []).catch(() => {});
+        purgeTicketCache(msg.id, cached?.replies || []).catch(() => { });
       } else {
         const merged = after ? mergeThreadReplies(cached?.replies || [], res.replies || []) : (res.replies || []);
         setThreadReplies(merged);
@@ -703,7 +725,7 @@ export default function TelegramDriverMiniApp() {
         if (res.message?.status === 'resolved') {
           setThreadReplies([]);
           setActiveThreadMsg(res.message);
-          purgeTicketCache(activeThreadMsg.id, cached?.replies || []).catch(() => {});
+          purgeTicketCache(activeThreadMsg.id, cached?.replies || []).catch(() => { });
           return;
         }
         if (Array.isArray(res.replies) && res.replies.length > 0) {
@@ -716,15 +738,15 @@ export default function TelegramDriverMiniApp() {
         if (res.message) {
           setActiveThreadMsg(prev => (
             prev &&
-            prev.status === res.message.status &&
-            prev.assigned_to_name === res.message.assigned_to_name &&
-            prev.resolution_summary === res.message.resolution_summary
+              prev.status === res.message.status &&
+              prev.assigned_to_name === res.message.assigned_to_name &&
+              prev.resolution_summary === res.message.resolution_summary
               ? prev
               : res.message
           ));
         }
         if (res.supportPresence) setSupportPresence(res.supportPresence);
-      } catch {}
+      } catch { }
     };
     const t = setInterval(syncDelta, 20000);
     const onVis = () => { if (!document.hidden) syncDelta(); };
@@ -874,7 +896,7 @@ export default function TelegramDriverMiniApp() {
         bioState={bioState}
         invokeRaw={invokeRaw}
         onUnlocked={handleUnlocked}
-        onRefreshAuth={() => loadAuthStatus().catch(() => {})}
+        onRefreshAuth={() => loadAuthStatus().catch(() => { })}
       />
     );
   }
@@ -996,9 +1018,8 @@ export default function TelegramDriverMiniApp() {
                       type="button"
                       disabled={busy || !registered}
                       onClick={() => handleSetStatus(id)}
-                      className={`py-3 px-2 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-bold cursor-pointer disabled:opacity-45 transition-all active:scale-95 ${
-                        active ? activeCls : sub
-                      }`}
+                      className={`py-3 px-2 rounded-xl border flex flex-col items-center gap-1.5 text-xs font-bold cursor-pointer disabled:opacity-45 transition-all active:scale-95 ${active ? activeCls : sub
+                        }`}
                     >
                       <Icon size={18} />
                       <span>{label}</span>
@@ -1008,88 +1029,24 @@ export default function TelegramDriverMiniApp() {
               </div>
             </div>
 
-            {/* Viaje activo */}
+            {/* Viaje activo (flujo idéntico al bot: Paso 1 Tienda -> Paso 2 Cliente) */}
             {activeTrip ? (
-              <div className="border border-blue-500/40 bg-blue-500/10 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-blue-500 uppercase tracking-wider">
-                    📦 Viaje Activo #{activeTrip.order_id}
-                  </span>
-                  <span className="font-mono font-black text-sm">${Number(activeTrip.fee_usd || 0).toFixed(2)}</span>
-                </div>
-                <div className="text-xs space-y-1">
-                  <p><b>Retiro:</b> {activeTrip.pickup_store_name}</p>
-                  <p><b>Cliente:</b> {activeTrip.customer_name}</p>
-                  {activeTrip.address && <p className={muted}>{activeTrip.address}</p>}
-                </div>
-
-                {/* Switch de tracking GPS continuo en vivo */}
-                <div className={`border rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs ${card}`}>
-                  <div className="min-w-0">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span className={`w-2 h-2 rounded-full ${liveTracking ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-                      <span>{liveTracking ? 'Ruta en vivo activa' : 'Compartir ruta en vivo'}</span>
-                    </div>
-                    <p className={`text-[10px] ${muted}`}>
-                      {gpsError
-                        ? gpsError
-                        : liveTracking
-                          ? (lastPingAt ? `Última señal: hace ${Math.max(0, Math.floor((nowTick - lastPingAt) / 1000))} s` : 'Obteniendo primera señal GPS...')
-                          : 'Envía tu GPS cada 12 s (pantalla encendida)'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { haptic('medium'); setLiveTracking(v => !v); }}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer ${
-                      liveTracking ? 'bg-emerald-600 text-white' : 'bg-[#2F81F7] text-white'
-                    }`}
-                  >
-                    {liveTracking ? 'Pausar' : 'Activar'}
-                  </button>
-                </div>
-                <p className={`text-[10px] leading-snug ${muted}`}>
-                  💡 Si vas a bloquear la pantalla o abrir Google Maps, activa <b>Ubicación en tiempo real</b> en el chat del bot.
-                </p>
-
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleSendGps}
-                    className="py-2.5 rounded-xl bg-blue-600 text-white font-bold flex items-center justify-center gap-1.5 active:scale-95"
-                  >
-                    <MapPin size={14} /> Enviar GPS
-                  </button>
-                  <a
-                    href={`https://maps.google.com/?q=${encodeURIComponent(activeTrip.address || activeTrip.pickup_store_name)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`py-2.5 rounded-xl border font-bold flex items-center justify-center gap-1.5 ${card}`}
-                  >
-                    <Navigation size={14} /> Ver Mapa
-                  </a>
-                  {activeTrip.customer_phone && (
-                    <a
-                      href={`tel:${activeTrip.customer_phone}`}
-                      className={`py-2.5 rounded-xl border font-bold flex items-center justify-center gap-1.5 ${card}`}
-                    >
-                      <Phone size={14} /> Llamar
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleCompleteTrip}
-                    className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 active:scale-95"
-                  >
-                    <CheckCircle2 size={14} /> Entregado
-                  </button>
-                </div>
-              </div>
+              <DriverActiveTripCard
+                trip={activeTrip}
+                isDark={isDark}
+                busy={busy}
+                liveTracking={liveTracking}
+                lastPingAt={lastPingAt}
+                gpsError={gpsError}
+                nowTick={nowTick}
+                onToggleLiveTracking={() => { haptic('medium'); setLiveTracking(v => !v); }}
+                onConfirmPickup={handleConfirmPickup}
+                onCompleteTrip={handleCompleteTrip}
+                haptic={haptic}
+              />
             ) : (
               <div className={`border border-dashed rounded-2xl p-4 text-center text-xs ${card} ${muted}`}>
-                Sin viaje activo ahora mismo. Cuando aceptes una carrera en el grupo aparecerá aquí.
+                Sin viaje activo ahora mismo. Ve a la pestaña <b>Pedidos</b> para tomar una carrera disponible.
               </div>
             )}
 
@@ -1111,11 +1068,10 @@ export default function TelegramDriverMiniApp() {
               <button
                 type="button"
                 onClick={() => { haptic('light'); setStatsSubTab('stats'); setTab('history'); }}
-                className={`w-full border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold cursor-pointer ${
-                  maintAlert.status === 'urgent'
+                className={`w-full border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold cursor-pointer ${maintAlert.status === 'urgent'
                     ? 'border-orange-500/40 bg-orange-500/15 text-orange-500'
                     : 'border-amber-500/40 bg-amber-500/15 text-amber-500'
-                }`}
+                  }`}
               >
                 <span className="flex items-center gap-2 truncate">
                   <Wrench size={15} className="shrink-0" />
@@ -1148,18 +1104,16 @@ export default function TelegramDriverMiniApp() {
               <button
                 type="button"
                 onClick={() => setStatsSubTab('stats')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
-                  statsSubTab === 'stats' ? 'bg-[#2F81F7] text-white' : muted
-                }`}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${statsSubTab === 'stats' ? 'bg-[#2F81F7] text-white' : muted
+                  }`}
               >
                 <BarChart3 size={14} /> Resumen & Moto
               </button>
               <button
                 type="button"
                 onClick={() => setStatsSubTab('history')}
-                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
-                  statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
-                }`}
+                className={`py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${statsSubTab === 'history' ? 'bg-[#2F81F7] text-white' : muted
+                  }`}
               >
                 <Calendar size={14} /> Entregas
               </button>
@@ -1230,9 +1184,32 @@ export default function TelegramDriverMiniApp() {
           </div>
         )}
 
-        {/* TAB 3: PEDIDOS DISPONIBLES (misma ficha completa que Repartidores Cagua) */}
+        {/* TAB 3: PEDIDOS DISPONIBLES (mismo flujo exacto 2 pasos que el bot de Telegram) */}
         {tab === 'orders' && (
           <div className="space-y-3">
+            {activeTrip && (
+              <div className="space-y-2">
+                <DriverActiveTripCard
+                  trip={activeTrip}
+                  isDark={isDark}
+                  busy={busy}
+                  liveTracking={liveTracking}
+                  lastPingAt={lastPingAt}
+                  gpsError={gpsError}
+                  nowTick={nowTick}
+                  onToggleLiveTracking={() => { haptic('medium'); setLiveTracking(v => !v); }}
+                  onConfirmPickup={handleConfirmPickup}
+                  onCompleteTrip={handleCompleteTrip}
+                  haptic={haptic}
+                />
+                {pendingOrders.length > 0 && (
+                  <p className={`text-[11px] text-center px-3 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-500 font-bold`}>
+                    Tienes el viaje #{activeTrip.order_id} en curso. Finalízalo antes de aceptar otro.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-black text-sm flex items-center gap-1.5">
@@ -1283,21 +1260,41 @@ export default function TelegramDriverMiniApp() {
                     </div>
 
                     {/* Paso 1: Recogida en tienda */}
-                    <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
+                    <div className={`border rounded-xl p-2.5 space-y-1.5 ${sub}`}>
                       <p className="text-[10px] font-black uppercase tracking-wider text-blue-500">
                         🏪 Paso 1 · Recogida en Tienda
                       </p>
-                      <p className="font-bold">{po.store}</p>
-                      {po.pickupAddress && <p className={muted}>{po.pickupAddress}</p>}
+                      <p className="font-black text-sm">{po.store}</p>
+                      <p className={muted}>{po.pickupAddress || 'Por confirmar'}</p>
+                      {po.pickupGpsUrl && (
+                        <a
+                          href={po.pickupGpsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`mt-1 py-1.5 px-2.5 rounded-lg border font-bold inline-flex items-center gap-1 text-[11px] ${card}`}
+                        >
+                          <MapPin size={12} className="text-blue-500" /> GPS Tienda
+                        </a>
+                      )}
                     </div>
 
                     {/* Paso 2: Entrega al cliente */}
-                    <div className={`border rounded-xl p-2.5 space-y-1 ${sub}`}>
+                    <div className={`border rounded-xl p-2.5 space-y-1.5 ${sub}`}>
                       <p className="text-[10px] font-black uppercase tracking-wider text-amber-500">
                         🏠 Paso 2 · Entrega al Cliente
                       </p>
-                      <p className="font-bold">{po.customer}</p>
+                      <p className="font-black text-sm">{po.customer}</p>
                       <p className={muted}>{po.deliveryZone || po.address || 'Por confirmar'}</p>
+                      {po.customerMapsUrl && (
+                        <a
+                          href={po.customerMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`mt-1 py-1.5 px-2.5 rounded-lg border font-bold inline-flex items-center gap-1 text-[11px] ${card}`}
+                        >
+                          <Navigation size={12} className="text-amber-500" /> GPS Cliente
+                        </a>
+                      )}
                     </div>
 
                     {/* Detalles del paquete */}
@@ -1320,48 +1317,26 @@ export default function TelegramDriverMiniApp() {
                           </span>
                         )}
                       </div>
-                      <p className={`font-mono text-[11px] whitespace-pre-wrap ${muted}`}>
+                      <p className={`font-mono text-[11px] whitespace-pre-wrap ${isDark ? 'text-[#E6EDF3]' : 'text-[#1F2328]'}`}>
                         {po.productList || 'Artículos de la tienda'}
                       </p>
                     </div>
 
-                    {/* Mapas */}
-                    {(po.pickupGpsUrl || po.customerMapsUrl) && (
-                      <div className="grid grid-cols-2 gap-2">
-                        {po.pickupGpsUrl ? (
-                          <a
-                            href={po.pickupGpsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`py-2 rounded-xl border font-bold flex items-center justify-center gap-1 ${sub}`}
-                          >
-                            <MapPin size={13} className="text-blue-500" /> Ver Tienda
-                          </a>
-                        ) : <div />}
-                        {po.customerMapsUrl && (
-                          <a
-                            href={po.customerMapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`py-2 rounded-xl border font-bold flex items-center justify-center gap-1 ${sub}`}
-                          >
-                            <Navigation size={13} className="text-amber-500" /> Ver Destino
-                          </a>
-                        )}
-                      </div>
-                    )}
-
                     <p className={`text-[10px] italic text-center ${muted}`}>
-                      ⚠️ Al aceptar recibirás el Código de Retiro y el PIN Secreto del cliente.
+                      ⚠️ Al presionar "Aceptar Viaje" recibirás el Código de Retiro en Tienda y el PIN Secreto del Cliente.
                     </p>
 
                     <button
                       type="button"
-                      disabled={Boolean(acceptingId)}
+                      disabled={Boolean(acceptingId) || Boolean(activeTrip)}
                       onClick={() => handleAcceptPending(po.order_id)}
-                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-50 active:scale-98"
+                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer disabled:opacity-45 active:scale-98"
                     >
-                      {acceptingId === po.order_id ? 'Aceptando viaje...' : '🚗 Aceptar Pedido'}
+                      {acceptingId === po.order_id
+                        ? 'Aceptando viaje...'
+                        : activeTrip
+                          ? 'Finaliza tu viaje activo primero'
+                          : '🚗 Aceptar Viaje'}
                     </button>
                   </div>
                 ))}
@@ -1447,9 +1422,8 @@ export default function TelegramDriverMiniApp() {
                       type="button"
                       disabled={busy}
                       onClick={handleToggleBio}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${
-                        authInfo?.bioEnabled ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'
-                      }`}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${authInfo?.bioEnabled ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'
+                        }`}
                     >
                       {authInfo?.bioEnabled ? 'Desactivar' : 'Activar'}
                     </button>
@@ -1540,216 +1514,213 @@ export default function TelegramDriverMiniApp() {
             : (pAnyOnline ? `Central en línea · ${supportPresence?.onlineName || 'Supervisión'} disponible` : 'Sin supervisión en línea · deja tu mensaje');
 
           return (
-          <div className="space-y-3">
-            {/* Banner de presencia en vivo */}
-            <div className={`border rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold ${card}`}>
-              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${presenceDot}`} />
-              <span className="truncate">{presenceText}</span>
-            </div>
+            <div className="space-y-3">
+              {/* Banner de presencia en vivo */}
+              <div className={`border rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold ${card}`}>
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${presenceDot}`} />
+                <span className="truncate">{presenceText}</span>
+              </div>
 
-            {activeThreadMsg ? (
-              <div className="space-y-3">
-                <div className={`border rounded-2xl p-3 flex items-center justify-between gap-2 ${card}`}>
-                  <div className="flex items-center gap-2 min-w-0">
+              {activeThreadMsg ? (
+                <div className="space-y-3">
+                  <div className={`border rounded-2xl p-3 flex items-center justify-between gap-2 ${card}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => { setActiveThreadMsg(null); setThreadReplies([]); loadMyMessages(); }}
+                        className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
+                      >
+                        <ArrowLeft size={16} />
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const code = getDisplayTicketCode(activeThreadMsg);
+                              navigator.clipboard.writeText(code);
+                              toast.success(`Ticket ${code} copiado`);
+                            }}
+                            className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 cursor-pointer ${sub}`}
+                          >
+                            {getDisplayTicketCode(activeThreadMsg)}
+                          </button>
+                        </div>
+                        <p className={`text-[10px] ${muted}`}>
+                          {activeThreadMsg.status === 'resolved'
+                            ? 'Ticket cerrado · conversación finalizada'
+                            : activeThreadMsg.assigned_to_name
+                              ? `Atendido por ${activeThreadMsg.assigned_to_name}`
+                              : 'Esperando que Supervisión tome tu caso'}
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => { setActiveThreadMsg(null); setThreadReplies([]); loadMyMessages(); }}
+                      onClick={() => openThread(activeThreadMsg, true)}
                       className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
+                      title="Actualizar chat"
                     >
-                      <ArrowLeft size={16} />
+                      <RefreshCw size={14} className={threadBusy ? 'animate-spin' : ''} />
                     </button>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="font-black text-xs truncate">{activeThreadMsg.title || 'Conversación'}</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const code = getDisplayTicketCode(activeThreadMsg);
-                            navigator.clipboard.writeText(code);
-                            toast.success(`Ticket ${code} copiado`);
-                          }}
-                          className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 cursor-pointer ${sub}`}
-                        >
-                          {getDisplayTicketCode(activeThreadMsg)}
-                        </button>
-                      </div>
-                      <p className={`text-[10px] ${muted}`}>
-                        {activeThreadMsg.status === 'resolved'
-                          ? 'Ticket cerrado · conversación finalizada'
-                          : activeThreadMsg.assigned_to_name
-                            ? `Atendido por ${activeThreadMsg.assigned_to_name}`
-                            : 'Esperando que Supervisión tome tu caso'}
-                      </p>
+                  </div>
+
+                  {activeThreadMsg.resolution_summary && (
+                    <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-2xl p-3 text-[11px] whitespace-pre-wrap leading-relaxed">
+                      {activeThreadMsg.resolution_summary}
                     </div>
+                  )}
+
+                  <div className={`border rounded-2xl p-3 ${card}`}>
+                    <DriverChatThread
+                      replies={threadReplies}
+                      viewerRole="driver"
+                      isDark={isDark}
+                      initialMessage={activeThreadMsg}
+                      onRequestFreshUrls={async (mp) => {
+                        try {
+                          const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
+                          const list = Array.isArray(res.replies) ? res.replies : [];
+                          setThreadReplies(list);
+                          setCachedThread(activeThreadMsg.id, list);
+                          return list.find(r => r.media_path === mp)?.media_url || '';
+                        } catch {
+                          return '';
+                        }
+                      }}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openThread(activeThreadMsg, true)}
-                    className={`p-1.5 rounded-xl border cursor-pointer shrink-0 ${sub}`}
-                    title="Actualizar chat"
-                  >
-                    <RefreshCw size={14} className={threadBusy ? 'animate-spin' : ''} />
-                  </button>
-                </div>
 
-                {activeThreadMsg.resolution_summary && (
-                  <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-2xl p-3 text-[11px] whitespace-pre-wrap leading-relaxed">
-                    {activeThreadMsg.resolution_summary}
-                  </div>
-                )}
-
-                <div className={`border rounded-2xl p-3 ${card}`}>
-                  <DriverChatThread
-                    replies={threadReplies}
-                    viewerRole="driver"
-                    isDark={isDark}
-                    initialMessage={activeThreadMsg}
-                    onRequestFreshUrls={async (mp) => {
-                      try {
-                        const res = await invokeApi('get_thread', { messageId: activeThreadMsg.id });
-                        const list = Array.isArray(res.replies) ? res.replies : [];
-                        setThreadReplies(list);
-                        setCachedThread(activeThreadMsg.id, list);
-                        return list.find(r => r.media_path === mp)?.media_url || '';
-                      } catch {
-                        return '';
-                      }
-                    }}
-                  />
-                </div>
-
-                {activeThreadMsg.status === 'resolved' ? (
-                  <div className={`border rounded-2xl p-3 text-center text-[11px] font-semibold ${sub} ${muted}`}>
-                    Ticket cerrado · esta conversación ha finalizado.
-                  </div>
-                ) : (
-                  <DriverChatComposer
-                    isDark={isDark}
-                    busy={threadBusy}
-                    placeholder="Escribe a tu supervisor..."
-                    onSendText={handleSendDriverText}
-                    onSendMedia={handleSendDriverMedia}
-                  />
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-black text-sm">Mensajes con Supervisión</h2>
-                    <p className={`text-[11px] ${muted}`}>Soporte directo con tu agencia.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setNewChatOpen(v => !v)}
-                    className="px-3 py-2 rounded-xl bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Plus size={14} /> Nuevo
-                  </button>
-                </div>
-
-                {/* Pestañas Activos vs Tickets Resueltos */}
-                <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
-                  <button
-                    type="button"
-                    onClick={() => setMsgTab('active')}
-                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                      msgTab === 'active' ? 'bg-[#2F81F7] text-white' : muted
-                    }`}
-                  >
-                    Activos ({myMessages.filter(m => m.status !== 'resolved').length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMsgTab('resolved')}
-                    className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                      msgTab === 'resolved' ? 'bg-emerald-600 text-white' : muted
-                    }`}
-                  >
-                    Tickets Resueltos ({myMessages.filter(m => m.status === 'resolved').length})
-                  </button>
-                </div>
-
-                {newChatOpen && (
-                  <div className={`border rounded-2xl p-3 space-y-2 ${card}`}>
-                    <p className="text-xs font-bold">Nueva consulta (texto, foto o nota de voz)</p>
+                  {activeThreadMsg.status === 'resolved' ? (
+                    <div className={`border rounded-2xl p-3 text-center text-[11px] font-semibold ${sub} ${muted}`}>
+                      Ticket cerrado · esta conversación ha finalizado.
+                    </div>
+                  ) : (
                     <DriverChatComposer
                       isDark={isDark}
                       busy={threadBusy}
-                      placeholder="Escribe en qué necesitas ayuda..."
-                      onSendText={(txt) => handleStartNewConversation({ text: txt })}
-                      onSendMedia={(m) => handleStartNewConversation({ text: m.caption || '', media: m })}
+                      placeholder="Escribe a tu supervisor..."
+                      onSendText={handleSendDriverText}
+                      onSendMedia={handleSendDriverMedia}
                     />
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-black text-sm">Mensajes con Supervisión</h2>
+                      <p className={`text-[11px] ${muted}`}>Soporte directo con tu agencia.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNewChatOpen(v => !v)}
+                      className="px-3 py-2 rounded-xl bg-[#2F81F7] text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Plus size={14} /> Nuevo
+                    </button>
                   </div>
-                )}
 
-                {msgLoading ? (
-                  <div className="py-10 text-center"><Loader2 size={22} className="animate-spin mx-auto text-blue-500" /></div>
-                ) : (() => {
-                  const visibleList = myMessages.filter(m => (msgTab === 'resolved' ? m.status === 'resolved' : m.status !== 'resolved'));
-                  if (visibleList.length === 0) {
-                    return (
-                      <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
-                        <MessageSquare size={26} className={`mx-auto ${muted}`} />
-                        <p className="font-bold">
-                          {msgTab === 'resolved' ? 'Aún no tienes tickets resueltos' : 'Sin conversaciones activas'}
-                        </p>
-                        <p className={muted}>
-                          {msgTab === 'resolved'
-                            ? 'Cuando Supervisión cierre una consulta, aparecerá aquí.'
-                            : <>Pulsa <b>+ Nuevo</b> para escribir, mandar una foto o grabar una nota de voz a tu supervisor.</>}
-                        </p>
-                      </div>
-                    );
-                  }
-                  return (
-                  <div className="space-y-2">
-                    {visibleList.map(m => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => openThread(m)}
-                        className={`w-full text-left border rounded-2xl p-3.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${card}`}
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 shrink-0 ${sub}`}>
-                              {getDisplayTicketCode(m)}
-                            </span>
-                            <span className="font-bold text-xs truncate">{m.title || 'Consulta'}</span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                              m.status === 'resolved' ? 'bg-emerald-500/15 text-emerald-500' : m.status === 'in_progress' ? 'bg-blue-500/15 text-blue-500' : 'bg-amber-500/15 text-amber-500'
-                            }`}>
-                              {m.status === 'resolved' ? 'Resuelto' : m.status === 'in_progress' ? 'En atención' : 'Pendiente'}
-                            </span>
-                          </div>
-                          <p className={`text-[11px] truncate ${muted}`}>
-                            {m.last_reply_preview || m.message}
+                  {/* Pestañas Activos vs Tickets Resueltos */}
+                  <div className={`border rounded-2xl p-1 grid grid-cols-2 gap-1 ${card}`}>
+                    <button
+                      type="button"
+                      onClick={() => setMsgTab('active')}
+                      className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${msgTab === 'active' ? 'bg-[#2F81F7] text-white' : muted
+                        }`}
+                    >
+                      Activos ({myMessages.filter(m => m.status !== 'resolved').length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMsgTab('resolved')}
+                      className={`py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${msgTab === 'resolved' ? 'bg-emerald-600 text-white' : muted
+                        }`}
+                    >
+                      Tickets Resueltos ({myMessages.filter(m => m.status === 'resolved').length})
+                    </button>
+                  </div>
+
+                  {newChatOpen && (
+                    <div className={`border rounded-2xl p-3 space-y-2 ${card}`}>
+                      <p className="text-xs font-bold">Nueva consulta (texto, foto o nota de voz)</p>
+                      <DriverChatComposer
+                        isDark={isDark}
+                        busy={threadBusy}
+                        placeholder="Escribe en qué necesitas ayuda..."
+                        onSendText={(txt) => handleStartNewConversation({ text: txt })}
+                        onSendMedia={(m) => handleStartNewConversation({ text: m.caption || '', media: m })}
+                      />
+                    </div>
+                  )}
+
+                  {msgLoading ? (
+                    <div className="py-10 text-center"><Loader2 size={22} className="animate-spin mx-auto text-blue-500" /></div>
+                  ) : (() => {
+                    const visibleList = myMessages.filter(m => (msgTab === 'resolved' ? m.status === 'resolved' : m.status !== 'resolved'));
+                    if (visibleList.length === 0) {
+                      return (
+                        <div className={`border border-dashed rounded-2xl p-8 text-center space-y-2 text-xs ${card}`}>
+                          <MessageSquare size={26} className={`mx-auto ${muted}`} />
+                          <p className="font-bold">
+                            {msgTab === 'resolved' ? 'Aún no tienes tickets resueltos' : 'Sin conversaciones activas'}
+                          </p>
+                          <p className={muted}>
+                            {msgTab === 'resolved'
+                              ? 'Cuando Supervisión cierre una consulta, aparecerá aquí.'
+                              : <>Pulsa <b>+ Nuevo</b> para escribir, mandar una foto o grabar una nota de voz a tu supervisor.</>}
                           </p>
                         </div>
-                        {Number(m.unread_count) > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black shrink-0">
-                            {m.unread_count}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  );
-                })()}
+                      );
+                    }
+                    return (
+                      <div className="space-y-2">
+                        {visibleList.map(m => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => openThread(m)}
+                            className={`w-full text-left border rounded-2xl p-3.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${card}`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border text-blue-500 shrink-0 ${sub}`}>
+                                  {getDisplayTicketCode(m)}
+                                </span>
+                                <span className="font-bold text-xs truncate">{m.title || 'Consulta'}</span>
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${m.status === 'resolved' ? 'bg-emerald-500/15 text-emerald-500' : m.status === 'in_progress' ? 'bg-blue-500/15 text-blue-500' : 'bg-amber-500/15 text-amber-500'
+                                  }`}>
+                                  {m.status === 'resolved' ? 'Resuelto' : m.status === 'in_progress' ? 'En atención' : 'Pendiente'}
+                                </span>
+                              </div>
+                              <p className={`text-[11px] truncate ${muted}`}>
+                                {m.last_reply_preview || m.message}
+                              </p>
+                            </div>
+                            {Number(m.unread_count) > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black shrink-0">
+                                {m.unread_count}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
-                {tg && (
-                  <button
-                    type="button"
-                    onClick={() => tg.close()}
-                    className={`w-full py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
-                  >
-                    Cerrar Panel
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+                  {tg && (
+                    <button
+                      type="button"
+                      onClick={() => tg.close()}
+                      className={`w-full py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${sub}`}
+                    >
+                      Cerrar Panel
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           );
         })()}
       </main>
@@ -1829,9 +1800,8 @@ export default function TelegramDriverMiniApp() {
               key={id}
               type="button"
               onClick={() => { haptic('light'); setTab(id); if (id === 'help') loadMyMessages(); }}
-              className={`relative py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
-                active ? 'text-[#2F81F7]' : muted
-              }`}
+              className={`relative py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-bold cursor-pointer transition-colors ${active ? 'text-[#2F81F7]' : muted
+                }`}
             >
               <Icon size={19} />
               <span>{label}</span>

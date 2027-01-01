@@ -4574,13 +4574,23 @@ async function handleWebAppAction(body: any, supabase: any) {
     ]);
 
     let tripOrder: any = null;
+    let tripWs: any = null;
     if (activeTrip?.order_id) {
       const { data: ord } = await supabase
         .from('ecommerce_orders_v2')
-        .select('id, status, address, pickup_store_name, shipping_info, customer_data')
+        .select('id, workspace_id, status, delivery_telegram_status, address, pickup_store_name, pickup_address, pickup_phone, delivery_pin, shipping_info, customer_data, items')
         .eq('id', activeTrip.order_id)
         .maybeSingle();
       tripOrder = ord;
+      const wsId = activeTrip.workspace_id || ord?.workspace_id || null;
+      if (wsId) {
+        const { data: ws } = await supabase
+          .from('workspaces')
+          .select('id, name, map_address, latitude, longitude, config')
+          .eq('id', wsId)
+          .maybeSingle();
+        tripWs = ws || null;
+      }
     }
 
     const deliveredTodayList = (todayOrders || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
@@ -4589,6 +4599,19 @@ async function handleWebAppAction(body: any, supabase: any) {
     const shiftCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
     const workedBaseMinToday = Number(shiftCfg.worked_minutes_by_day?.[vzDateStr] || 0);
     const shiftActiveNow = Boolean(shiftCfg.shift_started_at);
+
+    const activeTripPayload = activeTrip
+      ? buildOrderDispatchDetails({
+          orderId: activeTrip.order_id,
+          activeRow: activeTrip,
+          orderRow: tripOrder,
+          wsRow: tripWs,
+          fallbackFee,
+          bcvUsd,
+          statsPickupKm: shiftCfg.pickup_avg_km,
+          includeSecrets: true
+        })
+      : null;
 
     return new Response(JSON.stringify({
       success: true,
@@ -4607,16 +4630,7 @@ async function handleWebAppAction(body: any, supabase: any) {
         bcv_usd: bcvUsd
       } : null,
       isSuperuser,
-      activeTrip: activeTrip ? {
-        order_id: activeTrip.order_id,
-        start_time: activeTrip.start_time,
-        customer_name: activeTrip.customer_name || tripOrder?.customer_data?.name || 'Cliente',
-        customer_phone: activeTrip.customer_data?.phone || tripOrder?.customer_data?.phone || tripOrder?.shipping_info?.phone || '',
-        pickup_store_name: tripOrder?.pickup_store_name || 'Comercio aliado',
-        address: tripOrder?.address || activeTrip.customer_data?.address || '',
-        fee_usd: extractOrderDeliveryFee(tripOrder?.shipping_info, fallbackFee),
-        driver_location: tripOrder?.shipping_info?.driver_location || null
-      } : null,
+      activeTrip: activeTripPayload,
       todayStats: {
         delivered: deliveredTodayList.length,
         freightUsd: Number(freightTodayUsd.toFixed(2)),
@@ -4741,6 +4755,34 @@ async function handleWebAppAction(body: any, supabase: any) {
     };
     await supabase.from('ecommerce_orders_v2').update({ shipping_info: nextShip }).eq('id', activeTrip.order_id);
     return new Response(JSON.stringify({ success: true, orderId: activeTrip.order_id, location: nextShip.driver_location }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+  }
+
+  // 4b. CONFIRMAR RECOGIDA EN TIENDA (equivalente a /start pickup_<orderId>)
+  if (action === 'confirm_pickup') {
+    const orderId = String(payload.orderId || '').trim();
+    const { data: activeTrip } = await supabase
+      .from('delivery_active_trips')
+      .select('order_id, driver_id')
+      .eq('driver_id', driverId)
+      .order('start_time', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const targetOrderId = orderId || activeTrip?.order_id;
+    if (!targetOrderId || (activeTrip && String(activeTrip.driver_id) !== driverId)) {
+      return jsonRes({ success: false, error: 'No tienes un viaje activo para confirmar recogida.' });
+    }
+
+    await supabase.from('ecommerce_orders_v2').update({
+      delivery_telegram_status: 'picked_up',
+      status: 'En Camino'
+    }).eq('id', targetOrderId);
+
+    const groupId = await resolveDispatchGroupForOrder(targetOrderId, supabase);
+    if (groupId) {
+      await sendMessageToChat(groupId, `📦 <b>${escHtml(driver?.name || tgUser.first_name)}</b> ya recogió el paquete del pedido <b>#${escHtml(targetOrderId)}</b> en la tienda y va en camino al cliente.`);
+    }
+    return jsonRes({ success: true, orderId: targetOrderId, delivery_telegram_status: 'picked_up' });
   }
 
   // 5. MARCAR VIAJE ACTIVO COMO ENTREGADO
@@ -4985,7 +5027,7 @@ async function handleWebAppAction(body: any, supabase: any) {
     }
   }
 
-  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR (ficha completa igual al grupo)
+  // 6f. LISTAR PEDIDOS PENDIENTES DISPONIBLES PARA ACEPTAR (ficha completa idéntica al grupo)
   if (action === 'list_pending_orders' && driver) {
     let q = supabase.from('delivery_pending_trips').select('*').limit(30);
     if (agency?.id) q = q.or(`agency_id.eq.${agency.id},agency_id.is.null`);
@@ -4993,64 +5035,51 @@ async function handleWebAppAction(body: any, supabase: any) {
     const list = Array.isArray(pendingRows) ? pendingRows : [];
     const orderIds = list.map((p: any) => p.order_id).filter(Boolean);
     const orderMap: Record<string, any> = {};
+    const wsIdSet = new Set<string>();
+    list.forEach((p: any) => { if (p.workspace_id) wsIdSet.add(String(p.workspace_id)); });
+
     if (orderIds.length > 0) {
       const { data: ords } = await supabase
         .from('ecommerce_orders_v2')
-        .select('id, date, pickup_store_name, pickup_address, address, shipping_info, customer_data')
+        .select('id, workspace_id, date, pickup_store_name, pickup_address, pickup_phone, address, shipping_info, customer_data, items')
         .in('id', orderIds);
-      (ords || []).forEach((o: any) => { orderMap[String(o.id)] = o; });
+      (ords || []).forEach((o: any) => {
+        orderMap[String(o.id)] = o;
+        if (o.workspace_id) wsIdSet.add(String(o.workspace_id));
+      });
     }
-    const safeParse = (v: any) => {
-      if (!v) return {};
-      if (typeof v === 'object') return v;
-      try { return JSON.parse(v); } catch { return {}; }
-    };
+
+    const wsMap: Record<string, any> = {};
+    const wsIds = Array.from(wsIdSet);
+    if (wsIds.length > 0) {
+      const { data: wsRows } = await supabase
+        .from('workspaces')
+        .select('id, name, map_address, latitude, longitude, config')
+        .in('id', wsIds);
+      (wsRows || []).forEach((w: any) => { wsMap[String(w.id)] = w; });
+    }
+
     const statsCfg = readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car');
     const items = list.map((p: any) => {
-      const ord = orderMap[String(p.order_id)] || {};
-      const cd = safeParse(p.customer_data);
-      const ordCd = safeParse(ord.customer_data);
-      const pickup = cd.pickupInfo || {};
-      const ship = safeParse(ord.shipping_info);
-
-      const rawFee = cd.deliveryFee !== undefined && cd.deliveryFee !== null && cd.deliveryFee !== ''
-        ? Number(cd.deliveryFee)
-        : extractOrderDeliveryFee(ship, fallbackFee);
-      const feeUsd = Number.isFinite(rawFee) ? rawFee : fallbackFee;
-      const dist = estimateOrderDistanceKm(ord, statsCfg.pickup_avg_km);
-
-      const storeName = pickup.storeName || ord.pickup_store_name || cd.storeName || 'Comercio aliado';
-      const storeAddress = pickup.address || ord.pickup_address || '';
-      const storeGpsUrl = pickup.gpsUrl || (pickup.lat && pickup.lng ? `https://maps.google.com/?q=${pickup.lat},${pickup.lng}` : null);
-      const destZone = cd.zone || ord.address || cd.address || '';
-      const destAddr = ord.address || cd.address || cd.zone || '';
-      const destGpsUrl = cd.customerMapsUrl || cd.gpsUrl || (cd.lat && cd.lng ? `https://maps.google.com/?q=${cd.lat},${cd.lng}` : (destAddr ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destZone || destAddr)}` : null));
-
-      return {
-        order_id: p.order_id,
-        store: storeName,
-        pickupAddress: storeAddress,
-        pickupGpsUrl: storeGpsUrl,
-        customer: cd.name || ordCd.name || 'Cliente',
-        deliveryZone: destZone,
-        address: destAddr,
-        customerMapsUrl: destGpsUrl,
-        packageType: cd.packageType || 'Paquete E-commerce',
-        productList: cd.productList || 'Artículos de la tienda',
-        weight: cd.weight || null,
-        quantity: cd.quantity || null,
-        feeUsd: Number(feeUsd.toFixed(2)),
-        feeBs: bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0,
-        distanceKm: dist.totalKm,
-        distanceEstimated: dist.estimated,
-        createdAt: ord.date || p.created_at || null
-      };
+      const ord = orderMap[String(p.order_id)] || null;
+      const wsId = p.workspace_id || ord?.workspace_id || null;
+      const ws = wsId ? (wsMap[String(wsId)] || null) : null;
+      return buildOrderDispatchDetails({
+        orderId: p.order_id,
+        pendingRow: p,
+        orderRow: ord,
+        wsRow: ws,
+        fallbackFee,
+        bcvUsd,
+        statsPickupKm: statsCfg.pickup_avg_km,
+        includeSecrets: false
+      });
     }).sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
     return jsonRes({ success: true, items });
   }
 
-  // 6g. ACEPTAR UN PEDIDO PENDIENTE DESDE LA MINI APP (bloqueo atómico seguro)
+  // 6g. ACEPTAR UN PEDIDO PENDIENTE DESDE LA MINI APP (paridad 1 a 1 con /start accept_)
   if (action === 'accept_pending_order' && driver) {
     const orderId = String(payload.orderId || '').trim();
     if (!orderId) return jsonRes({ success: false, error: 'ID de pedido inválido.' }, 400);
@@ -5083,33 +5112,133 @@ async function handleWebAppAction(body: any, supabase: any) {
       return jsonRes({ success: false, error: 'Este pedido ya no está disponible.' });
     }
 
-    // Parsear customer_data (handleSendDelivery lo guarda como JSON string)
-    const parsedCd = (() => {
-      if (!pendingOrder.customer_data) return {};
-      if (typeof pendingOrder.customer_data === 'object') return pendingOrder.customer_data;
-      try { return JSON.parse(pendingOrder.customer_data); } catch { return {}; }
-    })();
+    const { data: ord } = await supabase
+      .from('ecommerce_orders_v2')
+      .select('id, workspace_id, date, status, delivery_telegram_status, pickup_store_name, pickup_address, pickup_phone, address, delivery_pin, shipping_info, customer_data, items')
+      .eq('id', orderId)
+      .maybeSingle();
+
+    let orderWsId = pendingOrder.workspace_id || ord?.workspace_id || null;
+    if (!orderWsId) {
+      try {
+        const { data: defaultWs } = await supabase.from('workspaces').select('id').limit(1).maybeSingle();
+        if (defaultWs) orderWsId = defaultWs.id;
+      } catch {}
+    }
+    let wsRow: any = null;
+    if (orderWsId) {
+      const { data: ws } = await supabase
+        .from('workspaces')
+        .select('id, name, map_address, latitude, longitude, config')
+        .eq('id', orderWsId)
+        .maybeSingle();
+      wsRow = ws || null;
+    }
+
+    const parsedCd = safeParseJson(pendingOrder.customer_data);
+    const enriched = buildOrderDispatchDetails({
+      orderId,
+      pendingRow: pendingOrder,
+      orderRow: ord,
+      wsRow,
+      fallbackFee,
+      bcvUsd,
+      statsPickupKm: readDriverStatsConfig(agency, driverId, driver?.vehicle_type === 'car').pickup_avg_km,
+      includeSecrets: true
+    });
+
+    const ordDeliveryPin = enriched.delivery_pin || Math.floor(100000 + Math.random() * 900000).toString();
+    const ordPickupPin = enriched.pickup_pin || Math.floor(100000 + Math.random() * 900000).toString();
+    const resolvedPickupObj = {
+      ...(safeParseJson(parsedCd.pickupInfo)),
+      name: enriched.pickup_store_name,
+      address: enriched.pickup_address,
+      phone: enriched.pickup_phone || '',
+      maps_url: enriched.pickup_maps_url || null,
+      pickup_pin: ordPickupPin
+    };
+    const mergedCustomerData = {
+      ...parsedCd,
+      name: enriched.customer_name,
+      phone: enriched.customer_phone || parsedCd.phone || '',
+      address: enriched.address || parsedCd.address || '',
+      zone: enriched.delivery_zone || parsedCd.zone || '',
+      maps_url: enriched.customer_maps_url || parsedCd.maps_url || null,
+      packageType: enriched.package_type,
+      productList: enriched.product_list,
+      weight: enriched.weight ?? parsedCd.weight ?? null,
+      quantity: enriched.quantity ?? parsedCd.quantity ?? null,
+      deliveryFee: enriched.fee_usd,
+      pickupInfo: resolvedPickupObj,
+      pickupPin: ordPickupPin,
+      deliveryPin: ordDeliveryPin
+    };
+
+    const driverDisplayName = driver.name || tgUser.first_name || 'Repartidor';
+    const driverVehicleStr = `${driver.moto || 'Moto'} (${driver.placa || 'Sin placa'})`;
+    const nowIso = new Date().toISOString();
 
     // Borrar de pendientes primero (evita doble asignación)
     await supabase.from('delivery_pending_trips').delete().eq('order_id', orderId);
     const activeTripInsert: any = {
       order_id: orderId,
+      workspace_id: orderWsId,
       driver_id: driverId,
-      customer_name: parsedCd.name || 'Cliente',
-      customer_data: parsedCd,
-      pin: pendingOrder.delivery_pin || null,
-      start_time: new Date().toISOString()
+      driver_name: driverDisplayName,
+      driver_phone: driver.telefono || 'Sin teléfono',
+      driver_moto: driverVehicleStr,
+      pin: ordDeliveryPin,
+      customer_name: enriched.customer_name,
+      customer_data: JSON.stringify(mergedCustomerData),
+      start_time: nowIso
     };
-    const { error: insErr } = await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+    const acceptOrderAgency = await resolveDispatchAgencyForOrder(orderId, supabase);
+    if (acceptOrderAgency.agencyId) activeTripInsert.agency_id = acceptOrderAgency.agencyId;
+    if (acceptOrderAgency.groupId) activeTripInsert.dispatch_group_id = acceptOrderAgency.groupId;
+
+    let { error: insErr } = await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+    if (insErr && isMissingColumnError(insErr)) {
+      delete activeTripInsert.agency_id;
+      delete activeTripInsert.dispatch_group_id;
+      delete activeTripInsert.workspace_id;
+      delete activeTripInsert.driver_name;
+      delete activeTripInsert.driver_phone;
+      delete activeTripInsert.driver_moto;
+      const retry = await supabase.from('delivery_active_trips').insert([activeTripInsert]);
+      insErr = retry.error;
+    }
     if (insErr) {
       return jsonRes({ success: false, error: 'Otro repartidor tomó este pedido al mismo tiempo.' });
     }
 
-    await supabase.from('ecommerce_orders_v2').update({
-      delivery_driver_id: driverId,
-      delivery_driver_name: driver.name || tgUser.first_name,
-      delivery_telegram_status: 'assigned'
-    }).eq('id', orderId);
+    // Actualizar ecommerce_orders_v2 igual que /start accept_
+    try {
+      const { error: updErr } = await supabase.from('ecommerce_orders_v2').update({
+        status: 'Enviado',
+        delivery_driver_id: driverId.toString(),
+        delivery_driver_name: driverDisplayName,
+        delivery_driver_phone: driver.telefono || 'Sin teléfono',
+        delivery_driver_moto: driverVehicleStr,
+        delivery_driver_code: driver.driver_code || 'REP',
+        delivery_telegram_status: 'assigned',
+        delivery_pin: ordDeliveryPin,
+        pickup_store_name: enriched.pickup_store_name,
+        pickup_address: enriched.pickup_address,
+        pickup_phone: enriched.pickup_phone || null
+      }).eq('id', orderId);
+      if (updErr) {
+        await supabase.from('ecommerce_orders_v2').update({
+          status: 'Enviado',
+          delivery_driver_id: driverId.toString(),
+          delivery_driver_name: driverDisplayName,
+          delivery_driver_phone: driver.telefono || 'Sin teléfono',
+          delivery_driver_moto: driverVehicleStr,
+          delivery_driver_code: driver.driver_code || 'REP',
+          delivery_telegram_status: 'assigned',
+          delivery_pin: ordDeliveryPin
+        }).eq('id', orderId);
+      }
+    } catch {}
 
     const prevStatus = String(driver.status || 'disponible').toLowerCase();
     await supabase.from('delivery_drivers').update({ status: 'ocupado' }).eq('id', driverId);
@@ -5117,25 +5246,53 @@ async function handleWebAppAction(body: any, supabase: any) {
       await recordDriverShiftTransition(agency, driverId, prevStatus, 'ocupado', driver.vehicle_type === 'car', supabase);
     }
 
-    // Enviar aviso de confirmación + PIN secreto al privado del repartidor
+    // Notificar al grupo y enviar ficha completa al privado del repartidor
     try {
       const groupId = await resolveDispatchGroupForOrder(orderId, supabase);
       if (groupId) {
-        await sendMessageToChat(groupId, `🛵 Pedido <b>#${escHtml(orderId)}</b> aceptado por <b>${escHtml(driver.name || tgUser.first_name)}</b> desde la App.`);
+        await sendMessageToChat(groupId, `🔒 El pedido <b>#${escHtml(orderId)}</b> ha sido tomado por <b>${escHtml(driverDisplayName)}</b> (${escHtml(driver.moto || 'Moto')}) desde la App.`);
       }
-      if (pendingOrder.delivery_pin) {
-        await sendMessageToChat(
-          driverId,
-          `✅ <b>Viaje #${escHtml(orderId)} asignado</b>\n` +
-          `🔐 <b>PIN Secreto de Entrega:</b> <code>${escHtml(pendingOrder.delivery_pin)}</code>\n` +
-          (parsedCd.pickupInfo?.storeName ? `🏪 <b>Retiro:</b> ${escHtml(parsedCd.pickupInfo.storeName)}\n` : '') +
-          (parsedCd.phone ? `📞 <b>Tel cliente:</b> ${escHtml(parsedCd.phone)}\n` : '') +
-          `\n<i>Sigue tu viaje desde la App de Repartidor.</i>`
-        );
-      }
+      const storePhoneText = enriched.pickup_phone ? `\n📞 <b>Teléfono Tienda:</b> ${escHtml(enriched.pickup_phone)}` : '';
+      const storeGpsText = enriched.pickup_maps_url ? `\n🗺️ <b>Navegación Tienda:</b> ${enriched.pickup_maps_url}` : '';
+      const customerGpsText = enriched.customer_maps_url ? `\n🗺️ <b>Navegación Cliente:</b> ${enriched.customer_maps_url}` : '';
+      const privateFeeText = `\n💵 <b>Pago por Delivery:</b> $${Number(enriched.fee_usd || 0).toFixed(2)} USD`;
+      const privateItemsText = enriched.product_list ? `\n📦 <b>Productos:</b>\n<code>${escHtml(enriched.product_list)}</code>` : '';
+
+      const privateMessage = `✅ <b>¡VIAJE ACEPTADO CON ÉXITO!</b> ✅
+🆔 <b>Pedido:</b> #${escHtml(orderId)}${privateFeeText}${privateItemsText}
+
+══════════════════════
+🏪 <b>PASO 1: RECOGIDA EN TIENDA</b>
+🏢 <b>Tienda:</b> ${escHtml(enriched.pickup_store_name)}
+📍 <b>Dirección Local:</b>
+<code>${escHtml(enriched.pickup_address)}</code>${storePhoneText}${storeGpsText}
+
+🔑 <b>CÓDIGO DE RETIRO EN TIENDA:</b>
+👉 <code>${escHtml(ordPickupPin)}</code> 👈
+<i>(Dicta este código al personal de la tienda para que verifiquen tu asignación y te entreguen el paquete)</i>
+══════════════════════
+
+🏠 <b>PASO 2: ENTREGA AL CLIENTE</b>
+👤 <b>Cliente:</b> ${escHtml(enriched.customer_name)}
+📱 <b>Teléfono:</b> ${escHtml(enriched.customer_phone || 'Por confirmar')}
+📍 <b>Dirección de Entrega:</b>
+<code>${escHtml(enriched.address || enriched.delivery_zone || 'Por confirmar')}</code>${customerGpsText}
+
+🔐 <b>PIN SECRETO DE ENTREGA:</b>
+👉 <code>${escHtml(ordDeliveryPin)}</code> 👈
+<i>(Solicítale este código de 6 dígitos al cliente en mano para validar la entrega)</i>
+══════════════════════`;
+      await sendMessageToChat(driverId, privateMessage);
     } catch {}
 
-    return jsonRes({ success: true, orderId });
+    const activeTripResponse = {
+      ...enriched,
+      start_time: nowIso,
+      delivery_telegram_status: 'assigned',
+      pickup_pin: ordPickupPin,
+      delivery_pin: ordDeliveryPin
+    };
+    return jsonRes({ success: true, orderId, activeTrip: activeTripResponse });
   }
 
   // 7. ACTUALIZAR PERFIL BÁSICO
@@ -6515,6 +6672,138 @@ function estimateOrderDistanceKm(order: any, pickupAvgKm = 1.2): { tripKm: numbe
   const baseEst = 2.5;
   const p = Number(pickupAvgKm) || 0;
   return { tripKm: baseEst, pickupKm: p, totalKm: Number((baseEst + p).toFixed(2)), estimated: true };
+}
+
+function safeParseJson(v: any): any {
+  if (!v) return {};
+  if (typeof v === 'object') return v;
+  try { return JSON.parse(v); } catch { return {}; }
+}
+
+function buildOrderDispatchDetails(opts: {
+  orderId: string;
+  pendingRow?: any;
+  activeRow?: any;
+  orderRow?: any;
+  wsRow?: any;
+  fallbackFee: number;
+  bcvUsd: number;
+  statsPickupKm?: number;
+  includeSecrets: boolean;
+}) {
+  const { orderId, pendingRow, activeRow, orderRow, wsRow, fallbackFee, bcvUsd, statsPickupKm = 1.2, includeSecrets } = opts;
+  const rowCd = safeParseJson(activeRow?.customer_data ?? pendingRow?.customer_data);
+  const ordCd = safeParseJson(orderRow?.customer_data);
+  const ship = safeParseJson(orderRow?.shipping_info);
+  const pickup = safeParseJson(rowCd.pickupInfo);
+
+  // Tienda (Paso 1) - respetar claves reales de handleSendDelivery (name, address, phone, maps_url, location)
+  const rawPickupName = pickup.name || pickup.storeName || orderRow?.pickup_store_name || rowCd.storeName || '';
+  const wsStoreName = wsRow?.config?.expediente?.storeName || wsRow?.config?.expediente?.razonSocial || wsRow?.name || '';
+  const storeName = (rawPickupName && rawPickupName !== 'Tienda AxonPOS') ? rawPickupName : (wsStoreName || rawPickupName || 'Comercio aliado');
+
+  const rawPickupAddr = pickup.address || orderRow?.pickup_address || '';
+  const wsAddr = wsRow?.map_address || wsRow?.config?.location?.address || wsRow?.config?.address || wsRow?.config?.expediente?.address || '';
+  const storeAddress = (rawPickupAddr && rawPickupAddr !== 'Mostrador Principal') ? rawPickupAddr : (wsAddr || rawPickupAddr || 'Por confirmar');
+
+  const storePhone = pickup.phone || orderRow?.pickup_phone || wsRow?.config?.expediente?.phone || wsRow?.config?.expediente?.whatsapp || wsRow?.config?.contact?.phone || '';
+
+  const pLat = pickup.location?.lat ?? pickup.lat ?? wsRow?.latitude ?? wsRow?.config?.location?.lat ?? wsRow?.config?.expediente?.gps?.lat;
+  const pLng = pickup.location?.lng ?? pickup.lng ?? wsRow?.longitude ?? wsRow?.config?.location?.lng ?? wsRow?.config?.expediente?.gps?.lng;
+  const storeMapsUrl = pickup.maps_url || pickup.gpsUrl ||
+    (pLat && pLng ? `https://maps.google.com/?q=${Number(pLat)},${Number(pLng)}` :
+    (storeAddress && storeAddress !== 'Mostrador Principal' && storeAddress !== 'Por confirmar'
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(storeAddress)}`
+      : null));
+
+  // Cliente (Paso 2)
+  const customerName = activeRow?.customer_name || rowCd.name || ordCd.name || 'Cliente';
+  const customerPhone = rowCd.phone || ordCd.phone || ship?.phone || '';
+  const deliveryZone = rowCd.zone || ship?.zone || orderRow?.address || rowCd.address || 'Por confirmar';
+  const fullAddress = orderRow?.address || rowCd.address || rowCd.zone || 'Por confirmar';
+
+  const cLat = rowCd.location?.lat ?? rowCd.lat ?? ordCd.location?.lat ?? ordCd.lat ?? ship?.customer_lat ?? ship?.dest_lat ?? ship?.lat;
+  const cLng = rowCd.location?.lng ?? rowCd.lng ?? ordCd.location?.lng ?? ordCd.lng ?? ship?.customer_lng ?? ship?.dest_lng ?? ship?.lng;
+  const customerMapsUrl = rowCd.maps_url || rowCd.customerMapsUrl || rowCd.gpsUrl || ordCd.maps_url ||
+    (cLat && cLng ? `https://maps.google.com/?q=${Number(cLat)},${Number(cLng)}` :
+    (fullAddress && fullAddress !== 'Por confirmar'
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(includeSecrets ? fullAddress : deliveryZone)}`
+      : null));
+
+  // Productos, peso y cantidad
+  let productList = rowCd.productList && !String(rowCd.productList).startsWith('Pedido ')
+    ? String(rowCd.productList).trim()
+    : '';
+  let quantity = rowCd.quantity !== undefined && rowCd.quantity !== null && rowCd.quantity !== '' ? Number(rowCd.quantity) : null;
+  if (!productList && orderRow?.items) {
+    const itemsArr = Array.isArray(orderRow.items) ? orderRow.items : safeParseJson(orderRow.items);
+    if (Array.isArray(itemsArr) && itemsArr.length > 0) {
+      productList = itemsArr.map((it: any) => `${Number(it.quantity) || 1}x ${it.name || it.title || 'Producto'}`).join('\n');
+      if (quantity === null || !Number.isFinite(quantity)) {
+        quantity = itemsArr.reduce((acc: number, it: any) => acc + (Number(it.quantity) || 1), 0) || 1;
+      }
+    }
+  }
+  if (!productList) productList = 'Artículos de la tienda';
+
+  const weight = rowCd.weight !== undefined && rowCd.weight !== null && rowCd.weight !== '' ? rowCd.weight : (ship?.weight ?? null);
+  const packageType = rowCd.packageType || ship?.packageType || 'Paquete E-commerce';
+
+  // Pago por delivery
+  const rawFee = rowCd.deliveryFee !== undefined && rowCd.deliveryFee !== null && rowCd.deliveryFee !== ''
+    ? Number(rowCd.deliveryFee)
+    : extractOrderDeliveryFee(ship, fallbackFee);
+  const feeUsd = Number((Number.isFinite(rawFee) ? rawFee : fallbackFee).toFixed(2));
+  const feeBs = bcvUsd > 0 ? Number((feeUsd * bcvUsd).toFixed(2)) : 0;
+
+  const dist = estimateOrderDistanceKm(orderRow || { shipping_info: ship }, statsPickupKm);
+
+  const base: any = {
+    order_id: orderId,
+    // Nombres compatibles con vista Pedidos (NUEVO VIAJE DISPONIBLE)
+    store: storeName,
+    pickupAddress: storeAddress,
+    pickupGpsUrl: storeMapsUrl,
+    customer: customerName,
+    deliveryZone,
+    address: fullAddress,
+    customerMapsUrl,
+    packageType,
+    productList,
+    weight,
+    quantity,
+    feeUsd,
+    feeBs,
+    distanceKm: dist.totalKm,
+    distanceEstimated: dist.estimated,
+    createdAt: orderRow?.date || pendingRow?.created_at || activeRow?.start_time || null
+  };
+
+  if (includeSecrets) {
+    const deliveryPin = activeRow?.pin || rowCd.deliveryPin || orderRow?.delivery_pin || pendingRow?.delivery_pin || null;
+    const pickupPin = pickup.pickup_pin || rowCd.pickupPin || ship?.pickup_pin || null;
+    return {
+      ...base,
+      start_time: activeRow?.start_time || null,
+      delivery_telegram_status: orderRow?.delivery_telegram_status || 'assigned',
+      pickup_store_name: storeName,
+      pickup_address: storeAddress,
+      pickup_phone: storePhone,
+      pickup_maps_url: storeMapsUrl,
+      pickup_pin: pickupPin,
+      customer_name: customerName,
+      customer_phone: customerPhone,
+      delivery_zone: deliveryZone,
+      customer_maps_url: customerMapsUrl,
+      delivery_pin: deliveryPin,
+      package_type: packageType,
+      product_list: productList,
+      fee_usd: feeUsd,
+      fee_bs: feeBs,
+      driver_location: ship?.driver_location || null
+    };
+  }
+  return base;
 }
 
 async function computeDriverStatsPayload(agency: any, driver: any, driverId: string, period: string, fallbackFee: number, bcvUsd: number, supabase: any) {
