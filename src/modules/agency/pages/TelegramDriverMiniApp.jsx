@@ -13,6 +13,7 @@ import DriverChatThread from '../components/DriverChatThread';
 import DriverChatComposer, { compressChatImage, uploadBlobToSignedUrl } from '../components/DriverChatComposer';
 import DriverStatsView, { fmtLiveClock } from '../components/DriverStatsView';
 import DriverExpensesView from '../components/DriverExpensesView';
+import DriverProfileFinanceCard from '../components/DriverProfileFinanceCard';
 import DriverActiveTripCard from '../components/DriverActiveTripCard';
 import {
   getCachedChatList,
@@ -1534,6 +1535,16 @@ export default function TelegramDriverMiniApp() {
                 </button>
               </div>
             </div>
+
+            {driver && (
+              <DriverProfileFinanceCard
+                isDark={isDark}
+                driverId={driver?.id || tgUser?.id || ''}
+                bcvRate={Number(agency?.bcv_usd || 0)}
+                driverPct={70}
+                invokeApi={invokeApi}
+              />
+            )}
 
             {driver && (
               <form onSubmit={handleSaveProfile} className={`border rounded-2xl p-4 space-y-3 text-xs ${card}`}>
