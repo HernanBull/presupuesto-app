@@ -67,9 +67,11 @@ export const COMMERCIAL_MODELS = [
 export const CUTOFF_FREQUENCIES = [
   { id: 'immediate', label: 'Por viaje / Inmediato', shortLabel: 'Inmediato' },
   { id: 'daily', label: 'Diario (cierre al final del día)', shortLabel: 'Diario' },
-  { id: 'weekly', label: 'Semanal (la más usada en Venezuela)', shortLabel: 'Semanal' },
-  { id: 'biweekly', label: 'Quincenal (1–15 / 16–fin)', shortLabel: 'Quincenal' },
-  { id: 'monthly', label: 'Mensual (cierre fin de mes)', shortLabel: 'Mensual' }
+  { id: 'weekly', label: 'Semanal (cada 7 días)', shortLabel: 'Semanal' },
+  { id: 'every_n_days', label: 'Cada N días desde una fecha (ej. cada 15 días)', shortLabel: 'Cada N días' },
+  { id: 'biweekly', label: 'Quincenal calendario (1–15 / 16–fin)', shortLabel: 'Quincenal' },
+  { id: 'monthly', label: 'Mensual (fin de mes o día fijo)', shortLabel: 'Mensual' },
+  { id: 'custom', label: 'Rango de fechas manual (Desde / Hasta)', shortLabel: 'Personalizado' }
 ];
 
 export const DRIVER_PAYOUT_FREQUENCIES = [
@@ -124,7 +126,12 @@ export const DEFAULT_BUSINESS_MODEL_CONFIG = {
   cod_fee_pct: 2,
   cod_min_fee_usd: 0,
   // Cortes con comercios aliados
-  cutoff_frequency: 'weekly', // 'immediate' | 'daily' | 'weekly' | 'biweekly' | 'monthly'
+  cutoff_frequency: 'weekly', // 'immediate' | 'daily' | 'weekly' | 'every_n_days' | 'biweekly' | 'monthly' | 'custom'
+  cutoff_anchor_date: '', // YYYY-MM-DD (fecha de inicio para ciclos corridos cada N días)
+  cutoff_interval_days: 15, // usado cuando cutoff_frequency === 'every_n_days'
+  monthly_cutoff_day: 1, // día 1..28 en que inicia el corte mensual
+  custom_start_date: '', // YYYY-MM-DD para rango manual
+  custom_end_date: '', // YYYY-MM-DD para rango manual
   weekly_cutoff_day: 0, // 0 = Domingo
   weekly_pay_day: 1, // 1 = Lunes
   daily_cutoff_time: '23:00',
@@ -169,6 +176,11 @@ export function normalizeBusinessModelConfig(raw) {
     cod_fee_pct: Math.min(20, Math.max(0, Number(src.cod_fee_pct ?? 2))),
     cod_min_fee_usd: Math.max(0, Number(src.cod_min_fee_usd ?? 0)),
     cutoff_frequency: CUTOFF_FREQUENCIES.some(f => f.id === src.cutoff_frequency) ? src.cutoff_frequency : 'weekly',
+    cutoff_anchor_date: /^\d{4}-\d{2}-\d{2}$/.test(String(src.cutoff_anchor_date || '')) ? String(src.cutoff_anchor_date) : '',
+    cutoff_interval_days: Math.min(90, Math.max(1, Math.round(Number(src.cutoff_interval_days ?? 15)))),
+    monthly_cutoff_day: Math.min(28, Math.max(1, Math.round(Number(src.monthly_cutoff_day ?? 1)))),
+    custom_start_date: /^\d{4}-\d{2}-\d{2}$/.test(String(src.custom_start_date || '')) ? String(src.custom_start_date) : '',
+    custom_end_date: /^\d{4}-\d{2}-\d{2}$/.test(String(src.custom_end_date || '')) ? String(src.custom_end_date) : '',
     weekly_cutoff_day: [0, 1, 2, 3, 4, 5, 6].includes(Number(src.weekly_cutoff_day)) ? Number(src.weekly_cutoff_day) : 0,
     weekly_pay_day: [0, 1, 2, 3, 4, 5, 6].includes(Number(src.weekly_pay_day)) ? Number(src.weekly_pay_day) : 1,
     daily_cutoff_time: typeof src.daily_cutoff_time === 'string' && src.daily_cutoff_time ? src.daily_cutoff_time : '23:00',
@@ -201,6 +213,11 @@ export function buildPublicBusinessModel(raw) {
     subsidy_default_pct: cfg.subsidy_default_pct,
     cod_fee_pct: cfg.cod_fee_pct,
     cutoff_frequency: cfg.cutoff_frequency,
+    cutoff_anchor_date: cfg.cutoff_anchor_date,
+    cutoff_interval_days: cfg.cutoff_interval_days,
+    monthly_cutoff_day: cfg.monthly_cutoff_day,
+    custom_start_date: cfg.custom_start_date,
+    custom_end_date: cfg.custom_end_date,
     weekly_cutoff_day: cfg.weekly_cutoff_day,
     weekly_pay_day: cfg.weekly_pay_day,
     daily_cutoff_time: cfg.daily_cutoff_time,
@@ -219,31 +236,44 @@ function addDaysIso(isoDate, delta) {
   return d.toISOString().slice(0, 10);
 }
 
+function diffDaysIso(isoA, isoB) {
+  const a = new Date(`${isoA}T12:00:00Z`).getTime();
+  const b = new Date(`${isoB}T12:00:00Z`).getTime();
+  return Math.round((a - b) / 86400000);
+}
+
 /**
- * Calcula las fechas exactas del ciclo de corte actual según la configuración de la agencia.
+ * Calcula las fechas exactas de un ciclo de corte según la configuración de la agencia.
+ * offsetCycles = 0 (actual), -1 (anterior), +1 (siguiente).
+ * Garantiza intervalos contiguos sin huecos ni pedidos duplicados.
  */
-export function computeCutoffWindow(rawConfig, refDateKey = getVzlaDateKey()) {
+export function computeCutoffWindow(rawConfig, refDateKey = getVzlaDateKey(), offsetCycles = 0) {
   const cfg = normalizeBusinessModelConfig(rawConfig);
   const safeRef = /^\d{4}-\d{2}-\d{2}$/.test(refDateKey) ? refDateKey : getVzlaDateKey();
+  const offset = Math.round(Number(offsetCycles) || 0);
   const [y, m, d] = safeRef.split('-').map(Number);
 
   if (cfg.cutoff_frequency === 'immediate') {
+    const day = addDaysIso(safeRef, offset);
     return {
       frequency: 'immediate',
-      startDate: safeRef,
-      endDate: safeRef,
-      payDate: safeRef,
-      label: `Por viaje · Hoy (${safeRef})`
+      startDate: day,
+      endDate: day,
+      payDate: day,
+      shortLabel: `Por viaje (${day.slice(5)})`,
+      label: `Por viaje · ${day}`
     };
   }
 
   if (cfg.cutoff_frequency === 'daily') {
+    const day = addDaysIso(safeRef, offset);
     return {
       frequency: 'daily',
-      startDate: safeRef,
-      endDate: safeRef,
-      payDate: addDaysIso(safeRef, cfg.grace_days),
-      label: `Diario · ${safeRef} (cierre ${cfg.daily_cutoff_time})`
+      startDate: day,
+      endDate: day,
+      payDate: addDaysIso(day, cfg.grace_days),
+      shortLabel: `Diario (${day.slice(5)})`,
+      label: `Diario · ${day} (cierre ${cfg.daily_cutoff_time})`
     };
   }
 
@@ -253,7 +283,7 @@ export function computeCutoffWindow(rawConfig, refDateKey = getVzlaDateKey()) {
     const endDow = cfg.weekly_cutoff_day;
     const startDow = (endDow + 1) % 7;
     const daysSinceStart = (refDow - startDow + 7) % 7;
-    const startDate = addDaysIso(safeRef, -daysSinceStart);
+    const startDate = addDaysIso(safeRef, -daysSinceStart + offset * 7);
     const endDate = addDaysIso(startDate, 6);
     const payOffset = (cfg.weekly_pay_day - endDow + 7) % 7 || 1;
     const payDate = addDaysIso(endDate, payOffset);
@@ -265,36 +295,116 @@ export function computeCutoffWindow(rawConfig, refDateKey = getVzlaDateKey()) {
       startDate,
       endDate,
       payDate,
+      shortLabel: `Semanal (${startDate.slice(5)} → ${endDate.slice(5)})`,
       label: `Semanal (${startLbl} ${startDate.slice(5)} → ${endLbl} ${endDate.slice(5)}) · Pago ${payLbl} ${payDate.slice(5)}`
     };
   }
 
+  if (cfg.cutoff_frequency === 'every_n_days') {
+    const n = Math.min(90, Math.max(1, Number(cfg.cutoff_interval_days) || 15));
+    const anchor = cfg.cutoff_anchor_date || `${y}-${String(m).padStart(2, '0')}-01`;
+    const delta = diffDaysIso(safeRef, anchor);
+    const cycleIdx = Math.floor(delta / n) + offset;
+    const startDate = addDaysIso(anchor, cycleIdx * n);
+    const endDate = addDaysIso(startDate, n - 1);
+    const payDate = addDaysIso(endDate, cfg.grace_days || 1);
+    return {
+      frequency: 'every_n_days',
+      intervalDays: n,
+      startDate,
+      endDate,
+      payDate,
+      shortLabel: `Cada ${n} d (${startDate.slice(5)} → ${endDate.slice(5)})`,
+      label: `Cada ${n} días (${startDate} → ${endDate}) · Pago ${payDate}`
+    };
+  }
+
   if (cfg.cutoff_frequency === 'biweekly') {
-    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const ym = `${y}-${String(m).padStart(2, '0')}`;
-    const startDate = d <= 15 ? `${ym}-01` : `${ym}-16`;
-    const endDate = d <= 15 ? `${ym}-15` : `${ym}-${String(lastDay).padStart(2, '0')}`;
+    // Índice absoluto de quincena (0 = 1-15, 1 = 16-fin del mes)
+    const absIdx = (y * 12 + (m - 1)) * 2 + (d <= 15 ? 0 : 1) + offset;
+    const targetHalf = ((absIdx % 2) + 2) % 2;
+    const totalMonths = Math.floor(absIdx / 2);
+    const ty = Math.floor(totalMonths / 12);
+    const tm = (totalMonths % 12) + 1;
+    const lastDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+    const ym = `${ty}-${String(tm).padStart(2, '0')}`;
+    const startDate = targetHalf === 0 ? `${ym}-01` : `${ym}-16`;
+    const endDate = targetHalf === 0 ? `${ym}-15` : `${ym}-${String(lastDay).padStart(2, '0')}`;
+    const payDate = addDaysIso(endDate, cfg.grace_days);
     return {
       frequency: 'biweekly',
       startDate,
       endDate,
-      payDate: addDaysIso(endDate, cfg.grace_days),
-      label: `Quincenal (${startDate.slice(5)} → ${endDate.slice(5)})`
+      payDate,
+      shortLabel: `Quincenal (${startDate.slice(5)} → ${endDate.slice(5)})`,
+      label: `Quincenal (${startDate} → ${endDate}) · Pago ${payDate}`
     };
   }
 
-  // Mensual
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const ym = `${y}-${String(m).padStart(2, '0')}`;
-  const startDate = `${ym}-01`;
-  const endDate = `${ym}-${String(lastDay).padStart(2, '0')}`;
+  if (cfg.cutoff_frequency === 'custom' && cfg.custom_start_date && cfg.custom_end_date) {
+    const baseStart = cfg.custom_start_date <= cfg.custom_end_date ? cfg.custom_start_date : cfg.custom_end_date;
+    const baseEnd = cfg.custom_start_date <= cfg.custom_end_date ? cfg.custom_end_date : cfg.custom_start_date;
+    const span = Math.max(1, diffDaysIso(baseEnd, baseStart) + 1);
+    const startDate = addDaysIso(baseStart, offset * span);
+    const endDate = addDaysIso(startDate, span - 1);
+    const payDate = addDaysIso(endDate, cfg.grace_days);
+    return {
+      frequency: 'custom',
+      startDate,
+      endDate,
+      payDate,
+      shortLabel: `${startDate.slice(5)} → ${endDate.slice(5)}`,
+      label: `Personalizado (${startDate} → ${endDate}) · Pago ${payDate}`
+    };
+  }
+
+  // Mensual (día 1..último o con día personalizado monthly_cutoff_day 1..28)
+  const startDay = Math.min(28, Math.max(1, Number(cfg.monthly_cutoff_day) || 1));
+  if (startDay === 1) {
+    const totalMonths = y * 12 + (m - 1) + offset;
+    const ty = Math.floor(totalMonths / 12);
+    const tm = (totalMonths % 12) + 1;
+    const lastDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+    const ym = `${ty}-${String(tm).padStart(2, '0')}`;
+    const startDate = `${ym}-01`;
+    const endDate = `${ym}-${String(lastDay).padStart(2, '0')}`;
+    return {
+      frequency: 'monthly',
+      startDate,
+      endDate,
+      payDate: addDaysIso(endDate, cfg.grace_days),
+      shortLabel: `Mensual (${ym})`,
+      label: `Mensual (${startDate} → ${endDate})`
+    };
+  }
+
+  // Mensual con día de corte personalizado (ej. 25 al 24 del mes siguiente)
+  const baseMonthOffset = d >= startDay ? 0 : -1;
+  const totalMonths = y * 12 + (m - 1) + baseMonthOffset + offset;
+  const sy = Math.floor(totalMonths / 12);
+  const sm = (totalMonths % 12) + 1;
+  const startDate = `${sy}-${String(sm).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
+  const nextMonths = totalMonths + 1;
+  const ny = Math.floor(nextMonths / 12);
+  const nm = (nextMonths % 12) + 1;
+  const nextStartDate = `${ny}-${String(nm).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
+  const endDate = addDaysIso(nextStartDate, -1);
   return {
     frequency: 'monthly',
     startDate,
     endDate,
     payDate: addDaysIso(endDate, cfg.grace_days),
-    label: `Mensual (${ym})`
+    shortLabel: `Mensual (${startDate.slice(5)} → ${endDate.slice(5)})`,
+    label: `Mensual día ${startDay} (${startDate} → ${endDate})`
   };
+}
+
+export function previewUpcomingCutoffs(rawConfig, refDateKey = getVzlaDateKey(), count = 3) {
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    list.push({ offset: i, ...computeCutoffWindow(rawConfig, refDateKey, i) });
+  }
+  return list;
 }
 
 export function getMerchantAgreement(rawConfig, workspaceId, merchantName = '') {
@@ -329,7 +439,10 @@ export function getMerchantAgreement(rawConfig, workspaceId, merchantName = '') 
   };
 }
 
-export function getCutoffFrequencyLabel(freqId) {
+export function getCutoffFrequencyLabel(freqId, intervalDays = null) {
+  if (freqId === 'every_n_days' && intervalDays) {
+    return `Cada ${intervalDays} días`;
+  }
   return CUTOFF_FREQUENCIES.find(f => f.id === freqId)?.shortLabel || 'Semanal';
 }
 
@@ -352,3 +465,4 @@ export function formatMerchantCutoffStatement({ agencyName, merchant, cutoffLabe
   ].filter(Boolean);
   return lines.join('\n');
 }
+

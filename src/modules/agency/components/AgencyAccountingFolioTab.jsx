@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BookOpen, Printer, Download, Store, Scale, Receipt, Search,
-  CheckCircle2, AlertTriangle, Radio, FileCheck2, Landmark, Copy, Calendar
+  CheckCircle2, AlertTriangle, Radio, FileCheck2, Landmark, Copy, Calendar,
+  ChevronLeft, ChevronRight, Settings
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { exportReportToCsv } from '../services/agencyService';
@@ -27,6 +29,11 @@ export default function AgencyAccountingFolioTab({
   periodMode = 'month',
   onChangePeriodMode,
   cutoffWindow,
+  cutoffOffset = 0,
+  onChangeCutoffOffset,
+  customRange,
+  onChangeCustomRange,
+  activePeriodWindow,
   selectedMonth,
   usdRate,
   eurRate,
@@ -56,6 +63,11 @@ export default function AgencyAccountingFolioTab({
   const [search, setSearch] = useState('');
 
   const folioNumberStr = String(taxConfig.folio_start_number || 1).padStart(3, '0');
+  const displayPeriodLabel = activePeriodWindow?.label || `Mes ${selectedMonth}`;
+  const displayPeriodShort = activePeriodWindow?.shortLabel || selectedMonth;
+  const exportFileSuffix = periodMode === 'month'
+    ? selectedMonth
+    : `${activePeriodWindow?.startDate || selectedMonth}_al_${activePeriodWindow?.endDate || selectedMonth}`;
   const entityName = taxConfig.legal_name?.trim() || agency?.name || 'Agencia de Delivery';
   const entityRif = taxConfig.rif?.trim() || 'SIN RIF CONFIGURADO';
   const entityAddr = taxConfig.fiscal_address?.trim() || agency?.city || 'Venezuela';
@@ -107,7 +119,7 @@ export default function AgencyAccountingFolioTab({
           Tasa_BCV: x.rate_used || usdRate || 0
         };
       });
-      if (!exportReportToCsv(rows, `folio_compras_iva_${selectedMonth}.csv`)) {
+      if (!exportReportToCsv(rows, `folio_compras_iva_${exportFileSuffix}.csv`)) {
         toast.error('No hay compras con factura fiscal en este mes.');
       } else toast.success('Folio de Compras (IVA Crédito) exportado para Excel / Saint / Galac.');
       return;
@@ -135,7 +147,7 @@ export default function AgencyAccountingFolioTab({
         Neto_Cobrar_Comercio_USD: m.netCollectUsd,
         Neto_Cobrar_Comercio_Bs: m.netCollectBs
       }));
-      if (!exportReportToCsv(rows, `facturacion_comercios_${selectedMonth}.csv`)) {
+      if (!exportReportToCsv(rows, `facturacion_comercios_${exportFileSuffix}.csv`)) {
         toast.error('No hay viajes de comercios aliados en este mes.');
       } else toast.success('Resumen por Comercio Aliado exportado.');
       return;
@@ -164,7 +176,7 @@ export default function AgencyAccountingFolioTab({
         DEBE_Bs: doubleEntry.totalDebeBs,
         HABER_Bs: doubleEntry.totalHaberBs
       });
-      exportReportToCsv(rows, `asiento_diario_folio_${selectedMonth}.csv`);
+      exportReportToCsv(rows, `asiento_diario_folio_${exportFileSuffix}.csv`);
       toast.success('Asiento contable (Debe/Haber) exportado.');
       return;
     }
@@ -200,7 +212,7 @@ export default function AgencyAccountingFolioTab({
       Neto_Cobrar_USD: e.netCollectUsd,
       Neto_Cobrar_Bs: e.netCollectBs
     }));
-    if (!exportReportToCsv(rows, `folio_viajes_seniat_${selectedMonth}.csv`)) {
+    if (!exportReportToCsv(rows, `folio_viajes_seniat_${exportFileSuffix}.csv`)) {
       toast.error('No hay viajes entregados para exportar con estos filtros.');
     } else toast.success('Folio Contable de Viajes exportado (compatible con Excel / Saint / Galac / Valery).');
   };
@@ -291,7 +303,7 @@ export default function AgencyAccountingFolioTab({
     <div class="folio-badge">
       <div style="font-size:8px;font-weight:800;text-transform:uppercase;">Folio Contable Auxiliar</div>
       <div class="num">FOLIO N° ${folioNumberStr}</div>
-      <div style="font-size:8px;margin-top:2px;">Período: <b>${selectedMonth}</b></div>
+      <div style="font-size:8px;margin-top:2px;">Período: <b>${escHtml(displayPeriodShort)}</b></div>
     </div>
   </div>
 
@@ -358,7 +370,7 @@ export default function AgencyAccountingFolioTab({
   <div class="signatures">
     <div class="sig"><b>Elaborado por (Agencia)</b><br/>${escHtml(entityName)}</div>
     <div class="sig"><b>Revisado por (Contador Público)</b><br/>${escHtml(taxConfig.accountant_cpc || 'CPC N° ___________________')}</div>
-    <div class="sig"><b>Sello / Fecha de Archivo</b><br/>Folio N° ${folioNumberStr} · ${selectedMonth}</div>
+    <div class="sig"><b>Sello / Fecha de Archivo</b><br/>Folio N° ${folioNumberStr} · ${escHtml(displayPeriodShort)}</div>
   </div>
 
   <div class="disclaimer">
@@ -476,33 +488,107 @@ export default function AgencyAccountingFolioTab({
         </div>
 
         {onChangePeriodMode && cutoffWindow && (
-          <div className={`border rounded-xl p-1 inline-flex items-center gap-1 text-[11px] ${card}`}>
-            <button
-              type="button"
-              onClick={() => onChangePeriodMode('month')}
-              className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
-                periodMode === 'month' ? 'bg-[#2F81F7] text-white' : muted
-              }`}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className={`border rounded-xl p-1 inline-flex items-center gap-1 ${card}`}>
+              <button
+                type="button"
+                onClick={() => onChangePeriodMode('month')}
+                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                  periodMode === 'month' ? 'bg-[#2F81F7] text-white' : muted
+                }`}
+              >
+                Mes ({selectedMonth})
+              </button>
+              <button
+                type="button"
+                onClick={() => { onChangePeriodMode('cutoff'); onChangeCutoffOffset?.(0); }}
+                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1 ${
+                  periodMode === 'cutoff' ? 'bg-amber-600 text-white' : muted
+                }`}
+                title={cutoffWindow.label}
+              >
+                <Calendar size={11} /> Corte ({getCutoffFrequencyLabel(cutoffWindow.frequency, cutoffWindow.intervalDays)})
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangePeriodMode('custom')}
+                className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                  periodMode === 'custom' ? 'bg-slate-800 text-white' : muted
+                }`}
+              >
+                Rango libre
+              </button>
+            </div>
+            <Link
+              to="/agencia/tarifas"
+              className={`px-2.5 py-2 rounded-xl border font-bold inline-flex items-center gap-1 hover:border-blue-400 ${card} ${muted}`}
+              title="Configurar fecha y frecuencia de corte en Tarifas → Modelos & Cortes"
             >
-              Mes ({selectedMonth})
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangePeriodMode('cutoff')}
-              className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1 ${
-                periodMode === 'cutoff' ? 'bg-amber-600 text-white' : muted
-              }`}
-              title={cutoffWindow.label}
-            >
-              <Calendar size={11} /> Corte Actual ({getCutoffFrequencyLabel(cutoffWindow.frequency)})
-            </button>
+              <Settings size={12} /> <span className="hidden sm:inline">Configurar</span>
+            </Link>
           </div>
         )}
       </div>
 
       {periodMode === 'cutoff' && cutoffWindow && (
-        <div className={`border border-amber-500/35 bg-amber-500/10 rounded-xl px-3.5 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400`}>
-          Mostrando pedidos entregados del <b>{cutoffWindow.label}</b>.
+        <div className="border border-amber-500/35 bg-amber-500/10 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+          <span>
+            Mostrando <b>{cutoffWindow.label}</b>
+            {cutoffOffset === 0 ? ' (Actual)' : cutoffOffset < 0 ? ` (${cutoffOffset} ciclo)` : ` (+${cutoffOffset} ciclo)`}.
+          </span>
+          {onChangeCutoffOffset && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onChangeCutoffOffset(o => o - 1)}
+                className={`px-2 py-1 rounded-lg border inline-flex items-center gap-0.5 font-bold cursor-pointer ${card} text-amber-700`}
+              >
+                <ChevronLeft size={12} /> Anterior
+              </button>
+              {cutoffOffset !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onChangeCutoffOffset(0)}
+                  className={`px-2 py-1 rounded-lg border font-bold cursor-pointer ${card} text-amber-700`}
+                >
+                  Hoy
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onChangeCutoffOffset(o => o + 1)}
+                className={`px-2 py-1 rounded-lg border inline-flex items-center gap-0.5 font-bold cursor-pointer ${card} text-amber-700`}
+              >
+                Siguiente <ChevronRight size={12} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {periodMode === 'custom' && customRange && onChangeCustomRange && (
+        <div className={`border rounded-xl px-3.5 py-2.5 flex flex-wrap items-center gap-3 text-xs ${sub}`}>
+          <span className="font-bold flex items-center gap-1.5">
+            <Calendar size={13} className="text-blue-500" /> Elige tu fecha de corte exacta:
+          </span>
+          <label className="flex items-center gap-1.5">
+            <span className={`text-[10px] font-bold uppercase ${muted}`}>Desde</span>
+            <input
+              type="date"
+              value={customRange.startDate}
+              onChange={e => onChangeCustomRange(p => ({ ...p, startDate: e.target.value }))}
+              className={`px-2.5 py-1 rounded-lg border font-mono text-xs ${input}`}
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className={`text-[10px] font-bold uppercase ${muted}`}>Hasta</span>
+            <input
+              type="date"
+              value={customRange.endDate}
+              onChange={e => onChangeCustomRange(p => ({ ...p, endDate: e.target.value }))}
+              className={`px-2.5 py-1 rounded-lg border font-mono text-xs ${input}`}
+            />
+          </label>
         </div>
       )}
 
@@ -748,7 +834,7 @@ export default function AgencyAccountingFolioTab({
                             const txt = formatMerchantCutoffStatement({
                               agencyName: entityName,
                               merchant: m,
-                              cutoffLabel: periodMode === 'cutoff' && cutoffWindow ? cutoffWindow.label : `Mes ${selectedMonth}`,
+                              cutoffLabel: displayPeriodLabel,
                               usdRate
                             });
                             navigator.clipboard?.writeText(txt);
@@ -775,7 +861,9 @@ export default function AgencyAccountingFolioTab({
           <div className="p-3.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs" style={{ borderColor: isDark ? '#30363D' : '#D0D7DE' }}>
             <div className="flex items-center gap-2 font-bold">
               <FileCheck2 size={15} className="text-teal-600" />
-              <span>Asiento Resumen Mensual — Partida Doble ({selectedMonth})</span>
+              <span>
+                {periodMode === 'month' ? 'Asiento Resumen Mensual' : 'Asiento Resumen del Corte'} — Partida Doble ({displayPeriodShort})
+              </span>
             </div>
             <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 ${
               doubleEntry.isBalanced
@@ -804,7 +892,7 @@ export default function AgencyAccountingFolioTab({
                 {doubleEntry.lines.length === 0 ? (
                   <tr>
                     <td colSpan="6" className={`px-4 py-8 text-center text-xs ${muted}`}>
-                      Sin movimientos contables en {selectedMonth}.
+                      Sin movimientos contables en {displayPeriodShort}.
                     </td>
                   </tr>
                 ) : doubleEntry.lines.map((l, idx) => (

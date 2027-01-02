@@ -10,7 +10,8 @@ import {
   PAYMENT_METHODS_OPTIONS,
   RATE_POLICIES,
   WEEKDAYS,
-  getCutoffFrequencyLabel
+  getCutoffFrequencyLabel,
+  computeCutoffWindow
 } from '../../agency/services/agencyBusinessModels';
 import CoverageMapCanvas from '../../agency/components/CoverageMapCanvas';
 import {
@@ -667,13 +668,26 @@ export default function AgencyDetailModal({
                     <div className="rounded-xl p-2.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
                       <span className="block text-[9px] font-bold uppercase text-slate-500">Ciclo de Corte</span>
                       <span className="font-bold text-slate-900 dark:text-white">
-                        {getCutoffFrequencyLabel(agency.business_model.cutoff_frequency)}
+                        {getCutoffFrequencyLabel(agency.business_model.cutoff_frequency, agency.business_model.cutoff_interval_days)}
                         {agency.business_model.cutoff_frequency === 'weekly' && (
                           <span className="font-normal text-slate-500">
                             {' '}({WEEKDAYS.find(w => w.id === agency.business_model.weekly_cutoff_day)?.short} → pago {WEEKDAYS.find(w => w.id === agency.business_model.weekly_pay_day)?.short})
                           </span>
                         )}
+                        {agency.business_model.cutoff_frequency === 'monthly' && Number(agency.business_model.monthly_cutoff_day) > 1 && (
+                          <span className="font-normal text-slate-500">
+                            {' '}(desde día {agency.business_model.monthly_cutoff_day})
+                          </span>
+                        )}
                       </span>
+                      {['every_n_days', 'biweekly', 'custom'].includes(agency.business_model.cutoff_frequency) && (() => {
+                        const w = computeCutoffWindow(agency.business_model);
+                        return (
+                          <span className="block text-[10px] font-mono text-slate-500 mt-0.5">
+                            {w.startDate.slice(5)} → {w.endDate.slice(5)}
+                          </span>
+                        );
+                      })()}
                     </div>
                     <div className="rounded-xl p-2.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
                       <span className="block text-[9px] font-bold uppercase text-slate-500">Tasa BCV Aplicada</span>

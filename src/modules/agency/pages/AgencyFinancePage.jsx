@@ -90,11 +90,27 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     }
     return taxConfig;
   }, [taxConfig, agency?.working_hours?.business_model]);
-  const [periodMode, setPeriodMode] = useState('month'); // 'month' | 'cutoff'
+  const [periodMode, setPeriodMode] = useState('month'); // 'month' | 'cutoff' | 'custom'
+  const [cutoffOffset, setCutoffOffset] = useState(0); // 0 = actual, -1 = anterior, +1 = siguiente
   const cutoffWindow = useMemo(
-    () => computeCutoffWindow(businessModelConfig, todayKey),
-    [businessModelConfig, todayKey]
+    () => computeCutoffWindow(businessModelConfig, todayKey, cutoffOffset),
+    [businessModelConfig, todayKey, cutoffOffset]
   );
+  const [customRange, setCustomRange] = useState(() => ({
+    startDate: cutoffWindow.startDate,
+    endDate: cutoffWindow.endDate
+  }));
+  const activePeriodWindow = useMemo(() => {
+    if (periodMode === 'cutoff') {
+      return { startDate: cutoffWindow.startDate, endDate: cutoffWindow.endDate, label: cutoffWindow.label, shortLabel: cutoffWindow.shortLabel };
+    }
+    if (periodMode === 'custom') {
+      const s = customRange.startDate <= customRange.endDate ? customRange.startDate : customRange.endDate;
+      const e = customRange.startDate <= customRange.endDate ? customRange.endDate : customRange.startDate;
+      return { startDate: s, endDate: e, label: `Rango libre (${s} → ${e})`, shortLabel: `${s.slice(5)} → ${e.slice(5)}` };
+    }
+    return { startDate: `${selectedMonth}-01`, endDate: null, label: `Mes ${selectedMonth}`, shortLabel: selectedMonth };
+  }, [periodMode, cutoffWindow, customRange, selectedMonth]);
 
   // Filtros avanzados del historial de gastos
   const [groupFilter, setGroupFilter] = useState('all');
@@ -178,9 +194,9 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     try {
       let startIso;
       let endIso;
-      if (periodMode === 'cutoff') {
-        startIso = new Date(`${cutoffWindow.startDate}T00:00:00-04:00`).toISOString();
-        endIso = new Date(`${cutoffWindow.endDate}T23:59:59.999-04:00`).toISOString();
+      if (periodMode === 'cutoff' || periodMode === 'custom') {
+        startIso = new Date(`${activePeriodWindow.startDate}T00:00:00-04:00`).toISOString();
+        endIso = new Date(`${activePeriodWindow.endDate}T23:59:59.999-04:00`).toISOString();
       } else {
         startIso = new Date(`${selectedMonth}-01T00:00:00-04:00`).toISOString();
         const [y, m] = selectedMonth.split('-').map(Number);
@@ -203,12 +219,12 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     } finally {
       if (!silent) setLoadingOrders(false);
     }
-  }, [agency?.id, selectedMonth, periodMode, cutoffWindow.startDate, cutoffWindow.endDate, usdRate, eurRate]);
+  }, [agency?.id, selectedMonth, periodMode, activePeriodWindow.startDate, activePeriodWindow.endDate, usdRate, eurRate]);
 
   useEffect(() => {
     refreshOrdersMonth(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agency?.id, selectedMonth, periodMode, cutoffWindow.startDate, cutoffWindow.endDate]);
+  }, [agency?.id, selectedMonth, periodMode, activePeriodWindow.startDate, activePeriodWindow.endDate]);
 
   // Suscripción en vivo: cada pedido entregado en comercios aliados actualiza el Folio automáticamente
   useEffect(() => {
@@ -425,18 +441,33 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     [orders]
   );
 
-  const monthExpenses = useMemo(
-    () => expenses.filter(x => String(x.date || '').startsWith(selectedMonth)),
-    [expenses, selectedMonth]
-  );
+  const monthExpenses = useMemo(() => {
+    if (periodMode === 'cutoff' || periodMode === 'custom') {
+      const s = activePeriodWindow.startDate;
+      const e = activePeriodWindow.endDate;
+      return expenses.filter(x => {
+        const dk = String(x.date || '').slice(0, 10);
+        return dk >= s && dk <= e;
+      });
+    }
+    return expenses.filter(x => String(x.date || '').startsWith(selectedMonth));
+  }, [expenses, selectedMonth, periodMode, activePeriodWindow.startDate, activePeriodWindow.endDate]);
 
-  const monthCampaigns = useMemo(
-    () => campaigns.filter(c =>
+  const monthCampaigns = useMemo(() => {
+    if (periodMode === 'cutoff' || periodMode === 'custom') {
+      const s = activePeriodWindow.startDate;
+      const e = activePeriodWindow.endDate;
+      return campaigns.filter(c => {
+        const cs = String(c.start_date || '').slice(0, 10);
+        const ce = String(c.end_date || c.start_date || '').slice(0, 10);
+        return cs <= e && ce >= s;
+      });
+    }
+    return campaigns.filter(c =>
       String(c.start_date || '').startsWith(selectedMonth) ||
       String(c.end_date || '').startsWith(selectedMonth)
-    ),
-    [campaigns, selectedMonth]
-  );
+    );
+  }, [campaigns, selectedMonth, periodMode, activePeriodWindow.startDate, activePeriodWindow.endDate]);
 
   const filteredExpenses = useMemo(() => {
     const q = expSearch.trim().toLowerCase();
@@ -1332,6 +1363,11 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           periodMode={periodMode}
           onChangePeriodMode={setPeriodMode}
           cutoffWindow={cutoffWindow}
+          cutoffOffset={cutoffOffset}
+          onChangeCutoffOffset={setCutoffOffset}
+          customRange={customRange}
+          onChangeCustomRange={setCustomRange}
+          activePeriodWindow={activePeriodWindow}
           selectedMonth={selectedMonth}
           usdRate={usdRate}
           eurRate={eurRate}

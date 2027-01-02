@@ -11,7 +11,7 @@ import {
   WEEKDAYS,
   RATE_POLICIES,
   PAYMENT_METHODS_OPTIONS,
-  computeCutoffWindow,
+  previewUpcomingCutoffs,
   getCutoffFrequencyLabel
 } from '../services/agencyBusinessModels';
 
@@ -104,7 +104,7 @@ export default function AgencyBusinessModelSettings({
   const sampleBase = modelConfig.fiscal_model === 'gross_freight' ? sampleFee : sampleAgency;
   const sampleIva = Number((sampleBase * 0.16).toFixed(2));
 
-  const cutoffPreview = computeCutoffWindow(modelConfig);
+  const upcomingCutoffs = previewUpcomingCutoffs(modelConfig, undefined, 3);
   const fmtBs = (v) => `Bs. ${(Number(v) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
@@ -359,6 +359,86 @@ export default function AgencyBusinessModelSettings({
               </>
             )}
 
+            {modelConfig.cutoff_frequency === 'every_n_days' && (
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {[7, 14, 15, 21, 30].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => patch({ cutoff_interval_days: n })}
+                      className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${
+                        Number(modelConfig.cutoff_interval_days) === n
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : `${sub} ${muted}`
+                      }`}
+                    >
+                      Cada {n} días
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label>
+                    <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Días por corte (1–90)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="90"
+                      value={modelConfig.cutoff_interval_days ?? 15}
+                      onChange={e => patch({ cutoff_interval_days: Math.min(90, Math.max(1, Number(e.target.value) || 15)) })}
+                      className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                    />
+                  </label>
+                  <label>
+                    <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Fecha de inicio del 1er corte</span>
+                    <input
+                      type="date"
+                      value={modelConfig.cutoff_anchor_date || ''}
+                      onChange={e => patch({ cutoff_anchor_date: e.target.value })}
+                      className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {modelConfig.cutoff_frequency === 'monthly' && (
+              <label className="sm:col-span-2">
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Día de inicio del corte mensual (1 = mes calendario)</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="28"
+                  value={modelConfig.monthly_cutoff_day ?? 1}
+                  onChange={e => patch({ monthly_cutoff_day: Math.min(28, Math.max(1, Number(e.target.value) || 1)) })}
+                  className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                />
+              </label>
+            )}
+
+            {modelConfig.cutoff_frequency === 'custom' && (
+              <>
+                <label>
+                  <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Fecha Desde</span>
+                  <input
+                    type="date"
+                    value={modelConfig.custom_start_date || ''}
+                    onChange={e => patch({ custom_start_date: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                  />
+                </label>
+                <label>
+                  <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Fecha Hasta</span>
+                  <input
+                    type="date"
+                    value={modelConfig.custom_end_date || ''}
+                    onChange={e => patch({ custom_end_date: e.target.value })}
+                    className={`w-full px-3 py-2 rounded-xl border font-mono ${input}`}
+                  />
+                </label>
+              </>
+            )}
+
             {modelConfig.cutoff_frequency === 'daily' && (
               <label>
                 <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Hora de Cierre Diario</span>
@@ -395,9 +475,19 @@ export default function AgencyBusinessModelSettings({
             </label>
           </div>
 
-          <div className={`border rounded-xl px-3 py-2 text-[11px] font-semibold ${sub}`}>
-            <span className="text-amber-600 font-bold">Próximo corte calculado:</span>{' '}
-            <span className="font-mono">{cutoffPreview.label}</span>
+          <div className={`border rounded-xl p-3 space-y-1.5 text-[11px] ${sub}`}>
+            <div className="font-bold text-amber-600 uppercase text-[10px] tracking-wider">
+              Próximos 3 cortes calculados (sin huecos ni duplicados)
+            </div>
+            {upcomingCutoffs.map((c, idx) => (
+              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                <span className="font-bold">
+                  {idx === 0 ? 'Actual:' : idx === 1 ? 'Siguiente:' : 'Luego:'}{' '}
+                  {c.startDate} → {c.endDate}
+                </span>
+                <span className={muted}>Pago est.: {c.payDate}</span>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -628,3 +718,4 @@ export default function AgencyBusinessModelSettings({
     </div>
   );
 }
+
