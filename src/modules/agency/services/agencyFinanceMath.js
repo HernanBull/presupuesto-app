@@ -234,13 +234,18 @@ export function computeMonthlyFinanceMetrics({
   simAvgFee = 2,
   simDriverPct = 70,
   taxConfig = DEFAULT_TAX_CONFIG,
+  tripTotals = null,
   selectedMonth = getVzlaDateKey().slice(0, 7),
   todayKey = getVzlaDateKey()
 }) {
   const cfg = normalizeTaxConfig(taxConfig);
-  const grossFreightUsd = deliveredOrders.reduce((acc, o) => acc + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
+  const grossFreightUsd = tripTotals
+    ? Number(tripTotals.grossFreightUsd) || 0
+    : deliveredOrders.reduce((acc, o) => acc + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
   const effectiveAgencyPct = Math.max(0, Math.min(100, Number(agencyPct) || 0));
-  const agencyFreightIncomeUsd = grossFreightUsd * (effectiveAgencyPct / 100);
+  const agencyFreightIncomeUsd = tripTotals
+    ? Number(tripTotals.agencyShareUsd) || 0
+    : grossFreightUsd * (effectiveAgencyPct / 100);
 
   const fleetOpsExpensesUsd = monthExpenses
     .filter(x => ['flota', 'mantenimiento'].includes(getCategoryMeta(x.category).group))
@@ -272,15 +277,24 @@ export function computeMonthlyFinanceMetrics({
       .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
 
   // IVA Crédito Fiscal: proviene de gastos operativos con factura fiscal (sin duplicar gasto)
-  // más cualquier fila no-seniat_iva que documente IVA pagado.
   const creditInvoiceRows = monthExpenses.filter(
     x => x.has_fiscal_invoice && x.fiscal_invoice && Number(x.fiscal_invoice.iva_usd) > 0 && x.category !== 'seniat_iva'
   );
   const ivaCreditUsd = creditInvoiceRows.reduce((a, x) => a + (Number(x.fiscal_invoice?.iva_usd) || 0), 0);
 
-  // IVA Débito Fiscal (solo si la agencia activó provisión automática y no está "no_inscrito")
+  // Base imponible unificada: Modelo A (solo comisión) o Modelo B (flete completo 100%)
   const activeAutoIva = cfg.auto_iva_enabled && cfg.taxpayer_type !== 'no_inscrito' && cfg.iva_rate > 0;
-  const ivaDebitUsd = activeAutoIva ? agencyFreightIncomeUsd * (cfg.iva_rate / 100) : 0;
+  const fallbackTaxableSubjectUsd = cfg.billing_model === 'gross_freight' ? grossFreightUsd : agencyFreightIncomeUsd;
+  const fallbackBaseUsd = activeAutoIva && cfg.fee_includes_iva
+    ? fallbackTaxableSubjectUsd / (1 + cfg.iva_rate / 100)
+    : fallbackTaxableSubjectUsd;
+  const fallbackIvaUsd = activeAutoIva
+    ? (cfg.fee_includes_iva ? fallbackTaxableSubjectUsd - fallbackBaseUsd : fallbackBaseUsd * (cfg.iva_rate / 100))
+    : 0;
+
+  // Fuente única de verdad: si viene tripTotals del Folio Contable, usamos los valores exactos por viaje
+  const taxableBaseUsd = tripTotals ? Number(tripTotals.baseUsd) || 0 : Number(fallbackBaseUsd.toFixed(2));
+  const ivaDebitUsd = tripTotals ? Number(tripTotals.ivaUsd) || 0 : Number(fallbackIvaUsd.toFixed(2));
   const ivaNetPayableUsd = Math.max(0, ivaDebitUsd - ivaCreditUsd);
   const ivaCreditCarryUsd = Math.max(0, ivaCreditUsd - ivaDebitUsd);
 
@@ -290,11 +304,18 @@ export function computeMonthlyFinanceMetrics({
   const recordedIslr = paidByCat('seniat_islr');
   const recordedMunicipal = paidByCat('impuesto_municipal');
 
-  const igtfEstimatedUsd = cfg.auto_igtf_enabled && cfg.taxpayer_type !== 'no_inscrito'
-    ? agencyFreightIncomeUsd * (cfg.igtf_fx_share_pct / 100) * 0.03
-    : 0;
-  const islrEstimatedUsd = cfg.auto_islr_enabled ? agencyFreightIncomeUsd * (cfg.islr_pct / 100) : 0;
-  const municipalEstimatedUsd = cfg.auto_municipal_enabled ? agencyFreightIncomeUsd * (cfg.municipal_pct / 100) : 0;
+  const igtfEstimatedUsd = tripTotals
+    ? Number(tripTotals.igtfUsd) || 0
+    : (cfg.auto_igtf_enabled && cfg.taxpayer_type !== 'no_inscrito'
+      ? (fallbackBaseUsd + fallbackIvaUsd) * (cfg.igtf_fx_share_pct / 100) * 0.03
+      : 0);
+  const islrRetentionTotalUsd = tripTotals
+    ? Number(tripTotals.islrRetentionUsd) || 0
+    : (cfg.apply_islr_retention ? fallbackBaseUsd * (cfg.islr_retention_pct / 100) : 0);
+  const islrEstimatedUsd = cfg.auto_islr_enabled ? taxableBaseUsd * (cfg.islr_pct / 100) : 0;
+  const municipalEstimatedUsd = tripTotals
+    ? Number(tripTotals.municipalUsd) || 0
+    : (cfg.auto_municipal_enabled ? fallbackBaseUsd * (cfg.municipal_pct / 100) : 0);
 
   const remainingIvaProvisionUsd = Math.max(0, ivaNetPayableUsd - recordedIva);
   const remainingIgtfProvisionUsd = Math.max(0, igtfEstimatedUsd - recordedIgtf);
@@ -315,7 +336,7 @@ export function computeMonthlyFinanceMetrics({
 
   // Retenciones documentadas en facturas de gastos / planillas
   const retencionesIvaUsd = monthExpenses.reduce((a, x) => a + (Number(x.fiscal_invoice?.retencion_iva_usd) || 0), 0);
-  const retencionesIslrUsd = monthExpenses.reduce((a, x) => a + (Number(x.fiscal_invoice?.retencion_islr_usd) || 0), 0);
+  const retencionesIslrUsd = monthExpenses.reduce((a, x) => a + (Number(x.fiscal_invoice?.retencion_islr_usd) || 0), 0) + islrRetentionTotalUsd;
   const igtfInvoicesUsd = monthExpenses.reduce((a, x) => a + (Number(x.fiscal_invoice?.igtf_usd) || 0), 0);
 
   // Punto de equilibrio (usa el simulador)

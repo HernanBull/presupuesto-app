@@ -3949,25 +3949,44 @@ async function handleGerenciaFormulaReport(chatId: string, superuser: any, supab
     .gte('date', startIso)
     .lte('date', endIso);
 
+  const wh = agency.working_hours || {};
+  const er = wh.exchange_rates || {};
+  const bm = wh.business_model || {};
+  const driverPct = Number.isFinite(Number(bm.driver_pct)) ? Math.min(95, Math.max(10, Number(bm.driver_pct))) : 75;
+  const agencyPct = 100 - driverPct;
+  const isGrossModel = bm.fiscal_model === 'gross_freight';
   const delivered = (ordData || []).filter((o: any) => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered');
   const fallbackFee = Number(agency.moto_base_fee || agency.base_fee || 2.0);
   const grossFreight = delivered.reduce((a: number, o: any) => a + (Number((o.shipping_info as any)?.cost || fallbackFee)), 0);
-  const agencyIncome = grossFreight * 0.25;
+  const agencyIncome = grossFreight * (agencyPct / 100);
 
-  const wh = agency.working_hours || {};
-  const er = wh.exchange_rates || {};
   const usdRate = Number(er.bcv_usd) || 0;
   const eurRate = Number(er.bcv_eur) || 0;
   const fin = wh.finance || {};
-  const expenses = (Array.isArray(fin.expenses) ? fin.expenses : []).filter((x: any) => String(x.date || '').startsWith(monthPrefix));
+  const taxCfg = fin.tax_config || {};
+  const expensesAll = (Array.isArray(fin.expenses) ? fin.expenses : []).filter((x: any) => String(x.date || '').startsWith(monthPrefix));
+  const fiscalCats = new Set(['seniat_iva', 'seniat_islr', 'seniat_igtf', 'seniat_retenciones', 'impuesto_municipal', 'parafiscales', 'honorarios_contables', 'tasas_timbres_seniat', 'impuestos', 'seniat', 'iva']);
+  const fiscalExpenses = expensesAll.filter((x: any) => fiscalCats.has(x.category));
+  const opExpenses = expensesAll.filter((x: any) => !fiscalCats.has(x.category));
   const campaigns = (Array.isArray(fin.campaigns) ? fin.campaigns : []).filter((c: any) => String(c.start_date || '').startsWith(monthPrefix));
-  const expSum = expenses.reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const expSum = opExpenses.reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const fiscalDirectSum = fiscalExpenses.reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const taxableBase = isGrossModel ? grossFreight : agencyIncome;
+  const ivaRate = Number(taxCfg.iva_rate ?? 16);
+  const ivaDebitEst = taxCfg.auto_iva_enabled && taxCfg.taxpayer_type !== 'no_inscrito' && ivaRate > 0
+    ? (taxCfg.fee_includes_iva !== false ? taxableBase - taxableBase / (1 + ivaRate / 100) : taxableBase * (ivaRate / 100))
+    : 0;
+  const ivaCredit = expensesAll.reduce((a: number, x: any) => a + (x.has_fiscal_invoice && x.category !== 'seniat_iva' ? Number(x.fiscal_invoice?.iva_usd || 0) : 0), 0);
+  const ivaNetEst = Math.max(0, ivaDebitEst - ivaCredit);
+  const paidIva = fiscalExpenses.filter((x: any) => x.category === 'seniat_iva').reduce((a: number, x: any) => a + (Number(x.amount_usd) || 0), 0);
+  const fiscalTotal = fiscalDirectSum + Math.max(0, ivaNetEst - paidIva);
   const campSum = campaigns.reduce((a: number, c: any) => a + (Number(c.budget_usd) || 0), 0);
-  const totalOut = expSum + campSum;
+  const totalOut = expSum + fiscalTotal + campSum;
   const net = agencyIncome - totalOut;
-  const breakEven = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * 0.25)) : 0;
+  const breakEven = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * (agencyPct / 100))) : 0;
 
-  const msg = `🧮 <b>FÓRMULA DE NEGOCIO — ${agency.name}</b>\n📅 Mes: <code>${monthPrefix}</code>\n━━━━━━━━━━━━━━━━━━\n✅ <b>Carreras entregadas:</b> ${delivered.length}\n💰 <b>Ingreso agencia (est. 25%):</b> $${agencyIncome.toFixed(2)} USD\n🧾 <b>Gastos + Imprevistos:</b> $${expSum.toFixed(2)} USD (${expenses.length} reg.)\n📣 <b>Publicidad:</b> $${campSum.toFixed(2)} USD (${campaigns.length} camp.)\n━━━━━━━━━━━━━━━━━━\n📊 <b>Utilidad Neta Real:</b> <b>$${net.toFixed(2)} USD</b>${usdRate > 0 ? ` (Bs. ${(net * usdRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })})` : ''}\n🎯 <b>Punto de Equilibrio:</b> ${breakEven} carreras${delivered.length >= breakEven ? ' ✅ ¡Superado!' : ` (faltan ${breakEven - delivered.length})`}\n${usdRate > 0 || eurRate > 0 ? `💱 BCV: Bs. ${usdRate.toFixed(2)} · EUR: Bs. ${eurRate.toFixed(2)}\n` : ''}\n<i>Usa /gasto [monto] [usd|eur|bs] [detalle] para registrar un nuevo gasto.</i>`;
+  const fiscalLine = fiscalTotal > 0 ? `🏛️ <b>Impuestos / SENIAT (${isGrossModel ? 'Mod. B' : 'Mod. A'}):</b> $${fiscalTotal.toFixed(2)} USD\n` : '';
+  const msg = `🧮 <b>FÓRMULA DE NEGOCIO — ${agency.name}</b>\n📅 Mes: <code>${monthPrefix}</code>\n━━━━━━━━━━━━━━━━━━\n✅ <b>Carreras entregadas:</b> ${delivered.length}\n💰 <b>Ingreso agencia (${agencyPct}%):</b> $${agencyIncome.toFixed(2)} USD\n🧾 <b>Gastos + Imprevistos:</b> $${expSum.toFixed(2)} USD (${opExpenses.length} reg.)\n${fiscalLine}📣 <b>Publicidad:</b> $${campSum.toFixed(2)} USD (${campaigns.length} camp.)\n━━━━━━━━━━━━━━━━━━\n📊 <b>Utilidad Neta Real:</b> <b>$${net.toFixed(2)} USD</b>${usdRate > 0 ? ` (Bs. ${(net * usdRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })})` : ''}\n🎯 <b>Punto de Equilibrio:</b> ${breakEven} carreras${delivered.length >= breakEven ? ' ✅ ¡Superado!' : ` (faltan ${breakEven - delivered.length})`}\n${usdRate > 0 || eurRate > 0 ? `💱 BCV: Bs. ${usdRate.toFixed(2)} · EUR: Bs. ${eurRate.toFixed(2)}\n` : ''}\n<i>Usa /gasto [monto] [usd|eur|bs] [detalle] para registrar un nuevo gasto.</i>`;
 
   await sendMessageToChat(chatId, msg, SUPERUSER_KEYBOARD);
   return new Response("OK", { headers: corsHeaders });

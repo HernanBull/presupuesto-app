@@ -178,6 +178,9 @@ export default function AgencyFiscalSeniatTab({
               <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
                 <Landmark size={17} className="text-teal-600" /> Control Fiscal Venezuela &amp; SENIAT
               </h2>
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-blue-500/10 text-blue-600 border-blue-500/30">
+                {taxConfig.billing_model === 'gross_freight' ? 'Modelo B · Flete 100%' : 'Modelo A · Comisión'}
+              </span>
               <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${dueBadgeCls}`}>
                 {due.state === 'paid' ? <CheckCircle2 size={11} /> : due.state === 'overdue' ? <AlertTriangle size={11} /> : <Clock size={11} />}
                 {due.label}

@@ -253,20 +253,36 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
 
   const toEur = (usd) => (usdRate > 0 && eurRate > 0 ? ((Number(usd) || 0) * usdRate) / eurRate : 0);
 
-  const persistFinance = async (nextExpenses, nextCampaigns, nextTaxConfig = taxConfig, successMsg = null) => {
+  const persistFinance = async (
+    nextExpenses,
+    nextCampaigns,
+    nextTaxConfig = effectiveTaxConfig,
+    successMsg = null,
+    syncBusinessFiscalModel = false
+  ) => {
     if (!agency?.id) return false;
     setSaving(true);
     try {
+      const normalizedTax = normalizeTaxConfig(nextTaxConfig);
       const prevFin = agency?.working_hours?.finance || {};
-      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+      const prevBm = agency?.working_hours?.business_model;
+      const patch = {
         finance: {
           ...prevFin,
           expenses: nextExpenses,
           campaigns: nextCampaigns,
-          tax_config: normalizeTaxConfig(nextTaxConfig),
+          tax_config: normalizedTax,
           updated_at: new Date().toISOString()
         }
-      });
+      };
+      if (syncBusinessFiscalModel || prevBm?.fiscal_model) {
+        patch.business_model = {
+          ...normalizeBusinessModelConfig(prevBm),
+          fiscal_model: normalizedTax.billing_model,
+          updated_at: new Date().toISOString()
+        };
+      }
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, patch);
       if (onAgencyUpdated) onAgencyUpdated(updated);
       if (successMsg) toast.success(successMsg);
       return true;
@@ -281,7 +297,13 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const handleSaveTaxConfig = async (nextCfg) => {
     const normalized = normalizeTaxConfig(nextCfg);
     setTaxConfig(normalized);
-    await persistFinance(expenses, campaigns, normalized, 'Perfil fiscal Venezuela / SENIAT actualizado.');
+    await persistFinance(
+      expenses,
+      campaigns,
+      normalized,
+      `Perfil fiscal actualizado (${normalized.billing_model === 'gross_freight' ? 'Modelo B · Flete 100%' : 'Modelo A · Comisión'}).`,
+      true
+    );
   };
 
   const handleAddExpense = async (e) => {
@@ -437,7 +459,22 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     bs: filteredExpenses.reduce((a, x) => a + (Number(x.amount_bs) || 0), 0)
   }), [filteredExpenses]);
 
-  // Motor consolidado de métricas (con anti-doble conteo IVA / SENIAT)
+  // Fuente única de verdad: primero el libro por viaje entregado (respeta Modelo A/B, BCV sellada, IGTF FX e ISLR)
+  const tripLedger = useMemo(
+    () => buildTripLedgerEntries({
+      deliveredOrders,
+      wsMap,
+      wsRifMap,
+      fallbackFee,
+      agencyPct: activeAgencyPct,
+      usdRate,
+      taxConfig: effectiveTaxConfig,
+      selectedMonth
+    }),
+    [deliveredOrders, wsMap, wsRifMap, fallbackFee, activeAgencyPct, usdRate, effectiveTaxConfig, selectedMonth]
+  );
+
+  // Motor consolidado de métricas (alimentado directamente desde tripLedger.totals — cero desfase entre pestañas)
   const financeTotals = useMemo(() => computeMonthlyFinanceMetrics({
     deliveredOrders,
     monthExpenses,
@@ -446,10 +483,11 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     agencyPct: activeAgencyPct,
     simAvgFee,
     simDriverPct,
-    taxConfig,
+    taxConfig: effectiveTaxConfig,
+    tripTotals: tripLedger.totals,
     selectedMonth,
     todayKey
-  }), [deliveredOrders, monthExpenses, monthCampaigns, fallbackFee, activeAgencyPct, simAvgFee, simDriverPct, taxConfig, selectedMonth, todayKey]);
+  }), [deliveredOrders, monthExpenses, monthCampaigns, fallbackFee, activeAgencyPct, simAvgFee, simDriverPct, effectiveTaxConfig, tripLedger.totals, selectedMonth, todayKey]);
 
   // Campañas con ROI, CAC, Lift %
   const { campaignsWithRoi, baselineOrdersPerDay, overallRoiPct, overallCacUsd } = useMemo(
@@ -492,21 +530,6 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       fiscalProvisionsRemainingUsd: financeTotals.fiscalProvisionsRemainingUsd
     }),
     [monthExpenses, monthCampaigns, financeTotals.fiscalProvisionsRemainingUsd]
-  );
-
-  // Folio Contable automático por viaje entregado, resumen por comercio y partida doble
-  const tripLedger = useMemo(
-    () => buildTripLedgerEntries({
-      deliveredOrders,
-      wsMap,
-      wsRifMap,
-      fallbackFee,
-      agencyPct: activeAgencyPct,
-      usdRate,
-      taxConfig: effectiveTaxConfig,
-      selectedMonth
-    }),
-    [deliveredOrders, wsMap, wsRifMap, fallbackFee, activeAgencyPct, usdRate, effectiveTaxConfig, selectedMonth]
   );
 
   const merchantSummary = useMemo(
