@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   BookOpen, Printer, Download, Store, Scale, Receipt, Search,
   CheckCircle2, AlertTriangle, Radio, FileCheck2, Landmark, Copy, Calendar,
-  ChevronLeft, ChevronRight, Settings
+  ChevronLeft, ChevronRight, Settings, ShieldCheck
 } from 'lucide-react';
+import AgencyLegalExportModal from './AgencyLegalExportModal';
 import toast from 'react-hot-toast';
 import { exportReportToCsv } from '../services/agencyService';
 import { getCategoryMeta, TAXPAYER_TYPES, fmtUsd, fmtBs } from '../services/agencyFinanceMath';
@@ -61,6 +62,7 @@ export default function AgencyAccountingFolioTab({
   const [merchantFilter, setMerchantFilter] = useState('all');
   const [payFilter, setPayFilter] = useState('all'); // 'all' | 'fx' | 'local'
   const [search, setSearch] = useState('');
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
 
   const folioNumberStr = String(taxConfig.folio_start_number || 1).padStart(3, '0');
   const displayPeriodLabel = activePeriodWindow?.label || `Mes ${selectedMonth}`;
@@ -414,6 +416,13 @@ export default function AgencyAccountingFolioTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLegalModalOpen(true)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-teal-500 ${sub}`}
+            >
+              <ShieldCheck size={14} className="text-teal-600" /> Expediente Legal
+            </button>
             <button
               type="button"
               onClick={handleExportAccountingCsv}
@@ -936,6 +945,14 @@ export default function AgencyAccountingFolioTab({
           <b>Aviso legal:</b> Este folio es un libro auxiliar contable y pre-cierre fiscal listo para tu Contador Público (Ley del IVA / Regl. Art. 19, Decreto 1.808, IGTF y LOCAPTEM). No sustituye factura fiscal, máquina fiscal ni imprenta digital autorizada por el SENIAT (Providencia SNAT/2026/00093).
         </p>
       </div>
+
+      <AgencyLegalExportModal
+        open={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        agency={agency}
+        selectedMonth={selectedMonth}
+        isDark={isDark}
+      />
     </div>
   );
 }

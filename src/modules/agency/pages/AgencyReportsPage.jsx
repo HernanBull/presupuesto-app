@@ -3,8 +3,9 @@ import { useOutletContext } from 'react-router-dom';
 import {
   BarChart3, Download, Copy, Check, RefreshCw, Loader2,
   TrendingUp, DollarSign, Users, Store, FileText, MessageCircle,
-  Search, Bike, Car, CheckCircle2, Lock, Save
+  Search, Bike, Car, CheckCircle2, Lock, Save, ShieldCheck
 } from 'lucide-react';
+import AgencyLegalExportModal from '../components/AgencyLegalExportModal';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
   CartesianGrid, PieChart, Pie, Cell, Legend
@@ -43,6 +44,7 @@ export default function AgencyReportsPage({ onAgencyUpdated }) {
   const [subTab, setSubTab] = useState('drivers'); // 'drivers' | 'merchants' | 'ledger'
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [savingRates, setSavingRates] = useState(false);
 
   const initialRates = useMemo(() => getAgencyRatesConfig(agency), [agency?.working_hours?.exchange_rates]);
@@ -388,6 +390,14 @@ export default function AgencyReportsPage({ onAgencyUpdated }) {
           >
             {copiedKey === 'closure' ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
             <span>Copiar Cierre</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalModalOpen(true)}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:border-teal-500 ${card}`}
+          >
+            <ShieldCheck size={14} className="text-teal-600" />
+            <span>Expediente Legal</span>
           </button>
           <button
             type="button"
@@ -818,6 +828,14 @@ export default function AgencyReportsPage({ onAgencyUpdated }) {
           )}
         </div>
       </div>
+
+      <AgencyLegalExportModal
+        open={legalModalOpen}
+        onClose={() => setLegalModalOpen(false)}
+        agency={agency}
+        selectedMonth={getVzlaDateKey().slice(0, 7)}
+        isDark={isDark}
+      />
     </div>
   );
 }
