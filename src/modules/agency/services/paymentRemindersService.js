@@ -93,6 +93,7 @@ export const DEFAULT_PAYMENT_REMINDERS_CONFIG = {
   templates: { ...DEFAULT_REMINDER_TEMPLATES },
   merchant_contacts: {}, // { [workspaceId]: { whatsapp, email, telegram_chat_id, opt_in: true, paused: false, note } }
   paid_cutoffs: {}, // { [`${workspaceId}__${startDate}_${endDate}`]: { paid_at, amount_usd } }
+  incoming_payments: [], // pagos reportados desde el panel del comerciante hacia esta agencia
   reminder_log: [], // últimas 250 notificaciones enviadas (anti-duplicado)
   updated_at: null
 };
@@ -114,6 +115,7 @@ export function normalizePaymentRemindersConfig(raw) {
     },
     merchant_contacts: src.merchant_contacts && typeof src.merchant_contacts === 'object' ? src.merchant_contacts : {},
     paid_cutoffs: src.paid_cutoffs && typeof src.paid_cutoffs === 'object' ? src.paid_cutoffs : {},
+    incoming_payments: Array.isArray(src.incoming_payments) ? src.incoming_payments.slice(0, 200) : [],
     reminder_log: Array.isArray(src.reminder_log) ? src.reminder_log.slice(0, 250) : []
   };
 }
@@ -226,3 +228,64 @@ export async function sendMerchantReminderViaEdge(payload) {
   }
   return data;
 }
+
+/**
+ * Registra un pago reportado por el comerciante directamente en la bandeja de su agencia afiliada.
+ * Lee el estado fresco de working_hours para no sobrescribir otros ajustes concurrentes.
+ */
+export async function submitMerchantAgencyPayment({
+  agencyId,
+  workspaceId,
+  merchantName,
+  cutoffKey,
+  cutoffLabel,
+  method,
+  bankOrigin,
+  reference,
+  amountUsd,
+  amountBs,
+  paymentDate,
+  note = ''
+}) {
+  if (!agencyId) throw new Error('Tu comercio aún no tiene una agencia de delivery afiliada.');
+  const { data: ag, error: readErr } = await supabase
+    .from('delivery_agencies')
+    .select('id, working_hours')
+    .eq('id', agencyId)
+    .single();
+  if (readErr || !ag) throw readErr || new Error('Agencia no encontrada.');
+
+  const prevWH = ag.working_hours && typeof ag.working_hours === 'object' ? ag.working_hours : {};
+  const prevPR = normalizePaymentRemindersConfig(prevWH.payment_reminders);
+  const newEntry = {
+    id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    workspace_id: workspaceId,
+    merchant_name: merchantName || 'Comercio',
+    cutoff_key: cutoffKey || '',
+    cutoff_label: cutoffLabel || '',
+    method: method || 'Pago Móvil',
+    bank_origin: bankOrigin || '',
+    reference: String(reference || '').trim(),
+    amount_usd: Number(amountUsd) || 0,
+    amount_bs: Number(amountBs) || 0,
+    payment_date: paymentDate || new Date().toISOString().slice(0, 10),
+    note: String(note || '').trim(),
+    status: 'pending', // 'pending' | 'approved' | 'rejected'
+    reject_reason: '',
+    created_at: new Date().toISOString()
+  };
+
+  const nextPR = {
+    ...prevPR,
+    incoming_payments: [newEntry, ...prevPR.incoming_payments].slice(0, 200),
+    updated_at: new Date().toISOString()
+  };
+
+  const { error: updErr } = await supabase
+    .from('delivery_agencies')
+    .update({ working_hours: { ...prevWH, payment_reminders: nextPR } })
+    .eq('id', agencyId);
+  if (updErr) throw updErr;
+  return newEntry;
+}
+

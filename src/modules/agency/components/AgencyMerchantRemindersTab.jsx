@@ -308,6 +308,37 @@ export default function AgencyMerchantRemindersTab({ agency, onAgencyUpdated, is
     }
   };
 
+  const handleApproveIncomingPayment = async (pay) => {
+    const nextIncoming = (config.incoming_payments || []).map(p =>
+      p.id === pay.id ? { ...p, status: 'approved', reviewed_at: new Date().toISOString() } : p
+    );
+    const nextPaid = { ...config.paid_cutoffs };
+    if (pay.cutoff_key) {
+      nextPaid[pay.cutoff_key] = {
+        paid_at: new Date().toISOString(),
+        amount_usd: Number(pay.amount_usd) || 0,
+        reference: pay.reference || ''
+      };
+    }
+    await persistConfig(
+      { ...config, incoming_payments: nextIncoming, paid_cutoffs: nextPaid },
+      `✓ Pago de ${pay.merchant_name} aprobado y corte marcado como Pagado.`
+    );
+  };
+
+  const handleRejectIncomingPayment = async (pay) => {
+    const reason = window.prompt('Motivo del rechazo (opcional, visible para el comercio):', '') || '';
+    const nextIncoming = (config.incoming_payments || []).map(p =>
+      p.id === pay.id ? { ...p, status: 'rejected', reject_reason: reason.trim(), reviewed_at: new Date().toISOString() } : p
+    );
+    await persistConfig(
+      { ...config, incoming_payments: nextIncoming },
+      `Pago de ${pay.merchant_name} marcado como rechazado.`
+    );
+  };
+
+  const pendingIncomingCount = (config.incoming_payments || []).filter(p => p.status === 'pending').length;
+
   const previewText = useMemo(() => {
     const first = queueRows[0];
     return renderReminderTemplate(config.templates[activeTemplate], {
@@ -369,6 +400,71 @@ export default function AgencyMerchantRemindersTab({ agency, onAgencyUpdated, is
           </button>
         </div>
       </div>
+
+      {/* 0. Bandeja de Pagos Reportados por Comercios desde su panel Facturación */}
+      {(config.incoming_payments || []).length > 0 && (
+        <div className={`border-2 border-blue-500/35 rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+              <CreditCard size={16} className="text-blue-500" />
+              Pagos Reportados por Comercios ({pendingIncomingCount} pendiente{pendingIncomingCount === 1 ? '' : 's'})
+            </h3>
+            <span className={`text-[11px] ${muted}`}>Capturados automáticamente desde Facturación del comercio</span>
+          </div>
+          <div className="space-y-2">
+            {(config.incoming_payments || []).slice(0, 15).map(pay => (
+              <div key={pay.id} className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${sub}`}>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-black">{pay.merchant_name}</span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${
+                      pay.status === 'approved'
+                        ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
+                        : pay.status === 'rejected'
+                          ? 'bg-orange-500/15 text-orange-600 border-orange-500/30'
+                          : 'bg-amber-500/15 text-amber-600 border-amber-500/30'
+                    }`}>
+                      {pay.status === 'approved' ? 'Aprobado' : pay.status === 'rejected' ? 'Rechazado' : 'Pendiente'}
+                    </span>
+                  </div>
+                  <p className={`text-[11px] font-mono ${muted}`}>
+                    {pay.method} · Ref. <b>{pay.reference || '—'}</b> · {pay.bank_origin} · {pay.payment_date}
+                  </p>
+                  <p className={`text-[10px] ${muted}`}>
+                    {pay.cutoff_label}{pay.note ? ` · ${pay.note}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right font-mono mr-1">
+                    <div className="font-black text-emerald-600">{fmtUsd(pay.amount_usd)}</div>
+                    {pay.amount_bs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(pay.amount_bs)}</div>}
+                  </div>
+                  {pay.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleApproveIncomingPayment(pay)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                      >
+                        Aprobar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleRejectIncomingPayment(pay)}
+                        className={`px-2.5 py-1.5 rounded-lg border font-bold text-[11px] text-orange-600 hover:bg-orange-500/10 cursor-pointer ${card}`}
+                      >
+                        Rechazar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 1. Cola de Cobro del Corte Actual */}
       <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
@@ -718,3 +814,4 @@ export default function AgencyMerchantRemindersTab({ agency, onAgencyUpdated, is
     </div>
   );
 }
+

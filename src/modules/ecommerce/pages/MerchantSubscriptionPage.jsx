@@ -2,18 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   ArrowLeft, Check, Copy, CreditCard, 
-  Building2, Hash, CheckCircle2, Upload, Image, X, FileText, Bike, Package
+  Building2, Hash, CheckCircle2, Upload, Image, X, FileText, Bike, Package, Truck
 } from 'lucide-react';
 import { supabase } from '../../../supabaseClient';
 import toast from 'react-hot-toast';
 import MerchantMototaxiPayouts from '../components/MerchantMototaxiPayouts';
+import MerchantAgencyPaymentCard from '../components/MerchantAgencyPaymentCard';
 
 const COMMISSION_PER_ORDER_USD = 0.20;
 
 export default function MerchantSubscriptionPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'mototaxis' ? 'mototaxis' : 'billing';
+  const tabParamInit = searchParams.get('tab');
+  const initialTab = tabParamInit === 'mototaxis' ? 'mototaxis' : tabParamInit === 'agency' ? 'agency' : 'billing';
   const [activeTab, setActiveTab] = useState(initialTab);
 
   const [bcvRate, setBcvRate] = useState(888.89);
@@ -48,7 +50,7 @@ export default function MerchantSubscriptionPage() {
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam === 'mototaxis' || tabParam === 'billing') {
+    if (tabParam === 'mototaxis' || tabParam === 'billing' || tabParam === 'agency') {
       setActiveTab(tabParam);
     }
   }, [searchParams]);
@@ -329,6 +331,21 @@ export default function MerchantSubscriptionPage() {
             <Bike size={14} />
             <span>Liquidación Motorizados</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('agency');
+              setSearchParams({ tab: 'agency' });
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeTab === 'agency'
+                ? 'bg-white dark:bg-zinc-900 text-blue-600 shadow-xs'
+                : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900'
+            }`}
+          >
+            <Truck size={14} />
+            <span>Pago a mi Agencia</span>
+          </button>
         </div>
       </div>
 
@@ -336,6 +353,8 @@ export default function MerchantSubscriptionPage() {
 
         {activeTab === 'mototaxis' ? (
           <MerchantMototaxiPayouts bcvRate={bcvRate} />
+        ) : activeTab === 'agency' ? (
+          <MerchantAgencyPaymentCard fallbackBcvRate={bcvRate} />
         ) : (
         <>
         {/* Encabezado Principal: Facturación por Pedido Entregado (Entrada Gratis) */}

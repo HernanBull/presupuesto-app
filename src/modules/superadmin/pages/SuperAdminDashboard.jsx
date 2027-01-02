@@ -149,14 +149,15 @@ export default function SuperAdminDashboard({ superKey }) {
 
   // Billing Tab State
   const [billingSearch, setBillingSearch] = useState('');
-  const [billingFilter, setBillingFilter] = useState('all'); // 'all' | 'excess' | 'normal'
+  const [billingFilter, setBillingFilter] = useState('all'); // 'all' | 'billed' | 'empty'
+  const [billingMonth, setBillingMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [selectedBillingStore, setSelectedBillingStore] = useState(null);
   const [isBillingModalOpen, setIsBillingModalOpen] = useState(false);
 
   useEffect(() => {
     fetchData();
     setSearchTerm('');
-  }, [activeTab]);
+  }, [activeTab, billingMonth]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -484,28 +485,28 @@ export default function SuperAdminDashboard({ superKey }) {
         const { data: driversData } = await supabase.from('delivery_drivers').select('*');
         setDrivers(driversData || []);
       } else if (activeTab === 'billing') {
-        // 1. Obtener comercios activos
-        const { data: activeWorkspaces } = await supabase
+        // 1. Obtener TODOS los bodegones / comercios registrados (sin ocultar ninguno)
+        const { data: allWorkspaces } = await supabase
           .from('workspaces')
-          .select('id, name, store_slug, config, created_at')
-          .eq('status', 'Activo');
+          .select('id, name, store_slug, status, config, created_at')
+          .order('name');
         
-        const now = new Date();
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-        const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59).toISOString();
+        const [by, bm] = (billingMonth || new Date().toISOString().slice(0, 7)).split('-').map(Number);
+        const lastDay = new Date(Date.UTC(by, bm, 0)).getUTCDate();
+        const ym = `${by}-${String(bm).padStart(2, '0')}`;
+        const startOfMonth = new Date(`${ym}-01T00:00:00-04:00`).toISOString();
+        const endOfMonth = new Date(`${ym}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
 
-        // 2. Obtener pedidos con estado 'Entregado' en el mes actual (columna Entregado de la gestión de pedidos)
+        // 2. Pedidos entregados del mes seleccionado ($0.20 USD planos por CADA pedido)
         const { data: deliveredOrders } = await supabase
           .from('ecommerce_orders_v2')
-          .select('id, workspace_id, total, items, date, customer, status')
+          .select('id, workspace_id, date, customer, status')
           .eq('status', 'Entregado')
           .gte('date', startOfMonth)
           .lte('date', endOfMonth)
           .order('date', { ascending: false });
 
         const orderCounts = {};
-        const orderVolumes = {};
-        const orderUnitsMap = {};
         const ordersByStore = {};
 
         if (deliveredOrders) {
@@ -513,35 +514,18 @@ export default function SuperAdminDashboard({ superKey }) {
             const wsId = o.workspace_id || 'unknown';
             if (!orderCounts[wsId]) {
               orderCounts[wsId] = 0;
-              orderVolumes[wsId] = 0;
-              orderUnitsMap[wsId] = 0;
               ordersByStore[wsId] = [];
             }
             orderCounts[wsId]++;
-            orderVolumes[wsId] += Number(o.total || 0);
             ordersByStore[wsId].push(o);
-
-            if (o.items) {
-              try {
-                const parsed = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
-                if (Array.isArray(parsed)) {
-                  parsed.forEach(it => {
-                    orderUnitsMap[wsId] += Number(it.quantity || 1);
-                  });
-                }
-              } catch(e) {}
-            }
           });
         }
 
-        const billingList = (activeWorkspaces || []).map(w => {
+        const COMMISSION_PER_ORDER = 0.20;
+        const billingList = (allWorkspaces || []).map(w => {
           const count = orderCounts[w.id] || 0;
-          const volume = orderVolumes[w.id] || 0;
-          const units = orderUnitsMap[w.id] || 0;
           const storeOrders = ordersByStore[w.id] || [];
-          const limit = 500; // 500 pedidos incluidos por mes en el plan
-          const excess = Math.max(0, count - limit);
-          const totalTariff = excess * 0.10; // $0.10 USD por pedido adicional
+          const totalTariff = Number((count * COMMISSION_PER_ORDER).toFixed(2));
           
           let email = '-';
           let phone = '-';
@@ -549,24 +533,21 @@ export default function SuperAdminDashboard({ superKey }) {
             const config = safeParseConfig(w.config);
             email = config.adminEmail || config.contact?.email || config.email || '-';
             phone = config.contactPhone || config.phone || config.contact?.phone || '-';
-          } catch(e) {}
+          } catch {}
           
           return {
             ...w,
             deliveredCount: count,
-            deliveredVolume: volume,
-            deliveredUnits: units,
             ordersList: storeOrders,
-            limit,
-            excess,
+            unitRate: COMMISSION_PER_ORDER,
             totalTariff,
             email,
             phone
           };
         });
 
-        // Ordenar: primero las que tienen exceso o mayor cantidad de pedidos entregados
-        billingList.sort((a, b) => b.excess - a.excess || b.deliveredCount - a.deliveredCount);
+        // Ordenar: primero los bodegones con mayor monto a facturar
+        billingList.sort((a, b) => b.totalTariff - a.totalTariff || b.deliveredCount - a.deliveredCount || String(a.name).localeCompare(String(b.name)));
         setBillingData(billingList);
       }
     } catch (e) {
@@ -2417,18 +2398,24 @@ export default function SuperAdminDashboard({ superKey }) {
             </div>
           ) : activeTab === 'billing' ? (
             <div className="flex flex-col h-full space-y-6">
-              {/* Cabecera y Contexto de Facturación */}
+              {/* Cabecera de Facturación Plana ($0.20 / pedido entregado) */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
                 <div>
                   <h2 className="text-base font-black text-slate-950 uppercase tracking-wider flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
-                    Facturación y Consumo Mensual por Bodega
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
+                    Facturación Mensual por Bodegón ($0.20 / Pedido)
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Conteo exacto de pedidos entregados en vitrina virtual (columna 'Entregado' del Kanban). Base: 500 pedidos incluidos + $0.10 por exceso.
+                    Sin límite inicial de 500 ni cálculo de GMV: cobro plano de <b>$0.20 USD</b> por cada pedido entregado.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="month"
+                    value={billingMonth}
+                    onChange={(e) => setBillingMonth(e.target.value)}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
+                  />
                   <button
                     onClick={fetchData}
                     className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -2439,24 +2426,24 @@ export default function SuperAdminDashboard({ superKey }) {
                   <button
                     onClick={() => {
                       const csvRows = [
-                        ['Bodega', 'Slug', 'Email', 'Telefono', 'Pedidos Entregados', 'Limite Plan', 'Exceso', 'Tarifa Exceso ($0.10)', 'Ventas Vitrina ($)'],
+                        ['Bodegon', 'Slug', 'Estado_Tienda', 'Email', 'Telefono', 'Mes', 'Pedidos_Entregados', 'Tarifa_Unit_USD', 'Total_Facturar_USD'],
                         ...billingData.map(b => [
                           `"${b.name}"`,
                           `"${b.store_slug || ''}"`,
+                          `"${b.status || ''}"`,
                           `"${b.email}"`,
                           `"${b.phone}"`,
+                          billingMonth,
                           b.deliveredCount,
-                          b.limit,
-                          b.excess,
-                          b.totalTariff.toFixed(2),
-                          b.deliveredVolume.toFixed(2)
+                          '0.20',
+                          b.totalTariff.toFixed(2)
                         ])
                       ];
-                      const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.map(e => e.join(',')).join('\n');
+                      const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + csvRows.map(e => e.join(';')).join('\n');
                       const encodedUri = encodeURI(csvContent);
                       const link = document.createElement('a');
                       link.setAttribute('href', encodedUri);
-                      link.setAttribute('download', `Facturacion_Consumo_Bodegas_${new Date().toISOString().slice(0, 10)}.csv`);
+                      link.setAttribute('download', `Facturacion_AxonMarket_${billingMonth}.csv`);
                       document.body.appendChild(link);
                       link.click();
                       document.body.removeChild(link);
@@ -2469,35 +2456,32 @@ export default function SuperAdminDashboard({ superKey }) {
                 </div>
               </div>
 
-              {/* KPIs de Facturación del Mes */}
+              {/* 4 KPIs de Facturación del Mes (sin GMV ni 500 gratis) */}
               {(() => {
                 const totalStores = billingData.length;
                 const totalDelivered = billingData.reduce((acc, b) => acc + (b.deliveredCount || 0), 0);
-                const totalVitrinaSales = billingData.reduce((acc, b) => acc + (b.deliveredVolume || 0), 0);
-                const excessStores = billingData.filter(b => b.excess > 0).length;
-                const totalTariffPayable = billingData.reduce((acc, b) => acc + (b.totalTariff || 0), 0);
+                const storesWithOrders = billingData.filter(b => b.deliveredCount > 0).length;
+                const totalToBillUsd = billingData.reduce((acc, b) => acc + (b.totalTariff || 0), 0);
 
                 return (
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Bodegas Activas</p>
+                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Bodegones / Comercios</p>
                       <p className="text-2xl font-mono font-black text-slate-900">{totalStores}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{storesWithOrders} con pedidos</p>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Pedidos Entregados (Mes)</p>
+                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Pedidos Entregados ({billingMonth})</p>
                       <p className="text-2xl font-mono font-black text-blue-600">{totalDelivered}</p>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Ventas Vitrina (GMV)</p>
-                      <p className="text-2xl font-mono font-black text-emerald-600">${totalVitrinaSales.toFixed(2)}</p>
+                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Tarifa por Pedido</p>
+                      <p className="text-2xl font-mono font-black text-slate-900">$0.20</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Desde el 1er pedido</p>
                     </div>
-                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center shadow-xs">
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Bodegas con Exceso (&gt;500)</p>
-                      <p className={`text-2xl font-mono font-black ${excessStores > 0 ? 'text-amber-600' : 'text-slate-900'}`}>{excessStores}</p>
-                    </div>
-                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-center shadow-xs col-span-2 md:col-span-1">
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Total Tarifa Exceso</p>
-                      <p className="text-2xl font-mono font-black text-rose-600">${totalTariffPayable.toFixed(2)}</p>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center shadow-xs">
+                      <p className="text-[10px] font-black text-emerald-700 uppercase tracking-widest mb-1">Total a Facturar (AxonMarket)</p>
+                      <p className="text-2xl font-mono font-black text-emerald-700">${totalToBillUsd.toFixed(2)}</p>
                     </div>
                   </div>
                 );
@@ -2511,39 +2495,39 @@ export default function SuperAdminDashboard({ superKey }) {
                     type="text"
                     value={billingSearch}
                     onChange={(e) => setBillingSearch(e.target.value)}
-                    placeholder="Buscar bodega por nombre, slug o ID..."
-                    className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                    placeholder="Buscar bodegón por nombre, slug o ID..."
+                    className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                   />
                 </div>
                 <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto">
                   <button
                     onClick={() => setBillingFilter('all')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                      billingFilter === 'all' ? 'bg-amber-500 text-slate-950 shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      billingFilter === 'all' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Todas ({billingData.length})
+                    Todos ({billingData.length})
                   </button>
                   <button
-                    onClick={() => setBillingFilter('excess')}
+                    onClick={() => setBillingFilter('billed')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                      billingFilter === 'excess' ? 'bg-rose-500 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      billingFilter === 'billed' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Con Exceso ({billingData.filter(b => b.excess > 0).length})
+                    Por Facturar ({billingData.filter(b => b.deliveredCount > 0).length})
                   </button>
                   <button
-                    onClick={() => setBillingFilter('normal')}
+                    onClick={() => setBillingFilter('empty')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                      billingFilter === 'normal' ? 'bg-emerald-500 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      billingFilter === 'empty' ? 'bg-slate-800 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Dentro del Plan ({billingData.filter(b => b.excess === 0).length})
+                    Sin Pedidos ({billingData.filter(b => b.deliveredCount === 0).length})
                   </button>
                 </div>
               </div>
 
-              {/* Tabla de Facturación por Bodega */}
+              {/* Tabla de Facturación por Bodegón */}
               {(() => {
                 const filtered = billingData.filter(b => {
                   const q = billingSearch.toLowerCase().trim();
@@ -2552,16 +2536,16 @@ export default function SuperAdminDashboard({ superKey }) {
                     (b.store_slug && b.store_slug.toLowerCase().includes(q)) || 
                     b.id.toLowerCase().includes(q);
                   if (!matchSearch) return false;
-                  if (billingFilter === 'excess') return b.excess > 0;
-                  if (billingFilter === 'normal') return b.excess === 0;
+                  if (billingFilter === 'billed') return b.deliveredCount > 0;
+                  if (billingFilter === 'empty') return b.deliveredCount === 0;
                   return true;
                 });
 
                 if (filtered.length === 0) {
                   return (
                     <div className="py-14 text-center bg-slate-50 border border-slate-200 rounded-2xl">
-                      <p className="font-bold text-slate-800 text-sm">No se encontraron bodegas con los criterios seleccionados</p>
-                      <p className="text-xs text-slate-500 mt-1">Prueba cambiando los términos de búsqueda o filtros.</p>
+                      <p className="font-bold text-slate-800 text-sm">No se encontraron bodegones con los criterios seleccionados</p>
+                      <p className="text-xs text-slate-500 mt-1">Prueba cambiando el mes, búsqueda o filtros.</p>
                     </div>
                   );
                 }
@@ -2571,71 +2555,48 @@ export default function SuperAdminDashboard({ superKey }) {
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50/70">
-                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Bodega / Comercio</th>
-                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-right">Ventas Vitrina</th>
-                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-center">Pedidos Entregados (Kanban)</th>
-                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-center">Exceso Facturable</th>
-                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-right">Tarifa Exceso</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500">Bodegón / Comercio</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-center">Pedidos Entregados</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-center">Tarifa Unit.</th>
+                          <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-right">Total a Facturar</th>
                           <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-center">Estado</th>
                           <th className="py-3.5 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 text-right">Acciones</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {filtered.map(store => {
-                          const percent = Math.min(100, Math.round((store.deliveredCount / store.limit) * 100));
-                          const hasExcess = store.excess > 0;
-
+                          const hasBill = store.deliveredCount > 0;
                           return (
                             <tr key={store.id} className="hover:bg-slate-50/80 transition-colors">
                               <td className="py-4 px-4">
-                                <p className="font-black text-slate-900 text-sm">{store.name}</p>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-black text-slate-900 text-sm">{store.name}</p>
+                                  {store.status && store.status !== 'Activo' && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{store.status}</span>
+                                  )}
+                                </div>
                                 <p className="text-[11px] text-slate-500 font-mono">slug: /{store.store_slug || 'n-a'} · ID: {store.id.slice(0, 8)}...</p>
                                 <p className="text-[10px] text-slate-400 mt-0.5">{store.email}</p>
                               </td>
-                              <td className="py-4 px-4 text-right font-mono font-bold text-slate-900 text-sm">
-                                ${store.deliveredVolume.toFixed(2)}
+                              <td className="py-4 px-4 text-center font-mono font-black text-blue-600 text-sm">
+                                {store.deliveredCount} entregado(s)
                               </td>
-                              <td className="py-4 px-4 text-center min-w-[180px]">
-                                <div className="flex items-center justify-between text-xs font-bold mb-1">
-                                  <span className={hasExcess ? 'text-rose-600 font-black' : 'text-slate-800'}>
-                                    {store.deliveredCount} entregados
-                                  </span>
-                                  <span className="text-slate-400 text-[11px]">de {store.limit} inc.</span>
-                                </div>
-                                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                                  <div 
-                                    className={`h-full rounded-full transition-all duration-300 ${
-                                      hasExcess ? 'bg-gradient-to-r from-amber-500 to-rose-500' : 'bg-emerald-500'
-                                    }`}
-                                    style={{ width: `${percent}%` }}
-                                  />
-                                </div>
+                              <td className="py-4 px-4 text-center font-mono text-xs font-bold text-slate-600">
+                                $0.20 USD
+                              </td>
+                              <td className="py-4 px-4 text-right font-mono font-black text-base">
+                                <span className={hasBill ? 'text-emerald-700' : 'text-slate-400'}>
+                                  ${store.totalTariff.toFixed(2)} USD
+                                </span>
                               </td>
                               <td className="py-4 px-4 text-center">
-                                {hasExcess ? (
-                                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-rose-50 text-rose-700 border border-rose-200">
-                                    +{store.excess} pedidos
+                                {hasBill ? (
+                                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-300">
+                                    Por Facturar
                                   </span>
                                 ) : (
-                                  <span className="text-xs text-slate-400 font-bold">0 (Dentro del plan)</span>
-                                )}
-                              </td>
-                              <td className="py-4 px-4 text-right font-mono font-black text-sm">
-                                {hasExcess ? (
-                                  <span className="text-rose-600">${store.totalTariff.toFixed(2)}</span>
-                                ) : (
-                                  <span className="text-slate-400">$0.00</span>
-                                )}
-                                <span className="block text-[9px] text-slate-400 font-normal">($0.10 / ped)</span>
-                              </td>
-                              <td className="py-4 px-4 text-center">
-                                {hasExcess ? (
-                                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-300">
-                                    Exceso Facturable
-                                  </span>
-                                ) : (
-                                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    Al Día
+                                  <span className="px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                                    Sin Pedidos
                                   </span>
                                 )}
                               </td>
@@ -2647,18 +2608,18 @@ export default function SuperAdminDashboard({ superKey }) {
                                       setIsBillingModalOpen(true);
                                     }}
                                     className="p-2 rounded-xl text-slate-600 hover:text-slate-950 hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer"
-                                    title="Ver pedidos entregados este mes"
+                                    title="Ver pedidos entregados del mes"
                                   >
                                     <Eye size={16} />
                                   </button>
                                   <button
                                     onClick={() => {
-                                      const text = `📋 Resumen de Facturación AxonMarket\nBodega: ${store.name}\nPedidos Entregados en Vitrina: ${store.deliveredCount}\nLímite Incluido: ${store.limit}\nExceso de Pedidos: ${store.excess}\nTarifa a Pagar ($0.10/ped): $${store.totalTariff.toFixed(2)} USD\nVentas Realizadas en Vitrina: $${store.deliveredVolume.toFixed(2)} USD`;
+                                      const text = `Resumen de Facturación AxonMarket\nBodegón: ${store.name}\nMes: ${billingMonth}\nPedidos Entregados: ${store.deliveredCount}\nTarifa: $0.20 USD por pedido\nTotal a Facturar: $${store.totalTariff.toFixed(2)} USD`;
                                       navigator.clipboard.writeText(text);
                                       alert('Resumen copiado al portapapeles listo para enviar por WhatsApp');
                                     }}
-                                    className="p-2 rounded-xl text-slate-600 hover:text-amber-600 hover:bg-amber-50 text-xs font-bold transition-colors cursor-pointer"
-                                    title="Copiar desglose para WhatsApp"
+                                    className="p-2 rounded-xl text-slate-600 hover:text-emerald-600 hover:bg-emerald-50 text-xs font-bold transition-colors cursor-pointer"
+                                    title="Copiar cobro para WhatsApp"
                                   >
                                     <Copy size={16} />
                                   </button>
@@ -2673,7 +2634,7 @@ export default function SuperAdminDashboard({ superKey }) {
                 );
               })()}
 
-              {/* Modal de Detalle de Pedidos Entregados de la Bodega */}
+              {/* Modal de Detalle de Pedidos Entregados (sin GMV) */}
               {isBillingModalOpen && selectedBillingStore && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
                   <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
@@ -2683,7 +2644,7 @@ export default function SuperAdminDashboard({ superKey }) {
                           Pedidos Entregados — {selectedBillingStore.name}
                         </h3>
                         <p className="text-xs text-slate-500">
-                          Total: {selectedBillingStore.deliveredCount} pedidos entregados (${selectedBillingStore.deliveredVolume.toFixed(2)} GMV)
+                          {billingMonth} · {selectedBillingStore.deliveredCount} pedidos × $0.20 = <strong className="text-emerald-700">${selectedBillingStore.totalTariff.toFixed(2)} USD</strong>
                         </p>
                       </div>
                       <button
@@ -2696,29 +2657,34 @@ export default function SuperAdminDashboard({ superKey }) {
 
                     <div className="overflow-y-auto flex-1 divide-y divide-slate-100 pr-1">
                       {selectedBillingStore.ordersList.length === 0 ? (
-                        <p className="py-8 text-center text-slate-500 text-xs">No hay pedidos registrados en estado 'Entregado' para esta tienda en el mes actual.</p>
+                        <p className="py-8 text-center text-slate-500 text-xs">No hay pedidos entregados en {billingMonth} para este bodegón.</p>
                       ) : (
-                        selectedBillingStore.ordersList.map(order => (
-                          <div key={order.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                            <div>
-                              <p className="font-bold text-slate-900">{order.customer || 'Cliente Mostrador'}</p>
-                              <p className="text-[10px] text-slate-400 font-mono">{new Date(order.date).toLocaleString()} · ID: {order.id.slice(0, 8)}</p>
+                        selectedBillingStore.ordersList.map(order => {
+                          const custName = typeof order.customer === 'object' && order.customer !== null
+                            ? (order.customer.name || 'Cliente')
+                            : (order.customer || 'Cliente Mostrador');
+                          return (
+                            <div key={order.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                              <div>
+                                <p className="font-bold text-slate-900">{custName}</p>
+                                <p className="text-[10px] text-slate-400 font-mono">{new Date(order.date).toLocaleString()} · ID: {String(order.id).slice(0, 12)}</p>
+                              </div>
+                              <div className="text-right">
+                                <p className="font-mono font-black text-emerald-700">$0.20 USD</p>
+                                <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">
+                                  Entregado
+                                </span>
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <p className="font-mono font-black text-slate-900">${Number(order.total || 0).toFixed(2)}</p>
-                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">
-                                Entregado
-                              </span>
-                            </div>
-                          </div>
-                        ))
+                          );
+                        })
                       )}
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                       <div>
-                        <span className="text-slate-500">Tarifa por exceso: </span>
-                        <strong className={selectedBillingStore.excess > 0 ? 'text-rose-600 font-black' : 'text-emerald-600'}>
+                        <span className="text-slate-500">Total a facturar ({selectedBillingStore.deliveredCount} × $0.20): </span>
+                        <strong className="text-emerald-700 font-black font-mono">
                           ${selectedBillingStore.totalTariff.toFixed(2)} USD
                         </strong>
                       </div>
