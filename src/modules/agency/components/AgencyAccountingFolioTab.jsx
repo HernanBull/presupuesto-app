@@ -828,23 +828,32 @@ export default function AgencyAccountingFolioTab({
                         <div className={`text-[10px] ${muted}`}>{fmtBs(m.netCollectBs)}</div>
                       </td>
                       <td className={`${tdCls} text-center`}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const txt = formatMerchantCutoffStatement({
-                              agencyName: entityName,
-                              merchant: m,
-                              cutoffLabel: displayPeriodLabel,
-                              usdRate
-                            });
-                            navigator.clipboard?.writeText(txt);
-                            toast.success(`Estado de cuenta de ${m.merchantName} copiado para WhatsApp/Telegram.`);
-                          }}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${sub} hover:border-emerald-500`}
-                          title="Copiar estado de cuenta para enviar por WhatsApp o Telegram"
-                        >
-                          <Copy size={11} /> Copiar
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const txt = formatMerchantCutoffStatement({
+                                agencyName: entityName,
+                                merchant: m,
+                                cutoffLabel: displayPeriodLabel,
+                                usdRate
+                              });
+                              navigator.clipboard?.writeText(txt);
+                              toast.success(`Estado de cuenta de ${m.merchantName} copiado para WhatsApp/Telegram.`);
+                            }}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${sub} hover:border-emerald-500`}
+                            title="Copiar estado de cuenta para enviar por WhatsApp o Telegram"
+                          >
+                            <Copy size={11} /> Copiar
+                          </button>
+                          <Link
+                            to="/agencia/comunicacion"
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 ${sub} hover:border-blue-400`}
+                            title="Ir a Canal de Comunicación → Recordatorios a Comercios"
+                          >
+                            Avisar
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );

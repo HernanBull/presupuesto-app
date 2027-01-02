@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   MessageSquare, Send, Copy, Check, Loader2, Users,
-  Clock, Save, Radio, DollarSign, ShieldCheck, UserPlus, Trash2, MessageCircle
+  Clock, Save, Radio, DollarSign, ShieldCheck, UserPlus, Trash2, MessageCircle, BellRing
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import AgencyMerchantRemindersTab from '../components/AgencyMerchantRemindersTab';
 import {
   fetchAgencyReportOrders,
   fetchAgencyDrivers,
@@ -28,6 +29,7 @@ const CONTACT_ROLES = [
 export default function AgencyCommunicationPage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
   const todayKey = getVzlaDateKey();
+  const [commTab, setCommTab] = useState('telegram'); // 'telegram' | 'reminders'
   const [selectedMonth, setSelectedMonth] = useState(todayKey.slice(0, 7));
 
   const [orders, setOrders] = useState([]);
@@ -390,6 +392,36 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
         </div>
       </div>
 
+      {/* Pestañas: Flota & Telegram | Recordatorios a Comercios */}
+      <div className={`border rounded-2xl p-1.5 inline-flex flex-wrap gap-1 ${card}`}>
+        <button
+          type="button"
+          onClick={() => setCommTab('telegram')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            commTab === 'telegram' ? 'bg-[#2F81F7] text-white' : muted
+          }`}
+        >
+          <MessageSquare size={14} /> <span>Flota &amp; Reportes (Telegram)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCommTab('reminders')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            commTab === 'reminders' ? 'bg-emerald-600 text-white' : muted
+          }`}
+        >
+          <BellRing size={14} /> <span>Recordatorios a Comercios</span>
+        </button>
+      </div>
+
+      {commTab === 'reminders' ? (
+        <AgencyMerchantRemindersTab
+          agency={agency}
+          onAgencyUpdated={onAgencyUpdated}
+          isDark={isDark}
+        />
+      ) : (
+      <>
       {/* Aviso tasas activas */}
       <div className={`border rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${sub}`}>
         <span className="flex items-center gap-1.5 font-semibold">
@@ -786,6 +818,8 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
