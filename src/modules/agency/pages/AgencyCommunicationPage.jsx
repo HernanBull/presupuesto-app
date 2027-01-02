@@ -138,12 +138,14 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
       .filter(x => String(x.date || '').startsWith(selectedMonth));
     const campaigns = (Array.isArray(agency?.working_hours?.finance?.campaigns) ? agency.working_hours.finance.campaigns : [])
       .filter(c => String(c.start_date || '').startsWith(selectedMonth) || String(c.end_date || '').startsWith(selectedMonth));
-    const expSum = expenses.reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
+    const fiscalCats = new Set(['seniat_iva', 'seniat_islr', 'seniat_igtf', 'seniat_retenciones', 'impuesto_municipal', 'parafiscales', 'honorarios_contables', 'tasas_timbres_seniat', 'impuestos', 'seniat', 'iva']);
+    const fiscalSum = expenses.filter(x => fiscalCats.has(x.category)).reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
+    const expSum = expenses.filter(x => !fiscalCats.has(x.category)).reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
     const campSum = campaigns.reduce((a, c) => a + (Number(c.budget_usd) || 0), 0);
-    const totalOut = expSum + campSum;
+    const totalOut = expSum + fiscalSum + campSum;
     const netUsd = agencyIncome - totalOut;
     const breakEvenTrips = totalOut > 0 ? Math.ceil(totalOut / Math.max(0.05, fallbackFee * (agencyPct / 100))) : 0;
-    return { deliveredCount: delivered.length, grossFreight, agencyIncome, expSum, campSum, netUsd, breakEvenTrips, latestCampaign: campaigns[0] || null };
+    return { deliveredCount: delivered.length, grossFreight, agencyIncome, expSum, fiscalSum, campSum, netUsd, breakEvenTrips, latestCampaign: campaigns[0] || null };
   }, [orders, agency, selectedMonth, agencyPct, fallbackFee]);
 
   const applyTemplate = (tplId) => {
@@ -159,6 +161,7 @@ export default function AgencyCommunicationPage({ onAgencyUpdated }) {
         `✅ Carreras entregadas: <b>${summary.deliveredCount}</b>\n` +
         `💰 Ingreso agencia (${agencyPct}%): <b>$${summary.agencyIncome.toFixed(2)}</b>\n` +
         `🧾 Gastos + Imprevistos: <b>$${summary.expSum.toFixed(2)}</b>\n` +
+        (summary.fiscalSum > 0 ? `🏛️ Impuestos / SENIAT: <b>$${summary.fiscalSum.toFixed(2)}</b>\n` : '') +
         `📣 Publicidad: <b>$${summary.campSum.toFixed(2)}</b>\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `📈 <b>Utilidad Neta Real: $${summary.netUsd.toFixed(2)} USD</b>${usdRate > 0 ? ` (${fmtBs(summary.netUsd * usdRate)})` : ''}\n` +

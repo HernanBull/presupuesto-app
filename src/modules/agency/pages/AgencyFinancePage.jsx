@@ -1,15 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Calculator, Megaphone, Receipt, Plus, Trash2, Download,
-  Loader2, TrendingUp, AlertTriangle, Shirt, Briefcase, HeartPulse,
-  Wrench, FileWarning, Sparkles, DollarSign, Save, Search, Fuel, ShieldAlert, Building2, Gift,
-  Bot
+  Loader2, Sparkles, DollarSign, Save, Search, Bot, Landmark,
+  ChevronDown, FileSpreadsheet, RotateCcw, CheckCircle2, Clock, AlertTriangle
 } from 'lucide-react';
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
-  CartesianGrid, PieChart, Pie, Cell, Legend
-} from 'recharts';
 import toast from 'react-hot-toast';
 import {
   fetchAgencyReportOrders,
@@ -17,80 +12,43 @@ import {
   fetchLiveExchangeRates,
   getAgencyRatesConfig,
   getVzlaDateKey,
-  extractDeliveryFee,
   saveAgencyWorkingHoursPatch,
   exportReportToCsv
 } from '../services/agencyService';
-
-const EXPENSE_GROUPS = [
-  { id: 'flota', label: 'Flota y Dotación' },
-  { id: 'mantenimiento', label: 'Combustible y Taller' },
-  { id: 'salud_legal', label: 'Salud, Accidentes y Legal' },
-  { id: 'marketing', label: 'Publicidad y Mercadeo' },
-  { id: 'admin', label: 'Administración e Imprevistos' }
-];
-
-const EXPENSE_CATEGORIES = [
-  // Flota y Dotación
-  { id: 'uniformes', group: 'flota', label: 'Uniformes (franelas / camisas / pantalones)', color: '#2563EB', icon: Shirt },
-  { id: 'gorras_impermeables', group: 'flota', label: 'Gorras, impermeables y botas', color: '#3B82F6', icon: Shirt },
-  { id: 'bolsos_termicos', group: 'flota', label: 'Bolsos térmicos / mochilas', color: '#0EA5E9', icon: Briefcase },
-  { id: 'cajas_canastas', group: 'flota', label: 'Cajas, parrillas y sujetadores', color: '#0284C7', icon: Briefcase },
-  { id: 'cascos_seguridad', group: 'flota', label: 'Cascos, chalecos y guantes', color: '#1D4ED8', icon: ShieldAlert },
-  // Combustible y Taller
-  { id: 'gasolina', group: 'mantenimiento', label: 'Gasolina / combustible', color: '#10B981', icon: Fuel },
-  { id: 'aceite_lubricantes', group: 'mantenimiento', label: 'Aceite, filtros y lubricantes', color: '#059669', icon: Wrench },
-  { id: 'cauchos_frenos', group: 'mantenimiento', label: 'Cauchos, tripas y frenos', color: '#047857', icon: Wrench },
-  { id: 'taller_repuestos', group: 'mantenimiento', label: 'Taller mecánico y repuestos', color: '#0D9488', icon: Wrench },
-  { id: 'auxilio_grua', group: 'mantenimiento', label: 'Auxilio vial / remolque / grúa', color: '#0F766E', icon: AlertTriangle },
-  // Salud, Accidentes y Legal
-  { id: 'medicina', group: 'salud_legal', label: 'Medicina y farmacia', color: '#EA580C', icon: HeartPulse },
-  { id: 'accidentes', group: 'salud_legal', label: 'Accidentes / clínicas / emergencias', color: '#C2410C', icon: HeartPulse },
-  { id: 'multas', group: 'salud_legal', label: 'Multas de tránsito / sanciones', color: '#D97706', icon: FileWarning },
-  { id: 'rcv_permisos', group: 'salud_legal', label: 'RCV, seguros y permisos legales', color: '#B45309', icon: FileWarning },
-  { id: 'robos_perdidas', group: 'salud_legal', label: 'Robos, pérdidas o daños de paquete', color: '#9A3412', icon: ShieldAlert },
-  // Publicidad y Mercadeo
-  { id: 'publicidad_digital', group: 'marketing', label: 'Publicidad digital (IG / TikTok / Ads)', color: '#8B5CF6', icon: Megaphone },
-  { id: 'imprenta_volantes', group: 'marketing', label: 'Volantes, flyers y pendones', color: '#7C3AED', icon: Megaphone },
-  { id: 'diseno_contenido', group: 'marketing', label: 'Diseño gráfico, fotos y videos', color: '#6D28D9', icon: Sparkles },
-  { id: 'promos_alianzas', group: 'marketing', label: 'Promociones, influencers y envíos gratis', color: '#9333EA', icon: Gift },
-  // Administración e Imprevistos
-  { id: 'sueldos_bonos', group: 'admin', label: 'Bonos, incentivos y adelantos', color: '#475569', icon: DollarSign },
-  { id: 'sede_servicios', group: 'admin', label: 'Alquiler, internet, teléfono y servicios', color: '#334155', icon: Building2 },
-  { id: 'comisiones_banco', group: 'admin', label: 'Comisiones bancarias / Pago Móvil', color: '#64748B', icon: Receipt },
-  { id: 'otros', group: 'admin', label: 'Otros gastos imprevistos', color: '#64748B', icon: Receipt }
-];
-
-// Compatibilidad con registros anteriores
-const LEGACY_CATEGORY_MAP = {
-  equipos: EXPENSE_CATEGORIES.find(c => c.id === 'bolsos_termicos'),
-  salud: EXPENSE_CATEGORIES.find(c => c.id === 'medicina'),
-  mantenimiento: EXPENSE_CATEGORIES.find(c => c.id === 'taller_repuestos'),
-  publicidad: EXPENSE_CATEGORIES.find(c => c.id === 'publicidad_digital')
-};
-
-const getCategoryMeta = (catId) =>
-  EXPENSE_CATEGORIES.find(c => c.id === catId) ||
-  LEGACY_CATEGORY_MAP[catId] ||
-  EXPENSE_CATEGORIES[EXPENSE_CATEGORIES.length - 1];
-
-const AD_CHANNELS = [
-  'Instagram / Reels',
-  'TikTok',
-  'WhatsApp Status / Difusión',
-  'Volantes / Calle',
-  'Radio / Local',
-  'Promo Envío Gratis',
-  'Alianza / Influencer'
-];
+import {
+  EXPENSE_GROUPS,
+  EXPENSE_CATEGORIES,
+  AD_CHANNELS,
+  getCategoryMeta,
+  normalizeTaxConfig,
+  computeFiscalBreakdown,
+  computeMonthlyFinanceMetrics,
+  computeCampaignsWithRoi,
+  buildBreakEvenCurve,
+  buildDailyTrendSeries,
+  buildExpensesByGroupSeries,
+  fmtUsd,
+  fmtBs,
+  fmtEur
+} from '../services/agencyFinanceMath';
+import {
+  ProfitLossBalanceChart,
+  BreakEvenCurveChart,
+  DailyTrendChart,
+  ExpensesDonutPanel,
+  MarketingRoiCharts
+} from '../components/AgencyFinanceCharts';
+import AgencyFiscalSeniatTab from '../components/AgencyFiscalSeniatTab';
 
 export default function AgencyFinancePage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
-  const [tab, setTab] = useState('formula'); // 'formula' | 'marketing' | 'expenses'
+  const [tab, setTab] = useState('formula'); // 'formula' | 'marketing' | 'expenses' | 'fiscal'
   const [saving, setSaving] = useState(false);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [orders, setOrders] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef(null);
 
   const initialRates = useMemo(() => getAgencyRatesConfig(agency), [agency?.working_hours?.exchange_rates]);
   const [usdRate, setUsdRate] = useState(initialRates.bcv_usd || 0);
@@ -106,6 +64,9 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const [campaigns, setCampaigns] = useState(() =>
     Array.isArray(agency?.working_hours?.finance?.campaigns) ? agency.working_hours.finance.campaigns : []
   );
+  const [taxConfig, setTaxConfig] = useState(() =>
+    normalizeTaxConfig(agency?.working_hours?.finance?.tax_config)
+  );
 
   // Filtros avanzados del historial de gastos
   const [groupFilter, setGroupFilter] = useState('all');
@@ -113,6 +74,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const [driverFilter, setDriverFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [expSearch, setExpSearch] = useState('');
+
   const [expDraft, setExpDraft] = useState({
     date: todayKey,
     category: 'uniformes',
@@ -121,8 +83,14 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     amount: '',
     currency: 'USD',
     status: 'pagado',
-    notes: ''
+    notes: '',
+    has_fiscal_invoice: false,
+    rif: '',
+    invoice_number: '',
+    control_number: '',
+    iva_rate: 16
   });
+
   const [campDraft, setCampDraft] = useState({
     name: '',
     channel: AD_CHANNELS[0],
@@ -133,9 +101,9 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     notes: ''
   });
 
-  // Simulador rápido de punto de equilibrio
+  // Simulador de punto de equilibrio y vista previa de margen agencia
   const splitStorageKey = `agency_driver_pct_${agency?.id || 'default'}`;
-  const defaultDriverPct = (() => {
+  const defaultDriverPct = useMemo(() => {
     try {
       const raw = localStorage.getItem(splitStorageKey);
       if (raw !== null && raw !== '') {
@@ -144,9 +112,12 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       }
     } catch {}
     return 75;
-  })();
+  }, [splitStorageKey]);
+
   const [simAvgFee, setSimAvgFee] = useState(String(agency?.moto_base_fee || 2.5));
   const [simDriverPct, setSimDriverPct] = useState(defaultDriverPct);
+  const isSimulatingSplit = simDriverPct !== defaultDriverPct;
+  const activeAgencyPct = 100 - simDriverPct;
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
   const sub = isDark ? 'bg-[#1C2128] border-[#30363D]' : 'bg-[#F3F4F6] border-[#D0D7DE]';
@@ -154,11 +125,20 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     ? 'bg-[#0D1117] border-[#30363D] text-[#E6EDF3] placeholder-[#768390] focus:border-[#2F81F7]'
     : 'bg-[#F6F8FA] border-[#D0D7DE] text-[#1F2328] placeholder-[#6E7781] focus:border-[#0969DA]';
   const muted = isDark ? 'text-[#9DA7B3]' : 'text-[#59636E]';
-  const chartText = isDark ? '#9DA7B3' : '#59636E';
-  const chartGrid = isDark ? '#262C36' : '#E5E9F0';
 
   const fallbackFee = Number(agency?.moto_base_fee || agency?.base_fee || 2.0);
-  const agencyPct = 100 - defaultDriverPct;
+
+  // Cerrar menú de exportación al hacer clic fuera
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onOutside = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     if (!agency?.id) return;
@@ -187,7 +167,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     loadData();
   }, [agency?.id, selectedMonth]);
 
-  const toUsdAndBs = (amount, currency) => {
+  const toUsdAndBs = useCallback((amount, currency) => {
     const val = Number(amount) || 0;
     const u = Number(usdRate) || 0;
     const e = Number(eurRate) || 0;
@@ -199,13 +179,12 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       return { amountUsd: u > 0 && bs > 0 ? bs / u : val, amountBs: bs, rateUsed: e };
     }
     return { amountUsd: val, amountBs: u > 0 ? val * u : 0, rateUsed: u };
-  };
+  }, [usdRate, eurRate]);
 
-  const fmtBs = (v) => `Bs. ${(Number(v) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const toEur = (usd) => (usdRate > 0 && eurRate > 0 ? ((Number(usd) || 0) * usdRate) / eurRate : 0);
 
-  const persistFinance = async (nextExpenses, nextCampaigns, successMsg = null) => {
-    if (!agency?.id) return;
+  const persistFinance = async (nextExpenses, nextCampaigns, nextTaxConfig = taxConfig, successMsg = null) => {
+    if (!agency?.id) return false;
     setSaving(true);
     try {
       const prevFin = agency?.working_hours?.finance || {};
@@ -214,16 +193,25 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           ...prevFin,
           expenses: nextExpenses,
           campaigns: nextCampaigns,
+          tax_config: normalizeTaxConfig(nextTaxConfig),
           updated_at: new Date().toISOString()
         }
       });
       if (onAgencyUpdated) onAgencyUpdated(updated);
       if (successMsg) toast.success(successMsg);
-    } catch (e) {
+      return true;
+    } catch {
       toast.error('Error guardando datos financieros.');
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveTaxConfig = async (nextCfg) => {
+    const normalized = normalizeTaxConfig(nextCfg);
+    setTaxConfig(normalized);
+    await persistFinance(expenses, campaigns, normalized, 'Perfil fiscal Venezuela / SENIAT actualizado.');
   };
 
   const handleAddExpense = async (e) => {
@@ -232,6 +220,29 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       return toast.error('Escribe una descripción y un monto mayor a 0.');
     }
     const conv = toUsdAndBs(expDraft.amount, expDraft.currency);
+    let fiscalInvoiceObj = null;
+
+    if (expDraft.has_fiscal_invoice) {
+      const bd = computeFiscalBreakdown({
+        totalOrBase: expDraft.amount,
+        ivaRate: Number(expDraft.iva_rate) || 0,
+        amountIncludesIva: true
+      });
+      const baseConv = toUsdAndBs(bd.base, expDraft.currency);
+      const ivaConv = toUsdAndBs(bd.iva, expDraft.currency);
+      fiscalInvoiceObj = {
+        fiscal_period: String(expDraft.date || todayKey).slice(0, 7),
+        rif: expDraft.rif.trim().toUpperCase(),
+        invoice_number: expDraft.invoice_number.trim(),
+        control_number: expDraft.control_number.trim(),
+        iva_rate: Number(expDraft.iva_rate) || 0,
+        base_usd: Number(baseConv.amountUsd.toFixed(2)),
+        base_bs: Number(baseConv.amountBs.toFixed(2)),
+        iva_usd: Number(ivaConv.amountUsd.toFixed(2)),
+        iva_bs: Number(ivaConv.amountBs.toFixed(2))
+      };
+    }
+
     const row = {
       id: `exp-${Date.now()}`,
       date: expDraft.date || todayKey,
@@ -244,18 +255,45 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       amount_bs: Number(conv.amountBs.toFixed(2)),
       rate_used: conv.rateUsed,
       status: expDraft.status,
-      notes: expDraft.notes.trim()
+      notes: expDraft.notes.trim(),
+      ...(expDraft.has_fiscal_invoice ? { has_fiscal_invoice: true, fiscal_invoice: fiscalInvoiceObj } : {})
     };
     const next = [row, ...expenses];
     setExpenses(next);
-    setExpDraft(prev => ({ ...prev, description: '', amount: '', notes: '', driver_name: '' }));
-    await persistFinance(next, campaigns, 'Gasto registrado y guardado.');
+    setExpDraft(prev => ({
+      ...prev,
+      description: '',
+      amount: '',
+      notes: '',
+      driver_name: '',
+      has_fiscal_invoice: false,
+      rif: '',
+      invoice_number: '',
+      control_number: ''
+    }));
+    await persistFinance(next, campaigns, taxConfig, 'Gasto registrado y guardado.');
+  };
+
+  const handleAddFiscalRecord = async (record) => {
+    const row = {
+      id: `tax-${Date.now()}`,
+      ...record
+    };
+    const next = [row, ...expenses];
+    setExpenses(next);
+    return await persistFinance(next, campaigns, taxConfig, 'Registro fiscal / SENIAT guardado.');
+  };
+
+  const handleToggleExpenseStatus = async (id, nextStatus) => {
+    const next = expenses.map(x => (x.id === id ? { ...x, status: nextStatus } : x));
+    setExpenses(next);
+    await persistFinance(next, campaigns, taxConfig, `Estado actualizado a ${nextStatus}.`);
   };
 
   const handleDeleteExpense = async (id) => {
     const next = expenses.filter(x => x.id !== id);
     setExpenses(next);
-    await persistFinance(next, campaigns, 'Gasto eliminado.');
+    await persistFinance(next, campaigns, taxConfig, 'Registro eliminado.');
   };
 
   const handleAddCampaign = async (e) => {
@@ -280,26 +318,34 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     const next = [row, ...campaigns];
     setCampaigns(next);
     setCampDraft(prev => ({ ...prev, name: '', budget: '', notes: '' }));
-    await persistFinance(expenses, next, 'Campaña de publicidad registrada.');
+    await persistFinance(expenses, next, taxConfig, 'Campaña de publicidad registrada.');
   };
 
   const handleDeleteCampaign = async (id) => {
     const next = campaigns.filter(x => x.id !== id);
     setCampaigns(next);
-    await persistFinance(expenses, next, 'Campaña eliminada.');
+    await persistFinance(expenses, next, taxConfig, 'Campaña eliminada.');
   };
 
-  // Pedidos entregados del mes seleccionado
+  // Pedidos entregados, gastos y campañas del mes seleccionado
   const deliveredOrders = useMemo(
     () => orders.filter(o => o.status === 'Entregado' || o.delivery_telegram_status === 'delivered'),
     [orders]
   );
 
-  // Gastos y campañas del mes seleccionado
   const monthExpenses = useMemo(
     () => expenses.filter(x => String(x.date || '').startsWith(selectedMonth)),
     [expenses, selectedMonth]
   );
+
+  const monthCampaigns = useMemo(
+    () => campaigns.filter(c =>
+      String(c.start_date || '').startsWith(selectedMonth) ||
+      String(c.end_date || '').startsWith(selectedMonth)
+    ),
+    [campaigns, selectedMonth]
+  );
+
   const filteredExpenses = useMemo(() => {
     const q = expSearch.trim().toLowerCase();
     return monthExpenses.filter(x => {
@@ -309,7 +355,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       if (driverFilter !== 'all' && (x.driver_name || '') !== driverFilter) return false;
       if (statusFilter !== 'all' && x.status !== statusFilter) return false;
       if (q) {
-        const hay = `${x.description || ''} ${meta.label} ${x.driver_name || ''} ${x.notes || ''}`.toLowerCase();
+        const hay = `${x.description || ''} ${meta.label} ${x.driver_name || ''} ${x.notes || ''} ${x.fiscal_invoice?.rif || ''} ${x.fiscal_invoice?.invoice_number || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -320,134 +366,183 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     usd: filteredExpenses.reduce((a, x) => a + (Number(x.amount_usd) || 0), 0),
     bs: filteredExpenses.reduce((a, x) => a + (Number(x.amount_bs) || 0), 0)
   }), [filteredExpenses]);
-  const monthCampaigns = useMemo(
-    () => campaigns.filter(c =>
-      String(c.start_date || '').startsWith(selectedMonth) ||
-      String(c.end_date || '').startsWith(selectedMonth)
-    ),
-    [campaigns, selectedMonth]
+
+  // Motor consolidado de métricas (con anti-doble conteo IVA / SENIAT)
+  const financeTotals = useMemo(() => computeMonthlyFinanceMetrics({
+    deliveredOrders,
+    monthExpenses,
+    monthCampaigns,
+    fallbackFee,
+    agencyPct: activeAgencyPct,
+    simAvgFee,
+    simDriverPct,
+    taxConfig,
+    selectedMonth,
+    todayKey
+  }), [deliveredOrders, monthExpenses, monthCampaigns, fallbackFee, activeAgencyPct, simAvgFee, simDriverPct, taxConfig, selectedMonth, todayKey]);
+
+  // Campañas con ROI, CAC, Lift %
+  const { campaignsWithRoi, baselineOrdersPerDay, overallRoiPct, overallCacUsd } = useMemo(
+    () => computeCampaignsWithRoi({
+      monthCampaigns,
+      deliveredOrders,
+      fallbackFee,
+      agencyPct: activeAgencyPct
+    }),
+    [monthCampaigns, deliveredOrders, fallbackFee, activeAgencyPct]
   );
 
-  // Cálculos de la Fórmula de Negocio
-  const financeTotals = useMemo(() => {
-    const grossFreightUsd = deliveredOrders.reduce((acc, o) => acc + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
-    const agencyFreightIncomeUsd = grossFreightUsd * (agencyPct / 100);
-    const fleetOpsExpensesUsd = monthExpenses
-      .filter(x => ['flota', 'mantenimiento'].includes(getCategoryMeta(x.category).group))
-      .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
-    const incidentExpensesUsd = monthExpenses
-      .filter(x => ['salud_legal', 'admin'].includes(getCategoryMeta(x.category).group))
-      .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
-    const adExpenseFromListUsd = monthExpenses
-      .filter(x => getCategoryMeta(x.category).group === 'marketing')
-      .reduce((a, x) => a + (Number(x.amount_usd) || 0), 0);
-    const campaignsBudgetUsd = monthCampaigns.reduce((a, c) => a + (Number(c.budget_usd) || 0), 0);
-    const marketingTotalUsd = adExpenseFromListUsd + campaignsBudgetUsd;
-    const totalExpensesUsd = fleetOpsExpensesUsd + incidentExpensesUsd + marketingTotalUsd;
-    const netProfitUsd = agencyFreightIncomeUsd - totalExpensesUsd;
+  // Series para las gráficas ejecutivas
+  const breakEvenCurve = useMemo(
+    () => buildBreakEvenCurve({
+      totalExpensesUsd: financeTotals.totalExpensesUsd,
+      avgKeepPerTrip: financeTotals.avgKeepPerTrip,
+      currentTrips: deliveredOrders.length,
+      breakEvenTrips: financeTotals.breakEvenTrips
+    }),
+    [financeTotals.totalExpensesUsd, financeTotals.avgKeepPerTrip, deliveredOrders.length, financeTotals.breakEvenTrips]
+  );
 
-    const avgKeepPerTrip = Math.max(0.05, (Number(simAvgFee) || fallbackFee) * ((100 - simDriverPct) / 100));
-    const breakEvenTrips = totalExpensesUsd > 0 ? Math.ceil(totalExpensesUsd / avgKeepPerTrip) : 0;
+  const dailyTrend = useMemo(
+    () => buildDailyTrendSeries({
+      selectedMonth,
+      deliveredOrders,
+      monthExpenses,
+      monthCampaigns,
+      fallbackFee,
+      agencyPct: activeAgencyPct
+    }),
+    [selectedMonth, deliveredOrders, monthExpenses, monthCampaigns, fallbackFee, activeAgencyPct]
+  );
 
-    return {
-      grossFreightUsd,
-      agencyFreightIncomeUsd,
-      fleetOpsExpensesUsd,
-      incidentExpensesUsd,
-      marketingTotalUsd,
-      totalExpensesUsd,
-      netProfitUsd,
-      avgKeepPerTrip,
-      breakEvenTrips
-    };
-  }, [deliveredOrders, monthExpenses, monthCampaigns, fallbackFee, agencyPct, simAvgFee, simDriverPct]);
+  const expensesDistribution = useMemo(
+    () => buildExpensesByGroupSeries({
+      monthExpenses,
+      monthCampaigns,
+      fiscalProvisionsRemainingUsd: financeTotals.fiscalProvisionsRemainingUsd
+    }),
+    [monthExpenses, monthCampaigns, financeTotals.fiscalProvisionsRemainingUsd]
+  );
 
-  // Promedio diario de pedidos del mes (línea base para medir efecto de la publicidad)
-  const baselineOrdersPerDay = useMemo(() => {
-    const daysWithData = new Set(deliveredOrders.map(o => getVzlaDateKey(o.date))).size;
-    return daysWithData > 0 ? deliveredOrders.length / daysWithData : 0;
-  }, [deliveredOrders]);
-
-  // Cruce automático de cada campaña con los pedidos reales de sus fechas
-  const campaignsWithRoi = useMemo(() => {
-    return monthCampaigns.map(c => {
-      const start = String(c.start_date || '');
-      const end = String(c.end_date || start);
-      const matched = deliveredOrders.filter(o => {
-        const dk = getVzlaDateKey(o.date);
-        return dk >= start && dk <= end;
-      });
-      const daySpan = Math.max(1, Math.round((new Date(`${end}T12:00:00Z`) - new Date(`${start}T12:00:00Z`)) / 86400000) + 1);
-      const ordersCount = matched.length;
-      const perDay = ordersCount / daySpan;
-      const freightUsd = matched.reduce((a, o) => a + extractDeliveryFee(o.shipping_info, fallbackFee), 0);
-      const agencyGainUsd = freightUsd * (agencyPct / 100);
-      const budgetUsd = Number(c.budget_usd) || 0;
-      const cacUsd = ordersCount > 0 ? budgetUsd / ordersCount : null;
-      const roiPct = budgetUsd > 0 ? Math.round(((agencyGainUsd - budgetUsd) / budgetUsd) * 100) : null;
-      const liftPct = baselineOrdersPerDay > 0 ? Math.round(((perDay - baselineOrdersPerDay) / baselineOrdersPerDay) * 100) : null;
-      return { ...c, daySpan, ordersCount, perDay, freightUsd, agencyGainUsd, cacUsd, roiPct, liftPct };
+  // Vista previa del IVA cuando el usuario marca factura fiscal en Gastos
+  const expInvoicePreview = useMemo(() => {
+    if (!expDraft.has_fiscal_invoice || !(Number(expDraft.amount) > 0)) return null;
+    const bd = computeFiscalBreakdown({
+      totalOrBase: expDraft.amount,
+      ivaRate: Number(expDraft.iva_rate) || 0,
+      amountIncludesIva: true
     });
-  }, [monthCampaigns, deliveredOrders, fallbackFee, agencyPct, baselineOrdersPerDay]);
+    const baseConv = toUsdAndBs(bd.base, expDraft.currency);
+    const ivaConv = toUsdAndBs(bd.iva, expDraft.currency);
+    return { baseUsd: baseConv.amountUsd, ivaUsd: ivaConv.amountUsd, ivaBs: ivaConv.amountBs };
+  }, [expDraft.has_fiscal_invoice, expDraft.amount, expDraft.iva_rate, expDraft.currency, toUsdAndBs]);
 
-  // Datos para gráficos (agrupados por las 5 áreas para que el pastel siempre sea legible)
-  const expensesByCatChart = useMemo(() => {
-    const groupColors = {
-      flota: '#2563EB',
-      mantenimiento: '#10B981',
-      salud_legal: '#EA580C',
-      marketing: '#8B5CF6',
-      admin: '#64748B'
-    };
-    const totals = {};
-    monthExpenses.forEach(x => {
-      const g = getCategoryMeta(x.category).group;
-      totals[g] = (totals[g] || 0) + (Number(x.amount_usd) || 0);
-    });
-    const campSum = monthCampaigns.reduce((a, c) => a + (Number(c.budget_usd) || 0), 0);
-    if (campSum > 0) totals.marketing = (totals.marketing || 0) + campSum;
-    return EXPENSE_GROUPS
-      .map(g => ({ name: g.label, value: Number((totals[g.id] || 0).toFixed(2)), color: groupColors[g.id] }))
-      .filter(i => i.value > 0);
-  }, [monthExpenses, monthCampaigns]);
-
-  const compareChart = [
-    { name: 'Ingreso Agencia', monto: Number(financeTotals.agencyFreightIncomeUsd.toFixed(2)) },
-    { name: 'Gastos Totales', monto: Number(financeTotals.totalExpensesUsd.toFixed(2)) },
-    { name: 'Utilidad Neta', monto: Number(financeTotals.netProfitUsd.toFixed(2)) }
-  ];
-
-  const handleExportFinanceCsv = () => {
+  // 3 Exportadores Excel/CSV especializados
+  const handleExportSummaryCsv = () => {
+    setExportMenuOpen(false);
     const rows = [
-      ...monthExpenses.map(x => ({
-        Tipo: 'GASTO',
+      { Concepto: `Período`, Valor_USD: selectedMonth, Valor_Bs: '', Nota: `BCV ${usdRate.toFixed(2)} | EUR ${eurRate.toFixed(2)}` },
+      { Concepto: `Carreras Entregadas`, Valor_USD: deliveredOrders.length, Valor_Bs: '', Nota: `Retención agencia ${activeAgencyPct}%` },
+      { Concepto: `Flete Bruto Total`, Valor_USD: financeTotals.grossFreightUsd.toFixed(2), Valor_Bs: (financeTotals.grossFreightUsd * usdRate).toFixed(2), Nota: '' },
+      { Concepto: `Ingreso Agencia (${activeAgencyPct}%)`, Valor_USD: financeTotals.agencyFreightIncomeUsd.toFixed(2), Valor_Bs: (financeTotals.agencyFreightIncomeUsd * usdRate).toFixed(2), Nota: '' },
+      { Concepto: `Gastos Flota y Mantenimiento`, Valor_USD: financeTotals.fleetOpsExpensesUsd.toFixed(2), Valor_Bs: (financeTotals.fleetOpsExpensesUsd * usdRate).toFixed(2), Nota: '' },
+      { Concepto: `Salud, Accidentes y Admin`, Valor_USD: financeTotals.incidentExpensesUsd.toFixed(2), Valor_Bs: (financeTotals.incidentExpensesUsd * usdRate).toFixed(2), Nota: '' },
+      { Concepto: `Publicidad y Mercadeo`, Valor_USD: financeTotals.marketingTotalUsd.toFixed(2), Valor_Bs: (financeTotals.marketingTotalUsd * usdRate).toFixed(2), Nota: `${monthCampaigns.length} campaña(s)` },
+      { Concepto: `IVA Débito Fiscal`, Valor_USD: financeTotals.ivaDebitUsd.toFixed(2), Valor_Bs: (financeTotals.ivaDebitUsd * usdRate).toFixed(2), Nota: taxConfig.auto_iva_enabled ? `${taxConfig.iva_rate}%` : 'Apagado' },
+      { Concepto: `IVA Crédito Fiscal (facturas)`, Valor_USD: financeTotals.ivaCreditUsd.toFixed(2), Valor_Bs: (financeTotals.ivaCreditUsd * usdRate).toFixed(2), Nota: `${financeTotals.creditInvoiceRows.length} factura(s)` },
+      { Concepto: `Impuestos y SENIAT Total`, Valor_USD: financeTotals.fiscalTotalUsd.toFixed(2), Valor_Bs: (financeTotals.fiscalTotalUsd * usdRate).toFixed(2), Nota: `Pagado ${financeTotals.fiscalPaidDirectUsd.toFixed(2)} | Pend./Est. ${(financeTotals.fiscalPendingDirectUsd + financeTotals.fiscalProvisionsRemainingUsd).toFixed(2)}` },
+      { Concepto: `Punto de Equilibrio (carreras)`, Valor_USD: financeTotals.breakEvenTrips, Valor_Bs: '', Nota: `Proyección mes: ${financeTotals.projectedTripsMonth} carreras` },
+      { Concepto: `Utilidad Neta Real`, Valor_USD: financeTotals.netProfitUsd.toFixed(2), Valor_Bs: (financeTotals.netProfitUsd * usdRate).toFixed(2), Nota: `Margen Neto ${financeTotals.netMarginPct.toFixed(1)}% | EUR ${toEur(financeTotals.netProfitUsd).toFixed(2)}` }
+    ];
+    exportReportToCsv(rows, `resumen_ejecutivo_agencia_${selectedMonth}.csv`);
+    toast.success('Resumen Ejecutivo P&L exportado para Excel.');
+  };
+
+  const handleExportSeniatCsv = () => {
+    setExportMenuOpen(false);
+    const fiscalAndInvoiced = monthExpenses.filter(
+      x => getCategoryMeta(x.category).group === 'fiscal_seniat' || x.has_fiscal_invoice
+    );
+    const rows = fiscalAndInvoiced.map(x => {
+      const fi = x.fiscal_invoice || {};
+      const isFiscalCat = getCategoryMeta(x.category).group === 'fiscal_seniat';
+      return {
+        Tipo: isFiscalCat ? 'PAGO_SENIAT_TRIBUTO' : 'FACTURA_CREDITO_FISCAL',
         Fecha: x.date,
+        Periodo: fi.fiscal_period || selectedMonth,
         Categoria: getCategoryMeta(x.category).label,
-        Detalle: x.description,
-        Chofer_o_Canal: x.driver_name || '',
-        Moneda_Orig: x.currency,
-        Monto_Orig: x.amount_original,
-        Monto_USD: x.amount_usd,
-        Monto_Bs: x.amount_bs,
+        Descripcion: x.description,
+        RIF: fi.rif || taxConfig.rif || '',
+        Nro_Factura: fi.invoice_number || '',
+        Nro_Control: fi.control_number || '',
+        Nro_Planilla_SENIAT: fi.planilla_ref || '',
+        Base_Imponible_USD: fi.base_usd !== undefined ? fi.base_usd : x.amount_usd,
+        Base_Imponible_Bs: fi.base_bs !== undefined ? fi.base_bs : x.amount_bs,
+        Alicuota_IVA_Pct: fi.iva_rate ?? 0,
+        IVA_USD: fi.iva_usd ?? 0,
+        IVA_Bs: fi.iva_bs ?? 0,
+        IGTF_USD: fi.igtf_usd ?? 0,
+        Retencion_IVA_USD: fi.retencion_iva_usd ?? 0,
+        Retencion_ISLR_USD: fi.retencion_islr_usd ?? 0,
+        Total_USD: x.amount_usd,
+        Total_Bs: x.amount_bs,
+        Tasa_BCV: x.rate_used || usdRate || 0,
         Estado: x.status
-      })),
-      ...monthCampaigns.map(c => ({
-        Tipo: 'PUBLICIDAD',
+      };
+    });
+    const ok = exportReportToCsv(rows, `reporte_fiscal_seniat_${selectedMonth}.csv`);
+    if (ok) toast.success('Reporte Fiscal SENIAT exportado para tu contador.');
+    else toast.error('No hay registros fiscales ni facturas con IVA este mes.');
+  };
+
+  const handleExportFullCsv = () => {
+    setExportMenuOpen(false);
+    const rows = [
+      ...monthExpenses.map(x => {
+        const meta = getCategoryMeta(x.category);
+        const fi = x.fiscal_invoice || {};
+        return {
+          Tipo: meta.group === 'fiscal_seniat' ? 'IMPUESTO_SENIAT' : 'GASTO',
+          Fecha: x.date,
+          Grupo: EXPENSE_GROUPS.find(g => g.id === meta.group)?.label || meta.group,
+          Categoria: meta.label,
+          Detalle: x.description,
+          Chofer_o_Canal: x.driver_name || '',
+          RIF: fi.rif || '',
+          Factura_o_Planilla: fi.planilla_ref || fi.invoice_number || '',
+          IVA_USD: fi.iva_usd ?? 0,
+          Moneda_Orig: x.currency,
+          Monto_Orig: x.amount_original,
+          Monto_USD: x.amount_usd,
+          Monto_Bs: x.amount_bs,
+          Tasa_Usada: x.rate_used || usdRate || 0,
+          Estado: x.status
+        };
+      }),
+      ...campaignsWithRoi.map(c => ({
+        Tipo: 'PUBLICIDAD_ROI',
         Fecha: `${c.start_date} a ${c.end_date}`,
+        Grupo: 'Publicidad y Mercadeo',
         Categoria: 'Campaña Marketing',
-        Detalle: c.name,
+        Detalle: `${c.name} (${c.ordersCount} pedidos | ROI ${c.roiPct ?? 0}%)`,
         Chofer_o_Canal: c.channel,
+        RIF: '',
+        Factura_o_Planilla: '',
+        IVA_USD: 0,
         Moneda_Orig: c.currency,
         Monto_Orig: c.budget_original,
         Monto_USD: c.budget_usd,
         Monto_Bs: c.budget_bs,
+        Tasa_Usada: c.rate_used || usdRate || 0,
         Estado: 'invertido'
       }))
     ];
-    const ok = exportReportToCsv(rows, `finanzas_agencia_${selectedMonth}.csv`);
-    if (ok) toast.success('Reporte financiero exportado para Excel.');
-    else toast.error('No hay gastos ni campañas este mes para exportar.');
+    const ok = exportReportToCsv(rows, `finanzas_completo_agencia_${selectedMonth}.csv`);
+    if (ok) toast.success('Reporte completo exportado para Excel.');
+    else toast.error('No hay movimientos registrados este mes para exportar.');
   };
+
+  const due = financeTotals.dueStatus;
 
   return (
     <div className="space-y-5">
@@ -459,7 +554,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
             <span>Fórmula de Negocio &amp; Gastos</span>
           </h1>
           <p className={`text-xs sm:text-sm mt-0.5 ${muted}`}>
-            Controla publicidad, uniformes, bolsos térmicos, medicina, accidentes, multas y tu utilidad neta real.
+            Controla publicidad, ROI, punto de equilibrio, flota, imprevistos, IVA y reportes SENIAT en un solo panel.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -469,104 +564,206 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
             onChange={e => setSelectedMonth(e.target.value)}
             className={`px-3 py-2 rounded-xl border text-xs font-bold ${input}`}
           />
-          <button
-            type="button"
-            onClick={handleExportFinanceCsv}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download size={14} /> <span>Exportar Excel</span>
-          </button>
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen(o => !o)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download size={14} />
+              <span>Exportar Excel</span>
+              <ChevronDown size={13} />
+            </button>
+            {exportMenuOpen && (
+              <div className={`absolute right-0 mt-2 w-64 border rounded-xl shadow-xl py-1.5 z-30 text-xs ${card}`}>
+                <button
+                  type="button"
+                  onClick={handleExportSummaryCsv}
+                  className={`w-full text-left px-3.5 py-2 flex items-center gap-2 cursor-pointer ${isDark ? 'hover:bg-[#1C2128]' : 'hover:bg-[#F3F4F6]'}`}
+                >
+                  <Calculator size={14} className="text-blue-500 shrink-0" />
+                  <div>
+                    <p className="font-bold">Resumen Ejecutivo (P&amp;L)</p>
+                    <p className={`text-[10px] ${muted}`}>Ingresos, equilibrio, fiscal y utilidad</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportSeniatCsv}
+                  className={`w-full text-left px-3.5 py-2 flex items-center gap-2 cursor-pointer ${isDark ? 'hover:bg-[#1C2128]' : 'hover:bg-[#F3F4F6]'}`}
+                >
+                  <Landmark size={14} className="text-teal-600 shrink-0" />
+                  <div>
+                    <p className="font-bold">Reporte Fiscal SENIAT</p>
+                    <p className={`text-[10px] ${muted}`}>Para tu contador (RIF, IVA, planillas)</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportFullCsv}
+                  className={`w-full text-left px-3.5 py-2 flex items-center gap-2 cursor-pointer ${isDark ? 'hover:bg-[#1C2128]' : 'hover:bg-[#F3F4F6]'}`}
+                >
+                  <FileSpreadsheet size={14} className="text-emerald-600 shrink-0" />
+                  <div>
+                    <p className="font-bold">Reporte Completo</p>
+                    <p className={`text-[10px] ${muted}`}>Gastos + Publicidad ROI + Fiscal</p>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Pestañas maestras */}
+      {/* Pestañas maestras (4 pestañas) */}
       <div className={`border rounded-2xl p-1.5 inline-flex flex-wrap gap-1 ${card}`}>
         {[
-          { id: 'formula', label: 'Fórmula & Equilibrio', icon: Calculator },
-          { id: 'marketing', label: 'Publicidad & ROI', icon: Megaphone },
-          { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt }
-        ].map(({ id, label, icon: Icon }) => (
+          { id: 'formula', label: 'Fórmula & Equilibrio', icon: Calculator, activeCls: 'bg-[#2F81F7] text-white' },
+          { id: 'marketing', label: 'Publicidad & ROI', icon: Megaphone, activeCls: 'bg-violet-600 text-white' },
+          { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt, activeCls: 'bg-[#2F81F7] text-white' },
+          { id: 'fiscal', label: 'Impuestos & SENIAT', icon: Landmark, activeCls: 'bg-teal-600 text-white' }
+        ].map(({ id, label, icon: Icon, activeCls }) => (
           <button
             key={id}
             type="button"
             onClick={() => setTab(id)}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              tab === id ? 'bg-[#2F81F7] text-white' : `${muted}`
+              tab === id ? activeCls : muted
             }`}
           >
             <Icon size={14} /> <span>{label}</span>
+            {id === 'fiscal' && due.state === 'overdue' && (
+              <span className="w-2 h-2 rounded-full bg-orange-500" title={due.label} />
+            )}
           </button>
         ))}
       </div>
 
-      {/* Mini aviso de tasa activa */}
+      {/* Barra de tasas activas + vencimiento fiscal rápido */}
       <div className={`border rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${sub}`}>
-        <span className="flex items-center gap-1.5 font-semibold">
+        <span className="flex items-center gap-1.5 font-semibold flex-wrap">
           <DollarSign size={14} className="text-emerald-500" />
-          Tasas activas para conversión:
+          Tasas activas:
           <b className="font-mono">BCV {usdRate > 0 ? `Bs. ${usdRate.toFixed(2)}` : 'Sin fijar'}</b>
           <span>·</span>
           <b className="font-mono">EUR {eurRate > 0 ? `Bs. ${eurRate.toFixed(2)}` : 'Sin fijar'}</b>
+          {isSimulatingSplit && (
+            <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/30">
+              Simulando reparto {simDriverPct}% chofer / {activeAgencyPct}% agencia (Real: {defaultDriverPct}%)
+            </span>
+          )}
         </span>
-        {saving && <span className="text-blue-500 font-bold flex items-center gap-1"><Loader2 size={12} className="animate-spin" /> Guardando...</span>}
+        <div className="flex items-center gap-2">
+          {isSimulatingSplit && (
+            <button
+              type="button"
+              onClick={() => setSimDriverPct(defaultDriverPct)}
+              className="text-[11px] font-bold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw size={11} /> Restablecer
+            </button>
+          )}
+          {saving && (
+            <span className="text-blue-500 font-bold flex items-center gap-1">
+              <Loader2 size={12} className="animate-spin" /> Guardando...
+            </span>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: FÓRMULA DE NEGOCIO & PUNTO DE EQUILIBRIO */}
       {tab === 'formula' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 5 KPIs Ejecutivos */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
             <div className={`border rounded-2xl p-4 ${card}`}>
-              <p className={`text-[10px] font-bold uppercase ${muted}`}>Ingreso Agencia ({agencyPct}%)</p>
-              <p className="text-2xl font-black font-mono text-blue-500 mt-1">${financeTotals.agencyFreightIncomeUsd.toFixed(2)}</p>
+              <p className={`text-[10px] font-bold uppercase ${muted}`}>
+                Ingreso Agencia ({activeAgencyPct}%){isSimulatingSplit ? ' *' : ''}
+              </p>
+              <p className="text-2xl font-black font-mono text-blue-500 mt-1">{fmtUsd(financeTotals.agencyFreightIncomeUsd)}</p>
               <p className={`text-[11px] font-mono ${muted}`}>
                 {deliveredOrders.length} carreras · {usdRate > 0 ? fmtBs(financeTotals.agencyFreightIncomeUsd * usdRate) : 'USD'}
               </p>
             </div>
+
             <div className={`border rounded-2xl p-4 ${card}`}>
-              <p className={`text-[10px] font-bold uppercase ${muted}`}>Gastos + Imprevistos</p>
-              <p className="text-2xl font-black font-mono text-amber-500 mt-1">
-                ${(financeTotals.fleetOpsExpensesUsd + financeTotals.incidentExpensesUsd).toFixed(2)}
-              </p>
+              <p className={`text-[10px] font-bold uppercase ${muted}`}>Gastos Operativos</p>
+              <p className="text-2xl font-black font-mono text-amber-500 mt-1">{fmtUsd(financeTotals.operatingExpensesUsd)}</p>
               <p className={`text-[11px] ${muted}`}>
-                Equipos: ${financeTotals.fleetOpsExpensesUsd.toFixed(2)} · Salud/Multas: ${financeTotals.incidentExpensesUsd.toFixed(2)}
+                Flota: {fmtUsd(financeTotals.fleetOpsExpensesUsd)} · Otros: {fmtUsd(financeTotals.incidentExpensesUsd)}
               </p>
             </div>
+
             <div className={`border rounded-2xl p-4 ${card}`}>
-              <p className={`text-[10px] font-bold uppercase ${muted}`}>Inversión Publicidad</p>
-              <p className="text-2xl font-black font-mono text-violet-500 mt-1">${financeTotals.marketingTotalUsd.toFixed(2)}</p>
-              <p className={`text-[11px] ${muted}`}>{monthCampaigns.length} campaña(s) en {selectedMonth}</p>
+              <p className={`text-[10px] font-bold uppercase ${muted}`}>Publicidad &amp; ROI</p>
+              <p className="text-2xl font-black font-mono text-violet-500 mt-1">{fmtUsd(financeTotals.marketingTotalUsd)}</p>
+              <p className={`text-[11px] ${muted}`}>
+                {monthCampaigns.length} camp.
+                {overallRoiPct !== null ? ` · ROI ${overallRoiPct >= 0 ? `+${overallRoiPct}%` : `${overallRoiPct}%`}` : ''}
+                {overallCacUsd !== null ? ` · ${fmtUsd(overallCacUsd)}/ped.` : ''}
+              </p>
             </div>
-            <div className={`border rounded-2xl p-4 ${card}`}>
+
+            <button
+              type="button"
+              onClick={() => setTab('fiscal')}
+              className={`text-left border rounded-2xl p-4 cursor-pointer transition-colors hover:border-teal-500/50 ${card}`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <p className={`text-[10px] font-bold uppercase ${muted}`}>Impuestos &amp; SENIAT</p>
+                {due.state === 'paid' ? (
+                  <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />
+                ) : due.state === 'overdue' ? (
+                  <AlertTriangle size={13} className="text-orange-500 shrink-0" />
+                ) : (
+                  <Clock size={13} className="text-teal-500 shrink-0" />
+                )}
+              </div>
+              <p className="text-2xl font-black font-mono text-teal-600 mt-1">{fmtUsd(financeTotals.fiscalTotalUsd)}</p>
+              <p className={`text-[11px] ${muted}`}>
+                IVA net: {fmtUsd(financeTotals.ivaNetPayableUsd)} · Crédito: {fmtUsd(financeTotals.ivaCreditUsd)}
+              </p>
+            </button>
+
+            <div className={`border rounded-2xl p-4 col-span-2 md:col-span-1 ${card}`}>
               <p className={`text-[10px] font-bold uppercase ${muted}`}>Utilidad Neta Real</p>
               <p className={`text-2xl font-black font-mono mt-1 ${financeTotals.netProfitUsd >= 0 ? 'text-emerald-500' : 'text-orange-500'}`}>
-                ${financeTotals.netProfitUsd.toFixed(2)}
+                {fmtUsd(financeTotals.netProfitUsd)}
               </p>
               <p className={`text-[11px] font-mono ${muted}`}>
-                {eurRate > 0 ? `€${toEur(financeTotals.netProfitUsd).toFixed(2)} · ` : ''}
+                {financeTotals.agencyFreightIncomeUsd > 0 ? `${financeTotals.netMarginPct.toFixed(1)}% · ` : ''}
+                {eurRate > 0 ? `${fmtEur(toEur(financeTotals.netProfitUsd))} · ` : ''}
                 {usdRate > 0 ? fmtBs(financeTotals.netProfitUsd * usdRate) : ''}
               </p>
             </div>
           </div>
 
-          {/* Punto de equilibrio + simulador */}
+          {/* Simulador de Punto de Equilibrio + Balance P&L Ejecutivo */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className={`border rounded-2xl p-5 space-y-3 ${card}`}>
-              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-                <Sparkles size={16} className="text-blue-500" /> Punto de Equilibrio del Mes
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
+                  <Sparkles size={16} className="text-blue-500" /> Punto de Equilibrio del Mes
+                </h2>
+                {isSimulatingSplit && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600">
+                    Simulación activa
+                  </span>
+                )}
+              </div>
               <p className={`text-xs ${muted}`}>
-                Con tus gastos registrados (<b>${financeTotals.totalExpensesUsd.toFixed(2)}</b>) y ganando <b>${financeTotals.avgKeepPerTrip.toFixed(2)}</b> por carrera para la agencia:
+                Con salidas totales de <b>{fmtUsd(financeTotals.totalExpensesUsd)}</b> (incluye publicidad e impuestos SENIAT) y ganando <b>{fmtUsd(financeTotals.avgKeepPerTrip)}</b> por carrera para la agencia:
               </p>
               <div className={`border rounded-xl p-4 flex items-center justify-between gap-3 ${sub}`}>
                 <div>
                   <div className={`text-[10px] font-bold uppercase ${muted}`}>Carreras necesarias</div>
                   <div className="text-3xl font-black font-mono text-blue-500">{financeTotals.breakEvenTrips}</div>
                 </div>
-                <div className="text-right text-xs">
+                <div className="text-right text-xs space-y-0.5">
                   <div className="font-bold">Llevas: {deliveredOrders.length} carreras</div>
-                  <div className={deliveredOrders.length >= financeTotals.breakEvenTrips ? 'text-emerald-500 font-bold' : 'text-amber-500 font-bold'}>
+                  <div className={deliveredOrders.length >= financeTotals.breakEvenTrips ? 'text-emerald-600 font-bold' : 'text-amber-600 font-bold'}>
                     {deliveredOrders.length >= financeTotals.breakEvenTrips
-                      ? '✓ Ya cubriste tus gastos del mes'
+                      ? '✓ Ya cubriste gastos e impuestos del mes'
                       : `Faltan ${financeTotals.breakEvenTrips - deliveredOrders.length} carreras para cubrir gastos`}
                   </div>
                 </div>
@@ -574,49 +771,67 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
               <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
                 <label>
                   <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Tarifa promedio ($)</span>
-                  <input type="number" step="0.1" min="0.5" value={simAvgFee} onChange={e => setSimAvgFee(e.target.value)} className={`w-full px-3 py-2 rounded-lg border font-mono ${input}`} />
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    value={simAvgFee}
+                    onChange={e => setSimAvgFee(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-lg border font-mono ${input}`}
+                  />
                 </label>
                 <label>
                   <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>% Pago chofer ({simDriverPct}%)</span>
-                  <input type="range" min="30" max="90" value={simDriverPct} onChange={e => setSimDriverPct(Number(e.target.value))} className="w-full accent-blue-500 mt-2.5" />
+                  <input
+                    type="range"
+                    min="30"
+                    max="90"
+                    value={simDriverPct}
+                    onChange={e => setSimDriverPct(Number(e.target.value))}
+                    className="w-full accent-blue-500 mt-2.5"
+                  />
                 </label>
               </div>
             </div>
 
-            <div className={`border rounded-2xl p-5 space-y-2 ${card}`}>
-              <h2 className="font-black text-sm uppercase tracking-wider flex items-center gap-2">
-                <TrendingUp size={16} className="text-emerald-500" /> Balance Visual (USD)
-              </h2>
-              <div className="h-52">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={compareChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartGrid} />
-                    <XAxis dataKey="name" tick={{ fill: chartText, fontSize: 11 }} />
-                    <YAxis tick={{ fill: chartText, fontSize: 11 }} />
-                    <Tooltip contentStyle={{ backgroundColor: isDark ? '#161B22' : '#FFFFFF', borderColor: isDark ? '#30363D' : '#D0D7DE', borderRadius: '10px', fontSize: '12px' }} />
-                    <Bar dataKey="monto" name="USD" fill="#2F81F7" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+            <ProfitLossBalanceChart
+              financeTotals={financeTotals}
+              usdRate={usdRate}
+              eurRate={eurRate}
+              isDark={isDark}
+            />
           </div>
 
-          {expensesByCatChart.length > 0 && (
-            <div className={`border rounded-2xl p-5 ${card}`}>
-              <h2 className="font-black text-sm uppercase tracking-wider mb-3">Distribución de Gastos por Categoría</h2>
-              <div className="h-60">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={expensesByCatChart} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3}>
-                      {expensesByCatChart.map((entry, idx) => <Cell key={idx} fill={entry.color} />)}
-                    </Pie>
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          )}
+          {/* Curva Ejecutiva de Punto de Equilibrio */}
+          <BreakEvenCurveChart
+            curveData={breakEvenCurve}
+            breakEvenTrips={financeTotals.breakEvenTrips}
+            currentTrips={deliveredOrders.length}
+            totalExpensesUsd={financeTotals.totalExpensesUsd}
+            projectedTripsMonth={financeTotals.projectedTripsMonth}
+            projectedIncomeUsd={financeTotals.projectedIncomeUsd}
+            breakEvenProgressPct={financeTotals.breakEvenProgressPct}
+            daysInMonth={financeTotals.daysInMonth}
+            elapsedDays={financeTotals.elapsedDays}
+            usdRate={usdRate}
+            eurRate={eurRate}
+            isDark={isDark}
+          />
+
+          {/* Tendencia Diaria del Mes + Donut con Tabla Lateral */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <DailyTrendChart
+              trend={dailyTrend}
+              usdRate={usdRate}
+              eurRate={eurRate}
+              isDark={isDark}
+            />
+            <ExpensesDonutPanel
+              distribution={expensesDistribution}
+              usdRate={usdRate}
+              isDark={isDark}
+            />
+          </div>
         </div>
       )}
 
@@ -651,6 +866,15 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
             </div>
           </form>
 
+          {/* Gráficas comparativas de Publicidad & ROI */}
+          <MarketingRoiCharts
+            campaignsWithRoi={campaignsWithRoi}
+            baselineOrdersPerDay={baselineOrdersPerDay}
+            usdRate={usdRate}
+            eurRate={eurRate}
+            isDark={isDark}
+          />
+
           <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h2 className="font-black text-sm uppercase tracking-wider">Efecto Real de tu Publicidad ({campaignsWithRoi.length})</h2>
@@ -678,7 +902,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                     <div className="grid grid-cols-3 gap-2 text-xs pt-1">
                       <div className={`border rounded-lg p-2 ${card}`}>
                         <span className={`block text-[9px] uppercase font-bold ${muted}`}>Inversión</span>
-                        <span className="font-mono font-black">${Number(c.budget_usd).toFixed(2)}</span>
+                        <span className="font-mono font-black">{fmtUsd(c.budget_usd)}</span>
                       </div>
                       <div className={`border rounded-lg p-2 ${card}`}>
                         <span className={`block text-[9px] uppercase font-bold ${muted}`}>Pedidos</span>
@@ -686,17 +910,17 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                       </div>
                       <div className={`border rounded-lg p-2 ${card}`}>
                         <span className={`block text-[9px] uppercase font-bold ${muted}`}>Costo/ped.</span>
-                        <span className="font-mono font-black">{c.cacUsd !== null ? `$${c.cacUsd.toFixed(2)}` : '—'}</span>
+                        <span className="font-mono font-black">{c.cacUsd !== null ? fmtUsd(c.cacUsd) : '—'}</span>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
                       {c.liftPct !== null && (
-                        <span className={`font-bold ${c.liftPct >= 0 ? 'text-emerald-500' : muted}`}>
+                        <span className={`font-bold ${c.liftPct >= 0 ? 'text-emerald-600' : muted}`}>
                           {c.liftPct >= 0 ? `▲ +${c.liftPct}% vs. día normal` : `▼ ${c.liftPct}% vs. día normal`}
                         </span>
                       )}
                       {c.roiPct !== null && (
-                        <span className={`font-mono font-bold ${c.roiPct >= 0 ? 'text-emerald-500' : 'text-amber-500'}`}>
+                        <span className={`font-mono font-bold ${c.roiPct >= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
                           ROI agencia: {c.roiPct >= 0 ? `+${c.roiPct}%` : `${c.roiPct}%`}
                         </span>
                       )}
@@ -752,6 +976,63 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                 <Save size={14} /> Guardar Gasto
               </button>
             </div>
+
+            {/* Factura fiscal opcional (alimenta IVA Crédito Fiscal en Impuestos & SENIAT sin duplicar gasto) */}
+            <div className={`border rounded-xl p-3 space-y-2.5 text-xs ${sub}`}>
+              <label className="flex items-center justify-between gap-2 cursor-pointer font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Landmark size={14} className="text-teal-600" />
+                  ¿Incluye factura fiscal (IVA)? <span className={`font-normal ${muted}`}>(suma automáticamente a Crédito Fiscal SENIAT)</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={expDraft.has_fiscal_invoice}
+                  onChange={e => setExpDraft(p => ({ ...p, has_fiscal_invoice: e.target.checked }))}
+                  className="accent-teal-600"
+                />
+              </label>
+              {expDraft.has_fiscal_invoice && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <input
+                    type="text"
+                    placeholder="RIF Proveedor"
+                    value={expDraft.rif}
+                    onChange={e => setExpDraft(p => ({ ...p, rif: e.target.value.toUpperCase() }))}
+                    className={`px-2.5 py-1.5 rounded-lg border font-mono ${input}`}
+                  />
+                  <input
+                    type="text"
+                    placeholder="N° Factura"
+                    value={expDraft.invoice_number}
+                    onChange={e => setExpDraft(p => ({ ...p, invoice_number: e.target.value }))}
+                    className={`px-2.5 py-1.5 rounded-lg border font-mono ${input}`}
+                  />
+                  <input
+                    type="text"
+                    placeholder="N° Control"
+                    value={expDraft.control_number}
+                    onChange={e => setExpDraft(p => ({ ...p, control_number: e.target.value }))}
+                    className={`px-2.5 py-1.5 rounded-lg border font-mono ${input}`}
+                  />
+                  <select
+                    value={expDraft.iva_rate}
+                    onChange={e => setExpDraft(p => ({ ...p, iva_rate: Number(e.target.value) }))}
+                    className={`px-2.5 py-1.5 rounded-lg border ${input}`}
+                  >
+                    <option value={16}>IVA 16% (General)</option>
+                    <option value={8}>IVA 8% (Reducida)</option>
+                    <option value={0}>0% Exento</option>
+                  </select>
+                  {expInvoicePreview && (
+                    <div className={`col-span-2 sm:col-span-4 text-[11px] font-mono ${muted}`}>
+                      Base imponible: <b>{fmtUsd(expInvoicePreview.baseUsd)}</b> · IVA Crédito Fiscal:{' '}
+                      <b className="text-blue-500">{fmtUsd(expInvoicePreview.ivaUsd)}</b>
+                      {usdRate > 0 ? ` (${fmtBs(expInvoicePreview.ivaBs)})` : ''}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </form>
 
           <div className={`border rounded-2xl p-4 sm:p-5 space-y-3 ${card}`}>
@@ -760,7 +1041,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                 <h2 className="font-black text-sm uppercase tracking-wider">Historial de Gastos ({filteredExpenses.length})</h2>
                 {filteredExpenses.length > 0 && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-blue-500/15 text-blue-500 border border-blue-500/30">
-                    Total filtrado: ${filteredExpensesTotals.usd.toFixed(2)}{filteredExpensesTotals.bs > 0 ? ` · ${fmtBs(filteredExpensesTotals.bs)}` : ''}
+                    Total filtrado: {fmtUsd(filteredExpensesTotals.usd)}{filteredExpensesTotals.bs > 0 ? ` · ${fmtBs(filteredExpensesTotals.bs)}` : ''}
                   </span>
                 )}
               </div>
@@ -775,7 +1056,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
               )}
             </div>
 
-            {/* Filtros por grupo (pills limpios) */}
+            {/* Filtros por grupo (incluye Impuestos, IVA y SENIAT) */}
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               <button
                 type="button"
@@ -830,13 +1111,14 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                 <option value="all">Todos los estados</option>
                 <option value="pagado">Pagado</option>
                 <option value="pendiente">Pendiente</option>
+                <option value="por_declarar">Por declarar</option>
                 <option value="reembolsable">Reembolsable</option>
               </select>
               <div className="relative">
                 <Search size={14} className={`absolute left-3 top-1/2 -translate-y-1/2 ${muted}`} />
                 <input
                   type="text"
-                  placeholder="Buscar detalle o nota..."
+                  placeholder="Buscar detalle, RIF o factura..."
                   value={expSearch}
                   onChange={e => setExpSearch(e.target.value)}
                   className={`w-full pl-8 pr-3 py-2 rounded-xl border ${input}`}
@@ -860,9 +1142,14 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-xs">{x.description}</span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${x.status === 'pagado' ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' : 'bg-amber-500/15 text-amber-500 border-amber-500/30'}`}>
-                              {x.status}
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${x.status === 'pagado' ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30' : 'bg-amber-500/15 text-amber-600 border-amber-500/30'}`}>
+                              {x.status === 'por_declarar' ? 'Por declarar' : x.status}
                             </span>
+                            {x.has_fiscal_invoice && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-teal-500/10 text-teal-600 border-teal-500/30">
+                                IVA {x.fiscal_invoice?.iva_rate ?? 0}%
+                              </span>
+                            )}
                             {x.source === 'telegram' && (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-500/15 text-blue-500 border-blue-500/30 inline-flex items-center gap-1">
                                 <Bot size={10} /> Telegram
@@ -870,13 +1157,13 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
                             )}
                           </div>
                           <p className={`text-[11px] ${muted}`}>
-                            {x.date} · {meta.label}{x.driver_name ? ` · ${x.driver_name}` : ''}{x.notes ? ` · ${x.notes}` : ''}
+                            {x.date} · {meta.label}{x.driver_name ? ` · ${x.driver_name}` : ''}{x.fiscal_invoice?.invoice_number ? ` · Fact. ${x.fiscal_invoice.invoice_number}` : ''}{x.notes ? ` · ${x.notes}` : ''}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right font-mono">
-                          <div className="text-xs font-black">${Number(x.amount_usd).toFixed(2)}</div>
+                          <div className="text-xs font-black">{fmtUsd(x.amount_usd)}</div>
                           {x.amount_bs > 0 && <div className={`text-[10px] ${muted}`}>{fmtBs(x.amount_bs)}</div>}
                         </div>
                         <button type="button" onClick={() => handleDeleteExpense(x.id)} className="p-1.5 rounded-lg text-orange-500 hover:bg-orange-500/15 cursor-pointer">
@@ -891,7 +1178,25 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           </div>
         </div>
       )}
+
+      {/* TAB 4: IMPUESTOS & SENIAT */}
+      {tab === 'fiscal' && (
+        <AgencyFiscalSeniatTab
+          taxConfig={taxConfig}
+          onSaveTaxConfig={handleSaveTaxConfig}
+          selectedMonth={selectedMonth}
+          todayKey={todayKey}
+          usdRate={usdRate}
+          financeTotals={financeTotals}
+          toUsdAndBs={toUsdAndBs}
+          onAddFiscalRecord={handleAddFiscalRecord}
+          onDeleteExpense={handleDeleteExpense}
+          onToggleExpenseStatus={handleToggleExpenseStatus}
+          onExportSeniatCsv={handleExportSeniatCsv}
+          saving={saving}
+          isDark={isDark}
+        />
+      )}
     </div>
   );
 }
-
