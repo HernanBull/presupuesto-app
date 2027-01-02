@@ -352,6 +352,81 @@ export default function AgencyFiscalSeniatTab({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Modelo Fiscal por Viaje</span>
+                <select
+                  value={cfgDraft.billing_model || 'commission'}
+                  onChange={e => setCfgDraft(p => ({ ...p, billing_model: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-lg border ${input}`}
+                >
+                  <option value="commission">Modelo A: Solo comisión agencia</option>
+                  <option value="gross_freight">Modelo B: Flete completo (100%)</option>
+                </select>
+              </label>
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Domicilio Fiscal (Folio)</span>
+                <input
+                  type="text"
+                  placeholder="Ej. Av. Bolivar, Cagua, Aragua"
+                  value={cfgDraft.fiscal_address || ''}
+                  onChange={e => setCfgDraft(p => ({ ...p, fiscal_address: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-lg border ${input}`}
+                />
+              </label>
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>Contador Público (CPC)</span>
+                <input
+                  type="text"
+                  placeholder="Ej. Lic. Maria Perez · CPC 123456"
+                  value={cfgDraft.accountant_cpc || ''}
+                  onChange={e => setCfgDraft(p => ({ ...p, accountant_cpc: e.target.value }))}
+                  className={`w-full px-3 py-2 rounded-lg border ${input}`}
+                />
+              </label>
+              <label>
+                <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>N° Folio Inicial</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={cfgDraft.folio_start_number || 1}
+                  onChange={e => setCfgDraft(p => ({ ...p, folio_start_number: Math.max(1, Number(e.target.value) || 1) }))}
+                  className={`w-full px-3 py-2 rounded-lg border font-mono ${input}`}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs pt-0.5">
+              <label className="flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfgDraft.fee_includes_iva !== false}
+                  onChange={e => setCfgDraft(p => ({ ...p, fee_includes_iva: e.target.checked }))}
+                  className="accent-teal-600"
+                />
+                <span>La tarifa de delivery ya incluye IVA</span>
+              </label>
+              <label className="flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfgDraft.apply_islr_retention)}
+                  onChange={e => setCfgDraft(p => ({ ...p, apply_islr_retention: e.target.checked }))}
+                  className="accent-teal-600"
+                />
+                <span>Aplicar Retención ISLR (Decreto 1.808 —</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="34"
+                  value={cfgDraft.islr_retention_pct ?? 3}
+                  onChange={e => setCfgDraft(p => ({ ...p, islr_retention_pct: Number(e.target.value) || 0 }))}
+                  className={`w-14 px-1.5 py-0.5 rounded border font-mono text-[11px] ${input}`}
+                />
+                <span>%)</span>
+              </label>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-[11px] ${muted}`}>
                 Las provisiones automáticas se restan automáticamente al registrar pagos reales en el mes (cero doble conteo).

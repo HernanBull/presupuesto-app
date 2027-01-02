@@ -402,7 +402,7 @@ export function getVenezuelaRange(preset = 'today', customStart = '', customEnd 
 export async function fetchAgencyReportOrders(agencyId, startIso, endIso) {
   let ordersQuery = supabase
     .from('ecommerce_orders_v2')
-    .select('id, status, date, shipping_info, pickup_store_name, workspace_id, delivery_driver_id, delivery_driver_name, delivery_driver_phone, delivery_driver_moto, delivery_telegram_status, delivery_abort_reason, address, order_type')
+    .select('id, status, date, shipping_info, pickup_store_name, workspace_id, delivery_driver_id, delivery_driver_name, delivery_driver_phone, delivery_driver_moto, delivery_telegram_status, delivery_abort_reason, address, order_type, paymentmethod, paymentdetails')
     .gte('date', startIso)
     .lte('date', endIso)
     .order('date', { ascending: false });
@@ -414,7 +414,7 @@ export async function fetchAgencyReportOrders(agencyId, startIso, endIso) {
   const [ordersRes, driversRes, wsRes] = await Promise.all([
     ordersQuery,
     fetchAgencyDrivers(agencyId),
-    supabase.from('workspaces').select('id, name')
+    supabase.from('workspaces').select('id, name, config')
   ]);
 
   const rawOrders = ordersRes.data || [];
@@ -425,9 +425,18 @@ export async function fetchAgencyReportOrders(agencyId, startIso, endIso) {
   });
 
   const wsMap = {};
-  (wsRes.data || []).forEach(w => { if (w.id) wsMap[w.id] = w.name; });
+  const wsRifMap = {};
+  (wsRes.data || []).forEach(w => {
+    if (!w.id) return;
+    wsMap[w.id] = w.name;
+    const cfg = typeof w.config === 'object' && w.config !== null
+      ? w.config
+      : (() => { try { return JSON.parse(w.config || '{}'); } catch { return {}; } })();
+    const rif = String(cfg?.rif || cfg?.taxId || '').trim().toUpperCase();
+    if (rif) wsRifMap[w.id] = rif;
+  });
 
-  return { orders, drivers: driversRes || [], wsMap };
+  return { orders, drivers: driversRes || [], wsMap, wsRifMap };
 }
 
 export function exportReportToCsv(rows, filename) {

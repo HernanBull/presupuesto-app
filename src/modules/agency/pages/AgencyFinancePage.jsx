@@ -3,9 +3,10 @@ import { useOutletContext } from 'react-router-dom';
 import {
   Calculator, Megaphone, Receipt, Plus, Trash2, Download,
   Loader2, Sparkles, DollarSign, Save, Search, Bot, Landmark,
-  ChevronDown, FileSpreadsheet, RotateCcw, CheckCircle2, Clock, AlertTriangle
+  ChevronDown, FileSpreadsheet, RotateCcw, CheckCircle2, Clock, AlertTriangle, BookOpen
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { supabase } from '../../../supabaseClient';
 import {
   fetchAgencyReportOrders,
   fetchAgencyDrivers,
@@ -27,6 +28,9 @@ import {
   buildBreakEvenCurve,
   buildDailyTrendSeries,
   buildExpensesByGroupSeries,
+  buildTripLedgerEntries,
+  buildMerchantBillingSummary,
+  buildDoubleEntrySummary,
   fmtUsd,
   fmtBs,
   fmtEur
@@ -39,6 +43,7 @@ import {
   MarketingRoiCharts
 } from '../components/AgencyFinanceCharts';
 import AgencyFiscalSeniatTab from '../components/AgencyFiscalSeniatTab';
+import AgencyAccountingFolioTab from '../components/AgencyAccountingFolioTab';
 
 export default function AgencyFinancePage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
@@ -47,6 +52,9 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [orders, setOrders] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [wsMap, setWsMap] = useState({});
+  const [wsRifMap, setWsRifMap] = useState({});
+  const [realtimeLive, setRealtimeLive] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef(null);
 
@@ -140,32 +148,63 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [exportMenuOpen]);
 
+  const refreshOrdersMonth = useCallback(async (silent = false) => {
+    if (!agency?.id) return;
+    if (!silent) setLoadingOrders(true);
+    try {
+      const startIso = new Date(`${selectedMonth}-01T00:00:00-04:00`).toISOString();
+      const [y, m] = selectedMonth.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const endIso = new Date(`${selectedMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
+      const [rep, drvs, live] = await Promise.all([
+        fetchAgencyReportOrders(agency.id, startIso, endIso),
+        fetchAgencyDrivers(agency.id),
+        (!usdRate || !eurRate) ? fetchLiveExchangeRates() : Promise.resolve({ usd: null, eur: null })
+      ]);
+      setOrders(rep.orders || []);
+      setDrivers(drvs || []);
+      setWsMap(rep.wsMap || {});
+      setWsRifMap(rep.wsRifMap || {});
+      if (!usdRate && live?.usd) setUsdRate(Number(live.usd.toFixed(2)));
+      if (!eurRate && live?.eur) setEurRate(Number(live.eur.toFixed(2)));
+    } catch (e) {
+      console.error(e);
+    } finally {
+      if (!silent) setLoadingOrders(false);
+    }
+  }, [agency?.id, selectedMonth, usdRate, eurRate]);
+
+  useEffect(() => {
+    refreshOrdersMonth(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agency?.id, selectedMonth]);
+
+  // Suscripción en vivo: cada pedido entregado en comercios aliados actualiza el Folio automáticamente
   useEffect(() => {
     if (!agency?.id) return;
-    const loadData = async () => {
-      setLoadingOrders(true);
-      try {
-        const startIso = new Date(`${selectedMonth}-01T00:00:00-04:00`).toISOString();
-        const [y, m] = selectedMonth.split('-').map(Number);
-        const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-        const endIso = new Date(`${selectedMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
-        const [rep, drvs, live] = await Promise.all([
-          fetchAgencyReportOrders(agency.id, startIso, endIso),
-          fetchAgencyDrivers(agency.id),
-          (!usdRate || !eurRate) ? fetchLiveExchangeRates() : Promise.resolve({ usd: null, eur: null })
-        ]);
-        setOrders(rep.orders || []);
-        setDrivers(drvs || []);
-        if (!usdRate && live?.usd) setUsdRate(Number(live.usd.toFixed(2)));
-        if (!eurRate && live?.eur) setEurRate(Number(live.eur.toFixed(2)));
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setLoadingOrders(false);
-      }
+    let debounceTimer = null;
+    const channel = supabase
+      .channel(`agency-finance-orders-${agency.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ecommerce_orders_v2', filter: `agency_id=eq.${agency.id}` },
+        () => {
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            refreshOrdersMonth(true);
+          }, 900);
+        }
+      )
+      .subscribe((status) => {
+        setRealtimeLive(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      clearTimeout(debounceTimer);
+      setRealtimeLive(false);
+      supabase.removeChannel(channel);
     };
-    loadData();
-  }, [agency?.id, selectedMonth]);
+  }, [agency?.id, refreshOrdersMonth]);
 
   const toUsdAndBs = useCallback((amount, currency) => {
     const val = Number(amount) || 0;
@@ -424,6 +463,37 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     [monthExpenses, monthCampaigns, financeTotals.fiscalProvisionsRemainingUsd]
   );
 
+  // Folio Contable automático por viaje entregado, resumen por comercio y partida doble
+  const tripLedger = useMemo(
+    () => buildTripLedgerEntries({
+      deliveredOrders,
+      wsMap,
+      wsRifMap,
+      fallbackFee,
+      agencyPct: activeAgencyPct,
+      usdRate,
+      taxConfig,
+      selectedMonth
+    }),
+    [deliveredOrders, wsMap, wsRifMap, fallbackFee, activeAgencyPct, usdRate, taxConfig, selectedMonth]
+  );
+
+  const merchantSummary = useMemo(
+    () => buildMerchantBillingSummary(tripLedger.entries),
+    [tripLedger.entries]
+  );
+
+  const doubleEntry = useMemo(
+    () => buildDoubleEntrySummary({
+      tripTotals: tripLedger.totals,
+      monthExpenses,
+      monthCampaigns,
+      usdRate,
+      billingModel: taxConfig.billing_model
+    }),
+    [tripLedger.totals, monthExpenses, monthCampaigns, usdRate, taxConfig.billing_model]
+  );
+
   // Vista previa del IVA cuando el usuario marca factura fiscal en Gastos
   const expInvoicePreview = useMemo(() => {
     if (!expDraft.has_fiscal_invoice || !(Number(expDraft.amount) > 0)) return null;
@@ -621,7 +691,8 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           { id: 'formula', label: 'Fórmula & Equilibrio', icon: Calculator, activeCls: 'bg-[#2F81F7] text-white' },
           { id: 'marketing', label: 'Publicidad & ROI', icon: Megaphone, activeCls: 'bg-violet-600 text-white' },
           { id: 'expenses', label: 'Gastos e Imprevistos', icon: Receipt, activeCls: 'bg-[#2F81F7] text-white' },
-          { id: 'fiscal', label: 'Impuestos & SENIAT', icon: Landmark, activeCls: 'bg-teal-600 text-white' }
+          { id: 'fiscal', label: 'Impuestos & SENIAT', icon: Landmark, activeCls: 'bg-teal-600 text-white' },
+          { id: 'folio', label: `Folio Contable (${tripLedger.totals.tripsCount})`, icon: BookOpen, activeCls: 'bg-slate-800 text-white' }
         ].map(({ id, label, icon: Icon, activeCls }) => (
           <button
             key={id}
@@ -1194,6 +1265,25 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
           onToggleExpenseStatus={handleToggleExpenseStatus}
           onExportSeniatCsv={handleExportSeniatCsv}
           saving={saving}
+          isDark={isDark}
+        />
+      )}
+
+      {/* TAB 5: FOLIO CONTABLE AUTOMÁTICO (VIAJES, COMPRAS, COMERCIOS, DEBE/HABER) */}
+      {tab === 'folio' && (
+        <AgencyAccountingFolioTab
+          agency={agency}
+          taxConfig={taxConfig}
+          selectedMonth={selectedMonth}
+          usdRate={usdRate}
+          eurRate={eurRate}
+          activeAgencyPct={activeAgencyPct}
+          isSimulatingSplit={isSimulatingSplit}
+          tripLedger={tripLedger}
+          merchantSummary={merchantSummary}
+          doubleEntry={doubleEntry}
+          financeTotals={financeTotals}
+          realtimeLive={realtimeLive}
           isDark={isDark}
         />
       )}

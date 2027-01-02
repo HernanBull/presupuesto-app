@@ -108,15 +108,22 @@ export const TAXPAYER_TYPES = [
 export const DEFAULT_TAX_CONFIG = {
   legal_name: '',
   rif: '',
+  fiscal_address: '',
+  accountant_cpc: '',
+  folio_start_number: 1,
   taxpayer_type: 'ordinario',
+  billing_model: 'commission', // 'commission' (Modelo A: solo comisión) | 'gross_freight' (Modelo B: flete 100%)
+  fee_includes_iva: true, // true: la tarifa ya incluye IVA | false: se suma +16% encima
   iva_rate: 16, // 16 | 8 | 0
   auto_iva_enabled: false, // Apagado por defecto hasta que la agencia active facturación IVA
   auto_igtf_enabled: false,
-  igtf_fx_share_pct: 50, // % estimado de cobros recibidos en divisas
+  igtf_fx_share_pct: 50, // % estimado de cobros recibidos en divisas (si el pedido no indica método)
+  apply_islr_retention: false, // Retención ISLR 3% Decreto 1.808 (anticipo acreditable)
+  islr_retention_pct: 3,
   auto_islr_enabled: false,
-  islr_pct: 1, // % anticipo/provisión ISLR sobre ingreso agencia
+  islr_pct: 1, // % anticipo/provisión ISLR sobre base imponible
   auto_municipal_enabled: false,
-  municipal_pct: 1.5, // % patente municipal sobre ingreso agencia
+  municipal_pct: 1.5, // % patente municipal ISAE (LOCAPTEM)
   seniat_due_day: 15 // día límite del mes siguiente
 };
 
@@ -134,6 +141,11 @@ export function normalizeTaxConfig(raw) {
   return {
     ...DEFAULT_TAX_CONFIG,
     ...src,
+    billing_model: src.billing_model === 'gross_freight' ? 'gross_freight' : 'commission',
+    fee_includes_iva: src.fee_includes_iva !== false,
+    apply_islr_retention: Boolean(src.apply_islr_retention),
+    islr_retention_pct: Math.min(34, Math.max(0, Number(src.islr_retention_pct ?? DEFAULT_TAX_CONFIG.islr_retention_pct))),
+    folio_start_number: Math.max(1, Math.round(Number(src.folio_start_number ?? 1))),
     iva_rate: [0, 8, 16].includes(Number(src.iva_rate)) ? Number(src.iva_rate) : 16,
     igtf_fx_share_pct: Math.min(100, Math.max(0, Number(src.igtf_fx_share_pct ?? DEFAULT_TAX_CONFIG.igtf_fx_share_pct))),
     islr_pct: Math.min(34, Math.max(0, Number(src.islr_pct ?? DEFAULT_TAX_CONFIG.islr_pct))),
@@ -537,5 +549,390 @@ export function buildExpensesByGroupSeries({
     .sort((a, b) => b.value - a.value);
 
   return { items, totalAll: Number(totalAll.toFixed(2)) };
+}
+
+function parseJsonSafe(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw) || {}; } catch { return {}; }
+}
+
+const FX_KEYWORDS = ['CASH_USD', 'EFECTIVO_USD', 'ZELLE', 'DIVISA', 'USD_CASH', 'USDT', 'BINANCE', 'PAYPAL', 'EFECTIVO $', 'DOLARES', 'DÓLARES'];
+
+export function detectOrderPaymentInfo(order) {
+  const pd = parseJsonSafe(order?.paymentdetails);
+  const pmRaw = String(order?.paymentmethod || pd?.method || '').trim();
+  const upperPm = pmRaw.toUpperCase();
+
+  let hasFx = FX_KEYWORDS.some(k => upperPm.includes(k));
+  const labels = [];
+  if (pmRaw) labels.push(pmRaw);
+
+  if (Array.isArray(pd?.payments) && pd.payments.length > 0) {
+    pd.payments.forEach(p => {
+      const m = String(p?.method || '').trim();
+      const mu = m.toUpperCase();
+      if (FX_KEYWORDS.some(k => mu.includes(k)) || String(p?.currency || '').toUpperCase() === 'USD') {
+        if (!mu.includes('PAGO_MOVIL') && !mu.includes('BS') && !mu.includes('TRANSFER')) {
+          hasFx = true;
+        }
+      }
+      if (m && !labels.includes(m)) labels.push(m);
+    });
+  }
+
+  return {
+    paymentLabel: labels.length > 0 ? labels.join(' / ') : 'Por confirmar',
+    isForeignCurrency: hasFx
+  };
+}
+
+export function extractOrderBcvRate(order, fallbackUsdRate = 0) {
+  const pd = parseJsonSafe(order?.paymentdetails);
+  const si = parseJsonSafe(order?.shipping_info);
+  const candidates = [
+    pd?.bcvRate,
+    pd?.bcv_rate,
+    pd?.exchangeRate,
+    pd?.rate,
+    si?.bcv_rate,
+    si?.exchange_rate,
+    si?.rate_used
+  ];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n > 0) {
+      return { rate: n, isSealed: true };
+    }
+  }
+  const fb = Number(fallbackUsdRate) || 0;
+  return { rate: fb, isSealed: false };
+}
+
+/**
+ * Construye el Folio Contable automático de viajes entregados (1 asiento por pedido).
+ * Respeta el Modelo A (solo comisión agencia) o Modelo B (100% flete bruto).
+ */
+export function buildTripLedgerEntries({
+  deliveredOrders = [],
+  wsMap = {},
+  wsRifMap = {},
+  fallbackFee = 2,
+  agencyPct = 30,
+  usdRate = 0,
+  taxConfig = DEFAULT_TAX_CONFIG,
+  selectedMonth = getVzlaDateKey().slice(0, 7)
+}) {
+  const cfg = normalizeTaxConfig(taxConfig);
+  const effectiveAgencyPct = Math.max(0, Math.min(100, Number(agencyPct) || 0));
+  const ivaActive = cfg.auto_iva_enabled && cfg.taxpayer_type !== 'no_inscrito' && cfg.iva_rate > 0;
+  const ivaRate = ivaActive ? cfg.iva_rate : 0;
+  const igtfActive = cfg.auto_igtf_enabled && cfg.taxpayer_type !== 'no_inscrito';
+  const applyIslrRet = Boolean(cfg.apply_islr_retention && cfg.islr_retention_pct > 0);
+  const applyMunicipal = Boolean(cfg.auto_municipal_enabled && cfg.municipal_pct > 0);
+
+  const sorted = [...deliveredOrders].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+
+  const entries = sorted.map((o, idx) => {
+    const dateKey = getVzlaDateKey(o.date);
+    const timeStr = o.date
+      ? new Date(o.date).toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit' })
+      : '';
+    const { rate, isSealed } = extractOrderBcvRate(o, usdRate);
+    const { paymentLabel, isForeignCurrency } = detectOrderPaymentInfo(o);
+
+    const merchantName = String(
+      (o.workspace_id && wsMap[o.workspace_id]) ||
+      o.pickup_store_name ||
+      'Comercio Aliado'
+    ).trim();
+    const merchantRif = String((o.workspace_id && wsRifMap[o.workspace_id]) || '').trim();
+
+    const grossFreightUsd = Number(extractDeliveryFee(o.shipping_info, fallbackFee).toFixed(2));
+    const agencyShareUsd = Number((grossFreightUsd * (effectiveAgencyPct / 100)).toFixed(2));
+    const driverShareUsd = Number((grossFreightUsd - agencyShareUsd).toFixed(2));
+
+    // Base sujeta a impuesto según Modelo A (comisión) o Modelo B (flete total)
+    const taxableSubjectUsd = cfg.billing_model === 'gross_freight' ? grossFreightUsd : agencyShareUsd;
+    const baseUsd = ivaActive && cfg.fee_includes_iva
+      ? Number((taxableSubjectUsd / (1 + ivaRate / 100)).toFixed(2))
+      : Number(taxableSubjectUsd.toFixed(2));
+    const ivaUsd = ivaActive
+      ? Number((cfg.fee_includes_iva ? taxableSubjectUsd - baseUsd : baseUsd * (ivaRate / 100)).toFixed(2))
+      : 0;
+
+    // IGTF 3%: aplica cuando la agencia activa IGTF en su perfil y el pago es en divisas
+    const subtotalWithIvaUsd = Number((baseUsd + ivaUsd).toFixed(2));
+    const igtfUsd = igtfActive && isForeignCurrency
+      ? Number((subtotalWithIvaUsd * 0.03).toFixed(2))
+      : 0;
+
+    const totalToInvoiceUsd = Number((subtotalWithIvaUsd + igtfUsd).toFixed(2));
+
+    // Retención ISLR 3% (Decreto 1.808 — anticipo acreditable sobre la base imponible)
+    const islrRetentionUsd = applyIslrRet
+      ? Number((baseUsd * (cfg.islr_retention_pct / 100)).toFixed(2))
+      : 0;
+
+    // Impuesto Municipal / ISAE (LOCAPTEM)
+    const municipalUsd = applyMunicipal
+      ? Number((baseUsd * (cfg.municipal_pct / 100)).toFixed(2))
+      : 0;
+
+    const netCollectUsd = Number((totalToInvoiceUsd - islrRetentionUsd).toFixed(2));
+    const netAgencyAfterTaxUsd = Number((agencyShareUsd - (cfg.fee_includes_iva ? ivaUsd : 0) - municipalUsd).toFixed(2));
+    const shortId = String(o.id || '').slice(0, 8).toUpperCase();
+
+    return {
+      opNumber: idx + 1,
+      refCode: `VJ-${selectedMonth.replace('-', '')}-${String(idx + 1).padStart(4, '0')}`,
+      orderId: o.id,
+      orderShortId: `#${shortId}`,
+      date: dateKey,
+      time: timeStr,
+      merchantId: o.workspace_id || merchantName,
+      merchantName,
+      merchantRif,
+      driverName: o.delivery_driver_name || 'Sin asignar',
+      paymentLabel,
+      isForeignCurrency,
+      rateUsed: rate,
+      rateIsSealed: isSealed,
+      grossFreightUsd,
+      grossFreightBs: Number((grossFreightUsd * rate).toFixed(2)),
+      driverShareUsd,
+      driverShareBs: Number((driverShareUsd * rate).toFixed(2)),
+      agencyShareUsd,
+      agencyShareBs: Number((agencyShareUsd * rate).toFixed(2)),
+      baseUsd,
+      baseBs: Number((baseUsd * rate).toFixed(2)),
+      ivaRate,
+      ivaUsd,
+      ivaBs: Number((ivaUsd * rate).toFixed(2)),
+      igtfUsd,
+      igtfBs: Number((igtfUsd * rate).toFixed(2)),
+      islrRetentionUsd,
+      islrRetentionBs: Number((islrRetentionUsd * rate).toFixed(2)),
+      municipalUsd,
+      municipalBs: Number((municipalUsd * rate).toFixed(2)),
+      totalToInvoiceUsd,
+      totalToInvoiceBs: Number((totalToInvoiceUsd * rate).toFixed(2)),
+      netCollectUsd,
+      netCollectBs: Number((netCollectUsd * rate).toFixed(2)),
+      netAgencyAfterTaxUsd,
+      netAgencyAfterTaxBs: Number((netAgencyAfterTaxUsd * rate).toFixed(2))
+    };
+  });
+
+  const sum = (fn) => Number(entries.reduce((a, r) => a + (Number(fn(r)) || 0), 0).toFixed(2));
+  const totals = {
+    tripsCount: entries.length,
+    fxTripsCount: entries.filter(e => e.isForeignCurrency).length,
+    grossFreightUsd: sum(e => e.grossFreightUsd),
+    grossFreightBs: sum(e => e.grossFreightBs),
+    driverShareUsd: sum(e => e.driverShareUsd),
+    driverShareBs: sum(e => e.driverShareBs),
+    agencyShareUsd: sum(e => e.agencyShareUsd),
+    agencyShareBs: sum(e => e.agencyShareBs),
+    baseUsd: sum(e => e.baseUsd),
+    baseBs: sum(e => e.baseBs),
+    ivaUsd: sum(e => e.ivaUsd),
+    ivaBs: sum(e => e.ivaBs),
+    igtfUsd: sum(e => e.igtfUsd),
+    igtfBs: sum(e => e.igtfBs),
+    islrRetentionUsd: sum(e => e.islrRetentionUsd),
+    islrRetentionBs: sum(e => e.islrRetentionBs),
+    municipalUsd: sum(e => e.municipalUsd),
+    municipalBs: sum(e => e.municipalBs),
+    totalToInvoiceUsd: sum(e => e.totalToInvoiceUsd),
+    totalToInvoiceBs: sum(e => e.totalToInvoiceBs),
+    netCollectUsd: sum(e => e.netCollectUsd),
+    netCollectBs: sum(e => e.netCollectBs),
+    netAgencyAfterTaxUsd: sum(e => e.netAgencyAfterTaxUsd),
+    netAgencyAfterTaxBs: sum(e => e.netAgencyAfterTaxBs)
+  };
+
+  return { entries, totals };
+}
+
+/**
+ * Agrupa los asientos de viaje por comercio aliado para facturación y cobro automático.
+ */
+export function buildMerchantBillingSummary(entries = []) {
+  const map = new Map();
+  entries.forEach(e => {
+    const key = e.merchantId || e.merchantName;
+    if (!map.has(key)) {
+      map.set(key, {
+        merchantId: key,
+        merchantName: e.merchantName,
+        merchantRif: e.merchantRif || '',
+        tripsCount: 0,
+        grossFreightUsd: 0,
+        grossFreightBs: 0,
+        agencyShareUsd: 0,
+        agencyShareBs: 0,
+        baseUsd: 0,
+        baseBs: 0,
+        ivaUsd: 0,
+        ivaBs: 0,
+        igtfUsd: 0,
+        igtfBs: 0,
+        islrRetentionUsd: 0,
+        islrRetentionBs: 0,
+        totalToInvoiceUsd: 0,
+        totalToInvoiceBs: 0,
+        netCollectUsd: 0,
+        netCollectBs: 0
+      });
+    }
+    const row = map.get(key);
+    row.tripsCount += 1;
+    if (!row.merchantRif && e.merchantRif) row.merchantRif = e.merchantRif;
+    row.grossFreightUsd += e.grossFreightUsd;
+    row.grossFreightBs += e.grossFreightBs;
+    row.agencyShareUsd += e.agencyShareUsd;
+    row.agencyShareBs += e.agencyShareBs;
+    row.baseUsd += e.baseUsd;
+    row.baseBs += e.baseBs;
+    row.ivaUsd += e.ivaUsd;
+    row.ivaBs += e.ivaBs;
+    row.igtfUsd += e.igtfUsd;
+    row.igtfBs += e.igtfBs;
+    row.islrRetentionUsd += e.islrRetentionUsd;
+    row.islrRetentionBs += e.islrRetentionBs;
+    row.totalToInvoiceUsd += e.totalToInvoiceUsd;
+    row.totalToInvoiceBs += e.totalToInvoiceBs;
+    row.netCollectUsd += e.netCollectUsd;
+    row.netCollectBs += e.netCollectBs;
+  });
+
+  return Array.from(map.values())
+    .map(r => {
+      const out = { ...r };
+      Object.keys(out).forEach(k => {
+        if (typeof out[k] === 'number' && k !== 'tripsCount') {
+          out[k] = Number(out[k].toFixed(2));
+        }
+      });
+      return out;
+    })
+    .sort((a, b) => b.totalToInvoiceUsd - a.totalToInvoiceUsd);
+}
+
+/**
+ * Construye el Asiento Contable Resumen de Partida Doble (DEBE = HABER)
+ * en USD y Bolívares, listo para revisión del Contador Público (CPC).
+ */
+export function buildDoubleEntrySummary({
+  tripTotals,
+  monthExpenses = [],
+  monthCampaigns = [],
+  usdRate = 0,
+  billingModel = 'commission'
+}) {
+  const rate = Number(usdRate) || 0;
+  const lines = [];
+  const push = (code, account, side, usd, bsOverride = null) => {
+    const cleanUsd = Number((Number(usd) || 0).toFixed(2));
+    if (cleanUsd <= 0) return;
+    const cleanBs = bsOverride !== null ? Number((Number(bsOverride) || 0).toFixed(2)) : Number((cleanUsd * rate).toFixed(2));
+    lines.push({ code, account, side, usd: cleanUsd, bs: cleanBs });
+  };
+
+  // 1) Ingresos por viajes (Modelo A o B)
+  if (tripTotals.tripsCount > 0) {
+    push('1.1.02', 'Cuentas por Cobrar Comercios Aliados', 'DEBE', tripTotals.netCollectUsd, tripTotals.netCollectBs);
+    push('1.1.08', 'Anticipo / Retención ISLR (Decreto 1.808)', 'DEBE', tripTotals.islrRetentionUsd, tripTotals.islrRetentionBs);
+    push(
+      '4.1.01',
+      billingModel === 'gross_freight' ? 'Ingresos por Servicio de Flete (100%)' : 'Ingresos por Comisión de Delivery',
+      'HABER',
+      tripTotals.baseUsd,
+      tripTotals.baseBs
+    );
+    push('2.1.04', 'IVA Débito Fiscal (Ley del IVA)', 'HABER', tripTotals.ivaUsd, tripTotals.ivaBs);
+    push('2.1.05', 'IGTF 3% Percibido por Enterar', 'HABER', tripTotals.igtfUsd, tripTotals.igtfBs);
+
+    // En Modelo B, el pago al motorizado se reconoce como costo directo / CxP
+    if (billingModel === 'gross_freight' && tripTotals.driverShareUsd > 0) {
+      push('5.1.01', 'Costo Directo — Pago a Motorizados', 'DEBE', tripTotals.driverShareUsd, tripTotals.driverShareBs);
+      push('2.1.01', 'Cuentas por Pagar Motorizados', 'HABER', tripTotals.driverShareUsd, tripTotals.driverShareBs);
+    }
+  }
+
+  // 2) Provisión de Impuesto Municipal ISAE (LOCAPTEM) generada por viaje
+  if (tripTotals.municipalUsd > 0) {
+    push('6.1.09', 'Gasto Impuesto Municipal ISAE (LOCAPTEM)', 'DEBE', tripTotals.municipalUsd, tripTotals.municipalBs);
+    push('2.1.06', 'Tributos Municipales por Pagar', 'HABER', tripTotals.municipalUsd, tripTotals.municipalBs);
+  }
+
+  // 3) Gastos operativos, publicidad y pagos fiscales registrados en el mes (sin duplicar IVA)
+  let opBaseUsd = 0, opBaseBs = 0;
+  let mktBaseUsd = 0, mktBaseBs = 0;
+  let ivaCreditUsd = 0, ivaCreditBs = 0;
+  let fiscalPaidUsd = 0, fiscalPaidBs = 0;
+
+  monthExpenses.forEach(x => {
+    const grp = getCategoryMeta(x.category).group;
+    const totalU = Number(x.amount_usd) || 0;
+    const totalB = Number(x.amount_bs) || totalU * rate;
+    if (grp === 'fiscal_seniat') {
+      fiscalPaidUsd += totalU;
+      fiscalPaidBs += totalB;
+      return;
+    }
+    const hasCredit = x.has_fiscal_invoice && x.category !== 'seniat_iva' && Number(x.fiscal_invoice?.iva_usd) > 0;
+    const credU = hasCredit ? Number(x.fiscal_invoice.iva_usd) || 0 : 0;
+    const credB = hasCredit ? (Number(x.fiscal_invoice.iva_bs) || credU * rate) : 0;
+    const netU = Math.max(0, totalU - credU);
+    const netB = Math.max(0, totalB - credB);
+    ivaCreditUsd += credU;
+    ivaCreditBs += credB;
+    if (grp === 'marketing') {
+      mktBaseUsd += netU;
+      mktBaseBs += netB;
+    } else {
+      opBaseUsd += netU;
+      opBaseBs += netB;
+    }
+  });
+
+  monthCampaigns.forEach(c => {
+    const u = Number(c.budget_usd) || 0;
+    const b = Number(c.budget_bs) || u * rate;
+    mktBaseUsd += u;
+    mktBaseBs += b;
+  });
+
+  const cashOutUsd = Number((opBaseUsd + mktBaseUsd + ivaCreditUsd + fiscalPaidUsd).toFixed(2));
+  const cashOutBs = Number((opBaseBs + mktBaseBs + ivaCreditBs + fiscalPaidBs).toFixed(2));
+
+  if (cashOutUsd > 0) {
+    push('6.1.01', 'Gastos Operativos, Flota e Imprevistos', 'DEBE', opBaseUsd, opBaseBs);
+    push('6.1.04', 'Gastos de Publicidad y Mercadeo', 'DEBE', mktBaseUsd, mktBaseBs);
+    push('1.1.05', 'IVA Crédito Fiscal (Facturas Deducibles)', 'DEBE', ivaCreditUsd, ivaCreditBs);
+    push('6.1.08', 'Pagos y Declaraciones SENIAT / Tributos', 'DEBE', fiscalPaidUsd, fiscalPaidBs);
+    push('1.1.01', 'Caja / Bancos / CxP Proveedores', 'HABER', cashOutUsd, cashOutBs);
+  }
+
+  const totalDebeUsd = Number(lines.filter(l => l.side === 'DEBE').reduce((a, l) => a + l.usd, 0).toFixed(2));
+  const totalHaberUsd = Number(lines.filter(l => l.side === 'HABER').reduce((a, l) => a + l.usd, 0).toFixed(2));
+  const totalDebeBs = Number(lines.filter(l => l.side === 'DEBE').reduce((a, l) => a + l.bs, 0).toFixed(2));
+  const totalHaberBs = Number(lines.filter(l => l.side === 'HABER').reduce((a, l) => a + l.bs, 0).toFixed(2));
+
+  const diffUsd = Number((totalDebeUsd - totalHaberUsd).toFixed(2));
+  const diffBs = Number((totalDebeBs - totalHaberBs).toFixed(2));
+
+  return {
+    lines,
+    totalDebeUsd,
+    totalHaberUsd,
+    totalDebeBs,
+    totalHaberBs,
+    diffUsd,
+    diffBs,
+    isBalanced: Math.abs(diffUsd) <= 0.05 && Math.abs(diffBs) <= Math.max(1, rate * 0.05)
+  };
 }
 
