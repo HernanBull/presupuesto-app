@@ -2,22 +2,24 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Radio, Users, DollarSign, LogOut,
-  Sun, Moon, Truck, BarChart3, MapPin, Calculator, MessageSquare, Inbox, ClipboardList
+  Sun, Moon, Truck, BarChart3, MapPin, Calculator, MessageSquare, Inbox, ClipboardList, UserCog
 } from 'lucide-react';
 import { clearAgencySession, fetchDriverInboxMessages, sendAgencyHeartbeat } from './services/agencyService';
+import { hasAgencyPermission, getRoleMeta, getRoleBadgeClass } from './services/agencyRoles';
 import { supabase } from '../../supabaseClient';
 
 const NAV_ITEMS = [
-  { to: '/agencia/dashboard', label: 'Inicio', fullLabel: 'Panel Operativo', icon: LayoutDashboard },
-  { to: '/agencia/despacho', label: 'Despacho', fullLabel: 'Despacho en Vivo', icon: Radio },
-  { to: '/agencia/flota', label: 'Flota', fullLabel: 'Flota (Moto / Carro)', icon: Users },
-  { to: '/agencia/alcance', label: 'Alcance', fullLabel: 'Alcance & Mapa', icon: MapPin },
-  { to: '/agencia/tarifas', label: 'Tarifas', fullLabel: 'Tarifas y Zonas', icon: DollarSign },
-  { to: '/agencia/reportes', label: 'Reportes', fullLabel: 'Reportes & Caja', icon: BarChart3 },
-  { to: '/agencia/finanzas', label: 'Fórmula', fullLabel: 'Fórmula & Gastos', icon: Calculator },
-  { to: '/agencia/comunicacion', label: 'Canal', fullLabel: 'Canal de Comunicación', icon: MessageSquare },
-  { to: '/agencia/mensajes', label: 'Bandeja', fullLabel: 'Bandeja Flota', icon: Inbox, hasBadge: true },
-  { to: '/agencia/auditoria', label: 'Auditoría', fullLabel: 'Auditoría Tickets', icon: ClipboardList }
+  { key: 'dashboard', to: '/agencia/dashboard', label: 'Inicio', fullLabel: 'Panel Operativo', icon: LayoutDashboard },
+  { key: 'despacho', to: '/agencia/despacho', label: 'Despacho', fullLabel: 'Despacho en Vivo', icon: Radio },
+  { key: 'flota', to: '/agencia/flota', label: 'Flota', fullLabel: 'Flota (Moto / Carro)', icon: Users },
+  { key: 'alcance', to: '/agencia/alcance', label: 'Alcance', fullLabel: 'Alcance & Mapa', icon: MapPin },
+  { key: 'tarifas', to: '/agencia/tarifas', label: 'Tarifas', fullLabel: 'Tarifas y Zonas', icon: DollarSign },
+  { key: 'reportes', to: '/agencia/reportes', label: 'Reportes', fullLabel: 'Reportes & Caja', icon: BarChart3 },
+  { key: 'finanzas', to: '/agencia/finanzas', label: 'Fórmula', fullLabel: 'Fórmula & Gastos', icon: Calculator },
+  { key: 'comunicacion', to: '/agencia/comunicacion', label: 'Canal', fullLabel: 'Canal de Comunicación', icon: MessageSquare },
+  { key: 'mensajes', to: '/agencia/mensajes', label: 'Bandeja', fullLabel: 'Bandeja Flota', icon: Inbox, hasBadge: true },
+  { key: 'auditoria', to: '/agencia/auditoria', label: 'Auditoría', fullLabel: 'Auditoría Tickets', icon: ClipboardList },
+  { key: 'equipo', to: '/agencia/equipo', label: 'Equipo', fullLabel: 'Equipo & Roles', icon: UserCog }
 ];
 
 export default function AgencyLayout({ agency, sessionUser, onLogout }) {
@@ -84,6 +86,9 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
     navigate('/agencia/login', { replace: true });
   };
 
+  const visibleNavItems = NAV_ITEMS.filter(item => hasAgencyPermission(sessionUser, item.key));
+  const roleMeta = getRoleMeta(sessionUser?.role || 'owner');
+
   // Tokens ergonómicos (GitHub Dark Dimmed / Stripe Light)
   const bg = isDark ? 'bg-[#0D1117] text-[#E6EDF3]' : 'bg-[#F6F8FA] text-[#1F2328]';
   const surface = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
@@ -112,7 +117,7 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map(({ to, fullLabel, icon: Icon, hasBadge }) => (
+          {visibleNavItems.map(({ to, fullLabel, icon: Icon, hasBadge }) => (
             <NavLink
               key={to}
               to={to}
@@ -140,8 +145,13 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
         </nav>
 
         <div className={`p-3 border-t space-y-2 ${isDark ? 'border-[#30363D]' : 'border-[#D0D7DE]'}`}>
-          <div className={`px-3 py-2 rounded-xl text-xs ${isDark ? 'bg-[#1C2128]' : 'bg-[#F3F4F6]'}`}>
-            <p className="font-bold truncate">{sessionUser?.full_name || 'Dirección'}</p>
+          <div className={`px-3 py-2 rounded-xl text-xs space-y-1 ${isDark ? 'bg-[#1C2128]' : 'bg-[#F3F4F6]'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-bold truncate">{sessionUser?.full_name || 'Dirección'}</p>
+              <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border shrink-0 ${getRoleBadgeClass(sessionUser?.role || 'owner', isDark)}`}>
+                {roleMeta.shortLabel}
+              </span>
+            </div>
             <p className={`text-[11px] truncate ${muted}`}>{sessionUser?.email || 'Portal de Agencia'}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -208,7 +218,7 @@ export default function AgencyLayout({ agency, sessionUser, onLogout }) {
 
         {/* Mobile Fixed Bottom Nav (compact scrollable bar) */}
         <nav className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t flex overflow-x-auto gap-0.5 px-1.5 py-1.5 ${surface}`}>
-          {NAV_ITEMS.map(({ to, label, icon: Icon, hasBadge }) => (
+          {visibleNavItems.map(({ to, label, icon: Icon, hasBadge }) => (
             <NavLink
               key={to}
               to={to}

@@ -13,8 +13,19 @@ import AgencyFinancePage from './pages/AgencyFinancePage';
 import AgencyCommunicationPage from './pages/AgencyCommunicationPage';
 import AgencyDriverInboxPage from './pages/AgencyDriverInboxPage';
 import AgencyTicketAuditPage from './pages/AgencyTicketAuditPage';
-import { getAgencySession, clearAgencySession, fetchAgencyById } from './services/agencyService';
+import AgencyTeamPage from './pages/AgencyTeamPage';
+import AgencyInviteAccessPage from './pages/AgencyInviteAccessPage';
+import { getAgencySession, setAgencySession, clearAgencySession, fetchAgencyById } from './services/agencyService';
+import { hasAgencyPermission, getDefaultRouteForRole } from './services/agencyRoles';
 import { supabase } from '../../supabaseClient';
+
+function RequireAgencyModule({ sessionUser, moduleKey, children }) {
+  if (!hasAgencyPermission(sessionUser, moduleKey)) {
+    const fallback = getDefaultRouteForRole(sessionUser?.role || 'owner', sessionUser?.permissions);
+    return <Navigate to={fallback} replace />;
+  }
+  return children;
+}
 
 export default function AgencyRouter() {
   const [session, setSession] = useState(() => getAgencySession());
@@ -40,19 +51,56 @@ export default function AgencyRouter() {
           return;
         }
 
-        const { data: agencyUser } = await supabase
+        let agencyUser = null;
+        const withPerms = await supabase
           .from('delivery_agency_users')
-          .select('id, agency_id, is_active')
+          .select('id, agency_id, email, full_name, role, permissions, is_active')
           .eq('agency_id', session.agencyId)
           .ilike('email', authUser.email || '')
           .eq('is_active', true)
           .maybeSingle();
+
+        if (withPerms.error) {
+          const fallback = await supabase
+            .from('delivery_agency_users')
+            .select('id, agency_id, email, full_name, role, is_active')
+            .eq('agency_id', session.agencyId)
+            .ilike('email', authUser.email || '')
+            .eq('is_active', true)
+            .maybeSingle();
+          agencyUser = fallback.data;
+        } else {
+          agencyUser = withPerms.data;
+        }
 
         if (!agencyUser) {
           clearAgencySession();
           setSession(null);
           setAgency(null);
           return;
+        }
+
+        // Sincronizar rol y permisos vivos desde DB (evita confiar en localStorage desactualizado)
+        const syncedRole = agencyUser.role || 'owner';
+        const syncedPerms = agencyUser.permissions || null;
+        const prevUser = session.user || {};
+        if (
+          prevUser.role !== syncedRole ||
+          JSON.stringify(prevUser.permissions || null) !== JSON.stringify(syncedPerms) ||
+          prevUser.full_name !== agencyUser.full_name
+        ) {
+          const nextSession = {
+            ...session,
+            user: {
+              id: agencyUser.id,
+              email: agencyUser.email,
+              full_name: agencyUser.full_name,
+              role: syncedRole,
+              permissions: syncedPerms
+            }
+          };
+          setAgencySession(nextSession);
+          setSession(nextSession);
         }
 
         const data = await fetchAgencyById(session.agencyId);
@@ -97,6 +145,18 @@ export default function AgencyRouter() {
         }
       />
 
+      <Route
+        path="acceso"
+        element={
+          <AgencyInviteAccessPage
+            onLoginSuccess={(nextSession, nextAgency) => {
+              setSession(nextSession);
+              setAgency(nextAgency);
+            }}
+          />
+        }
+      />
+
       {!session || !agency ? (
         <Route path="*" element={<Navigate to="/agencia/login" replace />} />
       ) : (
@@ -112,18 +172,35 @@ export default function AgencyRouter() {
             />
           }
         >
-          <Route index element={<Navigate to="/agencia/dashboard" replace />} />
-          <Route path="dashboard" element={<AgencyDashboardPage />} />
-          <Route path="despacho" element={<AgencyDispatchPage />} />
-          <Route path="flota" element={<AgencyDriversPage />} />
-          <Route path="tarifas" element={<AgencyTariffsPage onAgencyUpdated={setAgency} />} />
-          <Route path="reportes" element={<AgencyReportsPage onAgencyUpdated={setAgency} />} />
-          <Route path="finanzas" element={<AgencyFinancePage onAgencyUpdated={setAgency} />} />
-          <Route path="comunicacion" element={<AgencyCommunicationPage onAgencyUpdated={setAgency} />} />
-          <Route path="mensajes" element={<AgencyDriverInboxPage />} />
-          <Route path="auditoria" element={<AgencyTicketAuditPage />} />
-          <Route path="alcance" element={<AgencyCoveragePage onAgencyUpdated={setAgency} />} />
-          <Route path="*" element={<Navigate to="/agencia/dashboard" replace />} />
+          <Route
+            index
+            element={
+              <Navigate
+                to={getDefaultRouteForRole(session.user?.role || 'owner', session.user?.permissions)}
+                replace
+              />
+            }
+          />
+          <Route path="dashboard" element={<RequireAgencyModule sessionUser={session.user} moduleKey="dashboard"><AgencyDashboardPage /></RequireAgencyModule>} />
+          <Route path="despacho" element={<RequireAgencyModule sessionUser={session.user} moduleKey="despacho"><AgencyDispatchPage /></RequireAgencyModule>} />
+          <Route path="flota" element={<RequireAgencyModule sessionUser={session.user} moduleKey="flota"><AgencyDriversPage /></RequireAgencyModule>} />
+          <Route path="tarifas" element={<RequireAgencyModule sessionUser={session.user} moduleKey="tarifas"><AgencyTariffsPage onAgencyUpdated={setAgency} /></RequireAgencyModule>} />
+          <Route path="reportes" element={<RequireAgencyModule sessionUser={session.user} moduleKey="reportes"><AgencyReportsPage onAgencyUpdated={setAgency} /></RequireAgencyModule>} />
+          <Route path="finanzas" element={<RequireAgencyModule sessionUser={session.user} moduleKey="finanzas"><AgencyFinancePage onAgencyUpdated={setAgency} /></RequireAgencyModule>} />
+          <Route path="comunicacion" element={<RequireAgencyModule sessionUser={session.user} moduleKey="comunicacion"><AgencyCommunicationPage onAgencyUpdated={setAgency} /></RequireAgencyModule>} />
+          <Route path="mensajes" element={<RequireAgencyModule sessionUser={session.user} moduleKey="mensajes"><AgencyDriverInboxPage /></RequireAgencyModule>} />
+          <Route path="auditoria" element={<RequireAgencyModule sessionUser={session.user} moduleKey="auditoria"><AgencyTicketAuditPage /></RequireAgencyModule>} />
+          <Route path="alcance" element={<RequireAgencyModule sessionUser={session.user} moduleKey="alcance"><AgencyCoveragePage onAgencyUpdated={setAgency} /></RequireAgencyModule>} />
+          <Route path="equipo" element={<RequireAgencyModule sessionUser={session.user} moduleKey="equipo"><AgencyTeamPage /></RequireAgencyModule>} />
+          <Route
+            path="*"
+            element={
+              <Navigate
+                to={getDefaultRouteForRole(session.user?.role || 'owner', session.user?.permissions)}
+                replace
+              />
+            }
+          />
         </Route>
       )}
     </Routes>

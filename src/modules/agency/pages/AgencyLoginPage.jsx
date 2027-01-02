@@ -4,6 +4,7 @@ import { Truck, Mail, Lock, ArrowRight, Loader2, ShieldCheck, AlertCircle } from
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
 import { setAgencySession } from '../services/agencyService';
+import { getDefaultRouteForRole } from '../services/agencyRoles';
 
 export default function AgencyLoginPage({ onLoginSuccess }) {
   const navigate = useNavigate();
@@ -47,15 +48,22 @@ export default function AgencyLoginPage({ onLoginSuccess }) {
           id: agencyUser.id,
           email: agencyUser.email,
           full_name: agencyUser.full_name,
-          role: agencyUser.role
+          role: agencyUser.role,
+          permissions: agencyUser.permissions || null
         },
         agencyId: agencyUser.agency_id,
         authUserId: authData?.user?.id || null
       };
       setAgencySession(session);
+      // Actualizar last_login_at de forma silenciosa (ignora si aún no corre la migración SQL)
+      supabase
+        .from('delivery_agency_users')
+        .update({ last_login_at: new Date().toISOString() })
+        .eq('id', agencyUser.id)
+        .then(() => {}, () => {});
       toast.success(`Bienvenido a ${agencyUser.delivery_agencies.name}`);
       if (onLoginSuccess) onLoginSuccess(session, agencyUser.delivery_agencies);
-      navigate('/agencia/dashboard', { replace: true });
+      navigate(getDefaultRouteForRole(agencyUser.role, agencyUser.permissions), { replace: true });
     } catch (err) {
       setError(err.message || 'Credenciales inválidas. Verifica tu correo y contraseña.');
     } finally {
