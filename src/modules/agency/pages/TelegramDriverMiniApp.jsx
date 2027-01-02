@@ -32,7 +32,7 @@ const DESKTOP_PLATFORMS = new Set(['tdesktop', 'macos', 'web', 'weba', 'webk', '
 const STATUS_META = {
   disponible: { label: 'Disponible', dot: 'bg-emerald-500', ring: 'border-emerald-500 bg-emerald-500/15 text-emerald-500' },
   ocupado: { label: 'Ocupado', dot: 'bg-amber-500', ring: 'border-amber-500 bg-amber-500/15 text-amber-500' },
-  descansando: { label: 'Descansando', dot: 'bg-slate-400', ring: 'border-slate-500 bg-slate-500/15 text-slate-400' },
+  descansando: { label: 'Descansando', dot: 'bg-slate-400', ring: 'border-slate-400 bg-slate-100 text-slate-600' },
   accidentado: { label: 'Falla / Accidente', dot: 'bg-orange-600', ring: 'border-orange-500 bg-orange-500/15 text-orange-500' }
 };
 
@@ -48,7 +48,7 @@ const INCIDENT_REASONS = [
 export default function TelegramDriverMiniApp() {
   const tg = typeof window !== 'undefined' ? window.Telegram?.WebApp : null;
   const initData = tg?.initData || '';
-  const isDark = tg?.colorScheme ? tg.colorScheme === 'dark' : true;
+  const isDark = false; // Modo claro fijo en la Mini App (ignora tema oscuro de Telegram/sistema)
 
   const [tab, setTab] = useState('home'); // 'home' | 'history' | 'profile' | 'help'
   const [loading, setLoading] = useState(true);
@@ -230,11 +230,41 @@ export default function TelegramDriverMiniApp() {
   }, [initData, invokeApi, loadAuthStatus]);
 
   useEffect(() => {
+    const applyTelegramLightTheme = () => {
+      try {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.style.colorScheme = 'light';
+        document.body.style.setProperty('background-color', '#F6F8FA', 'important');
+        document.body.style.color = '#1F2328';
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', '#FFFFFF');
+      } catch { }
+      if (!tg) return;
+      try {
+        if (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.9')) {
+          tg.setHeaderColor?.('#FFFFFF');
+        }
+      } catch { }
+      try {
+        if (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.1')) {
+          tg.setBackgroundColor?.('#F6F8FA');
+        }
+      } catch { }
+      try {
+        if (!tg.isVersionAtLeast || tg.isVersionAtLeast('7.10')) {
+          tg.setBottomBarColor?.('#FFFFFF');
+        }
+      } catch { }
+    };
+    applyTelegramLightTheme();
+    try { tg?.onEvent?.('themeChanged', applyTelegramLightTheme); } catch { }
+
     let cancelled = false;
     (async () => {
       try {
         tg?.ready();
         tg?.expand();
+        applyTelegramLightTheme();
       } catch { }
       if (!initData) {
         if (!cancelled) {
@@ -264,7 +294,10 @@ export default function TelegramDriverMiniApp() {
         }
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      try { tg?.offEvent?.('themeChanged', applyTelegramLightTheme); } catch { }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initData]);
 

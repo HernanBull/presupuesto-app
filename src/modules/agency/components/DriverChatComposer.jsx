@@ -74,7 +74,7 @@ export function fmtAudioDuration(sec) {
 }
 
 export default function DriverChatComposer({
-  isDark = true,
+  isDark = false,
   placeholder = 'Escribe un mensaje...',
   busy = false,
   disabled = false,

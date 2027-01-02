@@ -45,6 +45,24 @@
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
     <title>AxonMarket</title>
+    <script>
+      (function() {
+        if (window.location.pathname.startsWith('/tg-repartidor')) {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.style.colorScheme = 'light';
+          var metaCs = document.createElement('meta');
+          metaCs.name = 'color-scheme';
+          metaCs.content = 'light';
+          document.head.appendChild(metaCs);
+          var metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) metaTheme.setAttribute('content', '#FFFFFF');
+          var st = document.createElement('style');
+          st.id = 'axon-tg-light-boot';
+          st.textContent = 'html,body{background:#F6F8FA!important;color:#1F2328!important;color-scheme:light!important;}#axon-boot-loader{background:#F6F8FA!important;}#axon-boot-loader>div:first-child{border-color:rgba(47,129,247,0.2)!important;border-top-color:#2F81F7!important;}#axon-boot-loader>div:nth-child(2){color:#1F2328!important;}#axon-force-reload-btn{background:#2F81F7!important;box-shadow:0 4px 12px rgba(47,129,247,0.25)!important;}';
+          document.head.appendChild(st);
+        }
+      })();
+    </script>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
     <!-- ═══ Auto-recuperación ante Desincronización de Caché y Chunks ═══ -->

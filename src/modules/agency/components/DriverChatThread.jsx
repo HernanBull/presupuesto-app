@@ -228,7 +228,7 @@ function AudioBubblePlayer({ src, mediaPath, durationSec, isMine, isDark, onRequ
 export default function DriverChatThread({
   replies = [],
   viewerRole = 'driver', // 'driver' | 'supervisor'
-  isDark = true,
+  isDark = false,
   initialMessage = null,
   onRequestFreshUrls = null
 }) {

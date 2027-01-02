@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
-const AppToaster = () => (
+const AppToaster = ({ variant = 'dark' }) => (
   <Toaster 
     position="bottom-center"
     toastOptions={{
-      style: { background: "#18181b", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "16px", zIndex: 999999 }
+      style: variant === 'light'
+        ? { background: "#FFFFFF", color: "#1F2328", border: "1px solid #D0D7DE", boxShadow: "0 8px 24px rgba(31,35,40,0.12)", borderRadius: "16px", zIndex: 999999 }
+        : { background: "#18181b", color: "#fff", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "16px", zIndex: 999999 }
     }}
   />
 );
@@ -41,16 +43,21 @@ function App() {
   const isEcommerceRoute = !isDeliveryRoute && !isAgencyRoute && !isTelegramDriverApp && !isSuperAdminRoute && !isPresupuestoRoute;
 
   useEffect(() => {
-    if (theme === 'dark') {
+    if (isTelegramDriverApp) {
+      document.documentElement.classList.remove('dark');
+      document.documentElement.style.colorScheme = 'light';
+    } else if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-    localStorage.setItem('theme', theme);
+    if (!isTelegramDriverApp) {
+      localStorage.setItem('theme', theme);
+    }
     
     // Iniciar el motor de Telegram a nivel global para que escuche en todos los módulos
     startTelegramEngine();
-  }, [theme]);
+  }, [theme, isTelegramDriverApp]);
 
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
@@ -115,7 +122,7 @@ function App() {
   if (isTelegramDriverApp) {
     return (
       <>
-        <AppToaster />
+        <AppToaster variant="light" />
         <TelegramDriverMiniApp />
       </>
     );
