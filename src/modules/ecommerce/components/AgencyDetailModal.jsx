@@ -2,8 +2,16 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   X, MapPin, Bike, Car, CheckCircle2, AlertTriangle, Clock,
   MessageCircle, Search, Layers, DollarSign, ShieldCheck, Truck,
-  Loader2, Navigation, Star
+  Loader2, Navigation, Star, Briefcase
 } from 'lucide-react';
+import {
+  FISCAL_MODELS,
+  COMMERCIAL_MODELS,
+  PAYMENT_METHODS_OPTIONS,
+  RATE_POLICIES,
+  WEEKDAYS,
+  getCutoffFrequencyLabel
+} from '../../agency/services/agencyBusinessModels';
 import CoverageMapCanvas from '../../agency/components/CoverageMapCanvas';
 import {
   searchAddressSuggestions,
@@ -623,7 +631,91 @@ export default function AgencyDetailModal({
           )}
 
           {activeTab === 'info' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-4 text-xs">
+              {agency.business_model && (
+                <div className="border border-blue-200 dark:border-blue-500/25 rounded-2xl p-4 space-y-3 bg-blue-50/50 dark:bg-blue-500/5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-black text-xs uppercase tracking-wider text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                      <Briefcase size={14} className="text-blue-600" /> Modelos de Negocio, Cortes y Pagos
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-300">
+                      {FISCAL_MODELS.find(f => f.id === agency.business_model.fiscal_model)?.shortLabel || 'Modelo A · Comisión'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(agency.business_model.enabled_commercial_models || []).map(mid => {
+                      const cm = COMMERCIAL_MODELS.find(m => m.id === mid);
+                      if (!cm) return null;
+                      const isDef = agency.business_model.default_commercial_model === mid;
+                      return (
+                        <span
+                          key={mid}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            isDef
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200'
+                          }`}
+                        >
+                          {cm.code}: {cm.shortLabel}{isDef ? ' ★' : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-[11px]">
+                    <div className="rounded-xl p-2.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+                      <span className="block text-[9px] font-bold uppercase text-slate-500">Ciclo de Corte</span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {getCutoffFrequencyLabel(agency.business_model.cutoff_frequency)}
+                        {agency.business_model.cutoff_frequency === 'weekly' && (
+                          <span className="font-normal text-slate-500">
+                            {' '}({WEEKDAYS.find(w => w.id === agency.business_model.weekly_cutoff_day)?.short} → pago {WEEKDAYS.find(w => w.id === agency.business_model.weekly_pay_day)?.short})
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="rounded-xl p-2.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+                      <span className="block text-[9px] font-bold uppercase text-slate-500">Tasa BCV Aplicada</span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {RATE_POLICIES.find(r => r.id === agency.business_model.rate_policy)?.shortLabel || 'BCV día del viaje'}
+                      </span>
+                    </div>
+                    <div className="rounded-xl p-2.5 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800">
+                      <span className="block text-[9px] font-bold uppercase text-slate-500">Crédito / Espera</span>
+                      <span className="font-bold text-slate-900 dark:text-white font-mono">
+                        {agency.business_model.credit_limit_usd > 0 ? `Lím. $${agency.business_model.credit_limit_usd}` : 'Sin límite'}
+                        {agency.business_model.cancel_wait_fee_usd > 0 ? ` · Ret. $${Number(agency.business_model.cancel_wait_fee_usd).toFixed(2)}` : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
+                    <p>
+                      <span className="text-slate-500">Formas de pago aceptadas:</span>{' '}
+                      <b>
+                        {(agency.business_model.accepted_payments || [])
+                          .map(pid => PAYMENT_METHODS_OPTIONS.find(p => p.id === pid)?.label)
+                          .filter(Boolean)
+                          .join(', ')}
+                      </b>
+                    </p>
+                    {agency.business_model.enabled_commercial_models?.includes('cod') && (
+                      <p>
+                        <span className="text-slate-500">Contra Entrega (COD):</span>{' '}
+                        <b>Disponible</b> (comisión recaudo {agency.business_model.cod_fee_pct}%).
+                      </p>
+                    )}
+                    {agency.business_model.custom_terms_note && (
+                      <p className="italic text-slate-600 dark:text-zinc-400 pt-0.5">
+                        “{agency.business_model.custom_terms_note}”
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="border border-slate-200 dark:border-zinc-800 rounded-2xl p-4 space-y-3 bg-slate-50 dark:bg-zinc-950">
                 <h3 className="font-black text-xs uppercase tracking-wider text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
                   <DollarSign size={14} className="text-emerald-600" /> Tarifas Base y Tasa Oficial
@@ -687,6 +779,7 @@ export default function AgencyDetailModal({
                     </a>
                   )}
                 </div>
+              </div>
               </div>
             </div>
           )}

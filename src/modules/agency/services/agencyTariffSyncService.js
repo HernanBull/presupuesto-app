@@ -1,4 +1,5 @@
 import { supabase } from '../../../supabaseClient';
+import { buildPublicBusinessModel } from './agencyBusinessModels';
 import { DEFAULT_HUB, haversineKm, isPointInPolygon, quoteDeliveryFromConfig } from './mapsService';
 import { fetchAllPublishedCoverageAreasMap } from './coverageStorageService';
 
@@ -203,6 +204,7 @@ export function normalizePublicAgency(row) {
     contact_name: row.contact_name || '',
     contact_phone: row.contact_phone || '',
     updated_at: row.updated_at || ratesUpdatedAt || null,
+    business_model: buildPublicBusinessModel(row.working_hours?.business_model),
     exchange_rates: {
       bcv_usd: bcvUsd,
       bcv_eur: bcvEur,

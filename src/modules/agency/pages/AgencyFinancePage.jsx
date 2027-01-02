@@ -44,6 +44,10 @@ import {
 } from '../components/AgencyFinanceCharts';
 import AgencyFiscalSeniatTab from '../components/AgencyFiscalSeniatTab';
 import AgencyAccountingFolioTab from '../components/AgencyAccountingFolioTab';
+import {
+  normalizeBusinessModelConfig,
+  computeCutoffWindow
+} from '../services/agencyBusinessModels';
 
 export default function AgencyFinancePage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
@@ -74,6 +78,22 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   );
   const [taxConfig, setTaxConfig] = useState(() =>
     normalizeTaxConfig(agency?.working_hours?.finance?.tax_config)
+  );
+  const businessModelConfig = useMemo(
+    () => normalizeBusinessModelConfig(agency?.working_hours?.business_model),
+    [agency?.working_hours?.business_model]
+  );
+  const effectiveTaxConfig = useMemo(() => {
+    const bmRaw = agency?.working_hours?.business_model;
+    if (bmRaw?.fiscal_model) {
+      return { ...taxConfig, billing_model: bmRaw.fiscal_model };
+    }
+    return taxConfig;
+  }, [taxConfig, agency?.working_hours?.business_model]);
+  const [periodMode, setPeriodMode] = useState('month'); // 'month' | 'cutoff'
+  const cutoffWindow = useMemo(
+    () => computeCutoffWindow(businessModelConfig, todayKey),
+    [businessModelConfig, todayKey]
   );
 
   // Filtros avanzados del historial de gastos
@@ -112,6 +132,10 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
   // Simulador de punto de equilibrio y vista previa de margen agencia
   const splitStorageKey = `agency_driver_pct_${agency?.id || 'default'}`;
   const defaultDriverPct = useMemo(() => {
+    const bmRaw = agency?.working_hours?.business_model;
+    if (bmRaw && Number.isFinite(Number(bmRaw.driver_pct))) {
+      return Math.min(95, Math.max(10, Math.round(Number(bmRaw.driver_pct))));
+    }
     try {
       const raw = localStorage.getItem(splitStorageKey);
       if (raw !== null && raw !== '') {
@@ -120,7 +144,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       }
     } catch {}
     return 75;
-  }, [splitStorageKey]);
+  }, [splitStorageKey, agency?.working_hours?.business_model]);
 
   const [simAvgFee, setSimAvgFee] = useState(String(agency?.moto_base_fee || 2.5));
   const [simDriverPct, setSimDriverPct] = useState(defaultDriverPct);
@@ -152,10 +176,17 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     if (!agency?.id) return;
     if (!silent) setLoadingOrders(true);
     try {
-      const startIso = new Date(`${selectedMonth}-01T00:00:00-04:00`).toISOString();
-      const [y, m] = selectedMonth.split('-').map(Number);
-      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-      const endIso = new Date(`${selectedMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
+      let startIso;
+      let endIso;
+      if (periodMode === 'cutoff') {
+        startIso = new Date(`${cutoffWindow.startDate}T00:00:00-04:00`).toISOString();
+        endIso = new Date(`${cutoffWindow.endDate}T23:59:59.999-04:00`).toISOString();
+      } else {
+        startIso = new Date(`${selectedMonth}-01T00:00:00-04:00`).toISOString();
+        const [y, m] = selectedMonth.split('-').map(Number);
+        const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        endIso = new Date(`${selectedMonth}-${String(lastDay).padStart(2, '0')}T23:59:59.999-04:00`).toISOString();
+      }
       const [rep, drvs, live] = await Promise.all([
         fetchAgencyReportOrders(agency.id, startIso, endIso),
         fetchAgencyDrivers(agency.id),
@@ -172,12 +203,12 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
     } finally {
       if (!silent) setLoadingOrders(false);
     }
-  }, [agency?.id, selectedMonth, usdRate, eurRate]);
+  }, [agency?.id, selectedMonth, periodMode, cutoffWindow.startDate, cutoffWindow.endDate, usdRate, eurRate]);
 
   useEffect(() => {
     refreshOrdersMonth(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agency?.id, selectedMonth]);
+  }, [agency?.id, selectedMonth, periodMode, cutoffWindow.startDate, cutoffWindow.endDate]);
 
   // Suscripción en vivo: cada pedido entregado en comercios aliados actualiza el Folio automáticamente
   useEffect(() => {
@@ -472,10 +503,10 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       fallbackFee,
       agencyPct: activeAgencyPct,
       usdRate,
-      taxConfig,
+      taxConfig: effectiveTaxConfig,
       selectedMonth
     }),
-    [deliveredOrders, wsMap, wsRifMap, fallbackFee, activeAgencyPct, usdRate, taxConfig, selectedMonth]
+    [deliveredOrders, wsMap, wsRifMap, fallbackFee, activeAgencyPct, usdRate, effectiveTaxConfig, selectedMonth]
   );
 
   const merchantSummary = useMemo(
@@ -489,9 +520,9 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       monthExpenses,
       monthCampaigns,
       usdRate,
-      billingModel: taxConfig.billing_model
+      billingModel: effectiveTaxConfig.billing_model
     }),
-    [tripLedger.totals, monthExpenses, monthCampaigns, usdRate, taxConfig.billing_model]
+    [tripLedger.totals, monthExpenses, monthCampaigns, usdRate, effectiveTaxConfig.billing_model]
   );
 
   // Vista previa del IVA cuando el usuario marca factura fiscal en Gastos
@@ -1253,7 +1284,7 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       {/* TAB 4: IMPUESTOS & SENIAT */}
       {tab === 'fiscal' && (
         <AgencyFiscalSeniatTab
-          taxConfig={taxConfig}
+          taxConfig={effectiveTaxConfig}
           onSaveTaxConfig={handleSaveTaxConfig}
           selectedMonth={selectedMonth}
           todayKey={todayKey}
@@ -1273,7 +1304,11 @@ export default function AgencyFinancePage({ onAgencyUpdated }) {
       {tab === 'folio' && (
         <AgencyAccountingFolioTab
           agency={agency}
-          taxConfig={taxConfig}
+          taxConfig={effectiveTaxConfig}
+          businessModelConfig={businessModelConfig}
+          periodMode={periodMode}
+          onChangePeriodMode={setPeriodMode}
+          cutoffWindow={cutoffWindow}
           selectedMonth={selectedMonth}
           usdRate={usdRate}
           eurRate={eurRate}

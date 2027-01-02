@@ -2,20 +2,29 @@ import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
   Bike, Car, Plus, Trash2, Save, Loader2, MapPin,
-  CloudRain, Moon, Clock, Eye, CheckCircle2, AlertTriangle, RefreshCw, DollarSign
+  CloudRain, Moon, Clock, Eye, CheckCircle2, AlertTriangle, RefreshCw, DollarSign, Briefcase
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { supabase } from '../../../supabaseClient';
 import {
   saveAgencyTariffs,
+  saveAgencyWorkingHoursPatch,
   fetchLiveExchangeRates,
   getAgencyRatesConfig,
   getVzlaDateKey
 } from '../services/agencyService';
+import { normalizeBusinessModelConfig } from '../services/agencyBusinessModels';
+import AgencyBusinessModelSettings from '../components/AgencyBusinessModelSettings';
 
 export default function AgencyTariffsPage({ onAgencyUpdated }) {
   const { agency, isDark } = useOutletContext();
+  const [pageTab, setPageTab] = useState('tariffs'); // 'tariffs' | 'models'
   const [saving, setSaving] = useState(false);
   const [refreshingRates, setRefreshingRates] = useState(false);
+  const [modelConfig, setModelConfig] = useState(() =>
+    normalizeBusinessModelConfig(agency?.working_hours?.business_model)
+  );
+  const [merchants, setMerchants] = useState([]);
 
   const initialRates = getAgencyRatesConfig(agency);
   const [bcvRate, setBcvRate] = useState(initialRates.bcv_usd ? String(initialRates.bcv_usd) : '');
@@ -68,7 +77,45 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
     if (!initialRates.bcv_usd || !initialRates.bcv_eur) {
       handleRefreshRates(true);
     }
+    supabase.from('workspaces').select('id, name').order('name').then(
+      ({ data }) => { if (Array.isArray(data)) setMerchants(data.filter(w => w.id && w.name)); },
+      () => {}
+    );
   }, []);
+
+  const handleSaveBusinessModels = async () => {
+    if (!agency?.id) return;
+    setSaving(true);
+    try {
+      const normalized = normalizeBusinessModelConfig(modelConfig);
+      const prevFin = agency?.working_hours?.finance || {};
+      const prevTaxCfg = prevFin.tax_config || {};
+      const updated = await saveAgencyWorkingHoursPatch(agency.id, agency?.working_hours, {
+        business_model: {
+          ...normalized,
+          updated_at: new Date().toISOString()
+        },
+        finance: {
+          ...prevFin,
+          tax_config: {
+            ...prevTaxCfg,
+            billing_model: normalized.fiscal_model
+          }
+        }
+      });
+      try {
+        localStorage.setItem(`agency_driver_pct_${agency.id}`, String(normalized.driver_pct));
+      } catch {}
+      setModelConfig(normalized);
+      if (onAgencyUpdated) onAgencyUpdated(updated);
+      toast.success('Modelos de negocio, cortes y reparto sincronizados en toda la plataforma.');
+    } catch (err) {
+      console.error(err);
+      toast.error('Error guardando modelos de negocio.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const card = isDark ? 'bg-[#161B22] border-[#30363D]' : 'bg-white border-[#D0D7DE]';
   const input = isDark
@@ -166,22 +213,62 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
       {/* Header + Save */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight">Tarifas y Zonas de Envío</h1>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+            {pageTab === 'models' ? 'Modelos de Negocio & Cortes' : 'Tarifas y Zonas de Envío'}
+          </h1>
           <p className={`text-xs sm:text-sm mt-0.5 ${muted}`}>
-            Configura tus precios de <b>Moto</b> y <b>Carro</b> en <b>{billingCurrency}</b> con conversión automática a Bolívares.
+            {pageTab === 'models'
+              ? 'Configura Modelo A/B (SENIAT), tratos comerciales (C–G), cortes semanales/quincenales y pagos.'
+              : <>Configura tus precios de <b>Moto</b> y <b>Carro</b> en <b>{billingCurrency}</b> con conversión automática a Bolívares.</>}
           </p>
         </div>
+        {pageTab === 'tariffs' && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+          >
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+            <span>Guardar y Publicar</span>
+          </button>
+        )}
+      </div>
+
+      {/* Pestañas: Tarifas & Precios | Modelos & Cortes */}
+      <div className={`border rounded-2xl p-1.5 inline-flex flex-wrap gap-1 ${card}`}>
         <button
           type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="px-5 py-2.5 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+          onClick={() => setPageTab('tariffs')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            pageTab === 'tariffs' ? 'bg-[#2F81F7] text-white' : muted
+          }`}
         >
-          {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-          <span>Guardar y Publicar</span>
+          <DollarSign size={14} /> <span>Tarifas &amp; Precios</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setPageTab('models')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            pageTab === 'models' ? 'bg-[#2F81F7] text-white' : muted
+          }`}
+        >
+          <Briefcase size={14} /> <span>Modelos &amp; Cortes</span>
         </button>
       </div>
 
+      {pageTab === 'models' ? (
+        <AgencyBusinessModelSettings
+          modelConfig={modelConfig}
+          onChange={setModelConfig}
+          onSave={handleSaveBusinessModels}
+          saving={saving}
+          merchants={merchants}
+          usdRate={Number(bcvRate) || 0}
+          isDark={isDark}
+        />
+      ) : (
+      <>
       {/* Tarjeta de Tasas BCV (USD) y Euro (EUR) */}
       <div className={`border rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4 ${card}`}>
         <div className="space-y-1 flex-1">
@@ -519,6 +606,8 @@ export default function AgencyTariffsPage({ onAgencyUpdated }) {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

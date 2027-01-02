@@ -1,11 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import {
   BookOpen, Printer, Download, Store, Scale, Receipt, Search,
-  CheckCircle2, AlertTriangle, Radio, FileCheck2, Landmark
+  CheckCircle2, AlertTriangle, Radio, FileCheck2, Landmark, Copy, Calendar
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { exportReportToCsv } from '../services/agencyService';
 import { getCategoryMeta, TAXPAYER_TYPES, fmtUsd, fmtBs } from '../services/agencyFinanceMath';
+import {
+  getMerchantAgreement,
+  getCutoffFrequencyLabel,
+  formatMerchantCutoffStatement
+} from '../services/agencyBusinessModels';
 
 const escHtml = (v) => String(v ?? '')
   .replace(/&/g, '&amp;')
@@ -18,6 +23,10 @@ const fmtNumVe = (v) => (Number(v) || 0).toLocaleString('es-VE', { minimumFracti
 export default function AgencyAccountingFolioTab({
   agency,
   taxConfig,
+  businessModelConfig,
+  periodMode = 'month',
+  onChangePeriodMode,
+  cutoffWindow,
   selectedMonth,
   usdRate,
   eurRate,
@@ -444,26 +453,58 @@ export default function AgencyAccountingFolioTab({
         </div>
       </div>
 
-      {/* Selector de los 4 Sub-Folios */}
-      <div className={`border rounded-2xl p-1.5 inline-flex flex-wrap gap-1 ${card}`}>
-        {[
-          { id: 'trips', label: `Ventas / Viajes (${tripLedger.totals.tripsCount})`, icon: BookOpen },
-          { id: 'purchases', label: `Compras IVA Crédito (${financeTotals.creditInvoiceRows.length})`, icon: Receipt },
-          { id: 'merchants', label: `Por Comercio (${merchantSummary.length})`, icon: Store },
-          { id: 'journal', label: 'Asiento Debe / Haber', icon: Scale }
-        ].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              subTab === id ? 'bg-teal-600 text-white' : muted
-            }`}
-          >
-            <Icon size={13} /> <span>{label}</span>
-          </button>
-        ))}
+      {/* Selector de los 4 Sub-Folios + Filtro Mes / Corte Actual */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={`border rounded-2xl p-1.5 inline-flex flex-wrap gap-1 ${card}`}>
+          {[
+            { id: 'trips', label: `Ventas / Viajes (${tripLedger.totals.tripsCount})`, icon: BookOpen },
+            { id: 'purchases', label: `Compras IVA Crédito (${financeTotals.creditInvoiceRows.length})`, icon: Receipt },
+            { id: 'merchants', label: `Por Comercio (${merchantSummary.length})`, icon: Store },
+            { id: 'journal', label: 'Asiento Debe / Haber', icon: Scale }
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                subTab === id ? 'bg-teal-600 text-white' : muted
+              }`}
+            >
+              <Icon size={13} /> <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {onChangePeriodMode && cutoffWindow && (
+          <div className={`border rounded-xl p-1 inline-flex items-center gap-1 text-[11px] ${card}`}>
+            <button
+              type="button"
+              onClick={() => onChangePeriodMode('month')}
+              className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                periodMode === 'month' ? 'bg-[#2F81F7] text-white' : muted
+              }`}
+            >
+              Mes ({selectedMonth})
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangePeriodMode('cutoff')}
+              className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1 ${
+                periodMode === 'cutoff' ? 'bg-amber-600 text-white' : muted
+              }`}
+              title={cutoffWindow.label}
+            >
+              <Calendar size={11} /> Corte Actual ({getCutoffFrequencyLabel(cutoffWindow.frequency)})
+            </button>
+          </div>
+        )}
       </div>
+
+      {periodMode === 'cutoff' && cutoffWindow && (
+        <div className={`border border-amber-500/35 bg-amber-500/10 rounded-xl px-3.5 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400`}>
+          Mostrando pedidos entregados del <b>{cutoffWindow.label}</b>.
+        </div>
+      )}
 
       {/* SUB-FOLIO 1: VENTAS / FLETES POR VIAJE */}
       {subTab === 'trips' && (
@@ -652,6 +693,7 @@ export default function AgencyAccountingFolioTab({
                 <tr>
                   <th className={thCls}>#</th>
                   <th className={thCls}>Comercio Aliado</th>
+                  <th className={thCls}>Acuerdo / Corte</th>
                   <th className={thCls}>RIF</th>
                   <th className={`${thCls} text-center`}>Viajes</th>
                   <th className={`${thCls} text-right`}>Flete Bruto</th>
@@ -660,35 +702,67 @@ export default function AgencyAccountingFolioTab({
                   <th className={`${thCls} text-right`}>IGTF 3%</th>
                   <th className={`${thCls} text-right`}>Ret. ISLR 3%</th>
                   <th className={`${thCls} text-right`}>Neto a Cobrar</th>
+                  <th className={`${thCls} text-center`}>Cobro</th>
                 </tr>
               </thead>
               <tbody>
                 {merchantSummary.length === 0 ? (
                   <tr>
-                    <td colSpan="10" className={`px-4 py-8 text-center text-xs ${muted}`}>
-                      Sin viajes entregados de comercios aliados en {selectedMonth}.
+                    <td colSpan="12" className={`px-4 py-8 text-center text-xs ${muted}`}>
+                      Sin viajes entregados de comercios aliados en este período.
                     </td>
                   </tr>
-                ) : merchantSummary.map((m, idx) => (
-                  <tr key={m.merchantId}>
-                    <td className={`${tdCls} text-center font-mono`}>{idx + 1}</td>
-                    <td className={`${tdCls} font-bold`}>{m.merchantName}</td>
-                    <td className={`${tdCls} font-mono`}>{m.merchantRif || '—'}</td>
-                    <td className={`${tdCls} text-center font-mono font-black text-blue-500`}>{m.tripsCount}</td>
-                    <td className={`${tdCls} text-right font-mono`}>
-                      <div>{fmtUsd(m.grossFreightUsd)}</div>
-                      <div className={`text-[10px] ${muted}`}>{fmtBs(m.grossFreightBs)}</div>
-                    </td>
-                    <td className={`${tdCls} text-right font-mono`}>{fmtUsd(m.baseUsd)}</td>
-                    <td className={`${tdCls} text-right font-mono text-amber-600`}>{fmtUsd(m.ivaUsd)}</td>
-                    <td className={`${tdCls} text-right font-mono text-blue-500`}>{fmtUsd(m.igtfUsd)}</td>
-                    <td className={`${tdCls} text-right font-mono text-teal-600`}>{fmtUsd(m.islrRetentionUsd)}</td>
-                    <td className={`${tdCls} text-right font-mono`}>
-                      <div className="font-black text-emerald-600">{fmtUsd(m.netCollectUsd)}</div>
-                      <div className={`text-[10px] ${muted}`}>{fmtBs(m.netCollectBs)}</div>
-                    </td>
-                  </tr>
-                ))}
+                ) : merchantSummary.map((m, idx) => {
+                  const agr = getMerchantAgreement(businessModelConfig, m.merchantId, m.merchantName);
+                  return (
+                    <tr key={m.merchantId}>
+                      <td className={`${tdCls} text-center font-mono`}>{idx + 1}</td>
+                      <td className={`${tdCls} font-bold`}>{m.merchantName}</td>
+                      <td className={tdCls}>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          agr.isCustom
+                            ? 'bg-teal-500/15 text-teal-600 border-teal-500/30'
+                            : `${sub} ${muted}`
+                        }`}>
+                          {agr.modelCode} · {getCutoffFrequencyLabel(agr.cutoffFrequency)}
+                        </span>
+                      </td>
+                      <td className={`${tdCls} font-mono`}>{m.merchantRif || '—'}</td>
+                      <td className={`${tdCls} text-center font-mono font-black text-blue-500`}>{m.tripsCount}</td>
+                      <td className={`${tdCls} text-right font-mono`}>
+                        <div>{fmtUsd(m.grossFreightUsd)}</div>
+                        <div className={`text-[10px] ${muted}`}>{fmtBs(m.grossFreightBs)}</div>
+                      </td>
+                      <td className={`${tdCls} text-right font-mono`}>{fmtUsd(m.baseUsd)}</td>
+                      <td className={`${tdCls} text-right font-mono text-amber-600`}>{fmtUsd(m.ivaUsd)}</td>
+                      <td className={`${tdCls} text-right font-mono text-blue-500`}>{fmtUsd(m.igtfUsd)}</td>
+                      <td className={`${tdCls} text-right font-mono text-teal-600`}>{fmtUsd(m.islrRetentionUsd)}</td>
+                      <td className={`${tdCls} text-right font-mono`}>
+                        <div className="font-black text-emerald-600">{fmtUsd(m.netCollectUsd)}</div>
+                        <div className={`text-[10px] ${muted}`}>{fmtBs(m.netCollectBs)}</div>
+                      </td>
+                      <td className={`${tdCls} text-center`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = formatMerchantCutoffStatement({
+                              agencyName: entityName,
+                              merchant: m,
+                              cutoffLabel: periodMode === 'cutoff' && cutoffWindow ? cutoffWindow.label : `Mes ${selectedMonth}`,
+                              usdRate
+                            });
+                            navigator.clipboard?.writeText(txt);
+                            toast.success(`Estado de cuenta de ${m.merchantName} copiado para WhatsApp/Telegram.`);
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${sub} hover:border-emerald-500`}
+                          title="Copiar estado de cuenta para enviar por WhatsApp o Telegram"
+                        >
+                          <Copy size={11} /> Copiar
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
