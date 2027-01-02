@@ -4275,6 +4275,8 @@ async function handleWebAppAction(body: any, supabase: any) {
   // CAPA DE SEGURIDAD: PIN (4 o 6 dígitos) + BIOMETRÍA + SESIÓN FIRMADA HMAC
   // ============================================================================
   const sec = driver ? await readDriverSecurity(driverId, agency, supabase) : null;
+  const totpRec = driver ? readDriverTotp(driverId, agency) : null;
+  const totpEnabled = Boolean(totpRec?.enabled && totpRec?.secret);
   const isLocked = Boolean(sec?.locked_until && new Date(sec.locked_until).getTime() > Date.now());
   const hasPin = Boolean(sec?.pin_hash && sec?.pin_salt && !sec?.pin_reset_required);
   const MAX_FAILS = 5;
@@ -4315,6 +4317,7 @@ async function handleWebAppAction(body: any, supabase: any) {
       pinLength: Number(sec?.pin_length) === 6 ? 6 : 4,
       pinResetRequired: Boolean(sec?.pin_reset_required),
       bioEnabled: Boolean(sec?.bio_enabled && sec?.bio_token_hash),
+      totpEnabled,
       lockedUntil: isLocked ? sec?.locked_until : null,
       attemptsLeft: remaining,
       storageMode: sec?.__mode || 'none',
@@ -4450,6 +4453,67 @@ async function handleWebAppAction(body: any, supabase: any) {
     return jsonRes({ success: true, messageId: created?.id || null, ticketCode: created?.ticketCode || null, notified: 1 });
   }
 
+  // A6. RECUPERAR PIN CON GOOGLE AUTHENTICATOR (TOTP RFC 6238, protegido contra fuerza bruta)
+  if (action === 'recover_pin_totp') {
+    if (!driver) return jsonRes({ success: false, error: 'No estás registrado como repartidor.' });
+    if (!totpEnabled || !totpRec?.secret) {
+      return jsonRes({ success: false, error: 'No tienes Google Authenticator activado. Solicita reseteo al supervisor.' });
+    }
+    if (isLocked) {
+      return jsonRes({ success: false, code: 'LOCKED', lockedUntil: sec?.locked_until, error: 'Acceso bloqueado temporalmente por intentos fallidos.' });
+    }
+
+    const code = String(payload.code || '').replace(/\D/g, '').trim();
+    const newPin = String(payload.newPin || '').trim();
+    if (code.length !== 6) {
+      return jsonRes({ success: false, error: 'Ingresa el código de 6 dígitos de Google Authenticator.' });
+    }
+    if (!/^\d{4}(\d{2})?$/.test(newPin)) {
+      return jsonRes({ success: false, error: 'El nuevo PIN debe ser de 4 o 6 dígitos numéricos.' });
+    }
+    if (isWeakDriverPin(newPin)) {
+      return jsonRes({ success: false, error: 'Elige un PIN menos obvio (evita 0000, 1111, 1234, etc.).' });
+    }
+
+    const ok = await verifyTotpCode(String(totpRec.secret), code, 1);
+    if (!ok) {
+      const nextFails = Number(sec?.failed_attempts || 0) + 1;
+      let lockedUntil: string | null = null;
+      if (nextFails >= 10) {
+        lockedUntil = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      } else if (nextFails >= MAX_FAILS) {
+        lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      }
+      await writeDriverSecurity(driverId, agency, {
+        ...(sec || {}),
+        failed_attempts: nextFails,
+        locked_until: lockedUntil
+      }, supabase);
+      if (lockedUntil) {
+        return jsonRes({ success: false, code: 'LOCKED', lockedUntil, error: 'Demasiados códigos incorrectos. Acceso bloqueado temporalmente.' });
+      }
+      const left = Math.max(1, (nextFails < MAX_FAILS ? MAX_FAILS - nextFails : 10 - nextFails));
+      return jsonRes({ success: false, error: `Código inválido o expirado. Te quedan ${left} intento(s).` });
+    }
+
+    const salt = randomHexStr(16);
+    const pinHash = await hashDriverSecret('pin', driverId, salt, newPin);
+    await writeDriverSecurity(driverId, agency, {
+      ...(sec || {}),
+      pin_hash: pinHash,
+      pin_salt: salt,
+      pin_length: newPin.length,
+      failed_attempts: 0,
+      locked_until: null,
+      pin_reset_required: false,
+      last_unlock_at: new Date().toISOString(),
+      last_unlock_platform: platform
+    }, supabase);
+
+    const sessionToken = await signDriverSession(driverId);
+    return jsonRes({ success: true, sessionToken, pinLength: newPin.length });
+  }
+
   // ============================================================================
   // GUARDIA OBLIGATORIA PARA TODAS LAS ACCIONES OPERATIVAS (requiere sesión)
   // ============================================================================
@@ -4518,6 +4582,74 @@ async function handleWebAppAction(body: any, supabase: any) {
     }, supabase);
     const sessionToken = await signDriverSession(driverId);
     return jsonRes({ success: true, sessionToken, pinLength: newPin.length });
+  }
+
+  // S4. INICIAR CONFIGURACIÓN DE GOOGLE AUTHENTICATOR (genera secreto Base32 + URI QR)
+  if (action === 'totp_start_setup' && driver) {
+    if (!agency?.id) return jsonRes({ success: false, error: 'Tu usuario no tiene agencia asignada.' });
+    const secret = generateBase32Secret(20);
+    const rawLabel = `${driver.driver_code || driverId}`.replace(/[^a-zA-Z0-9._-]/g, '');
+    const issuer = 'AxonMarket';
+    const label = `${issuer}:${driver.name ? `${driver.name.slice(0, 18)} (${rawLabel})` : rawLabel}`;
+    const otpauthUrl = `otpauth://totp/${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+
+    await writeDriverTotp(driverId, agency, {
+      ...(totpRec || {}),
+      pending_secret: secret,
+      pending_created_at: new Date().toISOString()
+    }, supabase);
+
+    return jsonRes({ success: true, secret, otpauthUrl, label });
+  }
+
+  // S5. CONFIRMAR ACTIVACIÓN DE GOOGLE AUTHENTICATOR CON CÓDIGO DE 6 DÍGITOS
+  if (action === 'totp_confirm_setup' && driver) {
+    if (!agency?.id) return jsonRes({ success: false, error: 'Tu usuario no tiene agencia asignada.' });
+    const pendingSecret = String(totpRec?.pending_secret || '').trim();
+    if (!pendingSecret) {
+      return jsonRes({ success: false, error: 'Genera primero el código QR de Google Authenticator.' });
+    }
+    const code = String(payload.code || '').replace(/\D/g, '').trim();
+    if (code.length !== 6) {
+      return jsonRes({ success: false, error: 'Ingresa el código de 6 dígitos que muestra la app.' });
+    }
+    const ok = await verifyTotpCode(pendingSecret, code, 1);
+    if (!ok) {
+      return jsonRes({ success: false, error: 'Código incorrecto o expirado. Verifica la hora de tu teléfono.' });
+    }
+    await writeDriverTotp(driverId, agency, {
+      secret: pendingSecret,
+      enabled: true,
+      pending_secret: null,
+      enabled_at: new Date().toISOString()
+    }, supabase);
+    return jsonRes({ success: true, totpEnabled: true });
+  }
+
+  // S6. DESACTIVAR GOOGLE AUTHENTICATOR (exige PIN actual o código TOTP válido)
+  if (action === 'totp_disable' && driver) {
+    if (!agency?.id) return jsonRes({ success: false, error: 'Tu usuario no tiene agencia asignada.' });
+    const verifyPin = String(payload.currentPin || '').trim();
+    const verifyCode = String(payload.code || '').replace(/\D/g, '').trim();
+
+    let authorized = false;
+    if (verifyPin && sec?.pin_hash && sec?.pin_salt) {
+      const h = await hashDriverSecret('pin', driverId, String(sec.pin_salt), verifyPin);
+      if (timingSafeEqualStr(h, String(sec.pin_hash))) authorized = true;
+    }
+    if (!authorized && verifyCode.length === 6 && totpRec?.secret) {
+      authorized = await verifyTotpCode(String(totpRec.secret), verifyCode, 1);
+    }
+    if (!authorized) {
+      return jsonRes({ success: false, error: 'Confirma con tu PIN actual o el código de 6 dígitos de Authenticator.' });
+    }
+    await writeDriverTotp(driverId, agency, {
+      secret: null,
+      enabled: false,
+      pending_secret: null,
+      disabled_at: new Date().toISOString()
+    }, supabase);
+    return jsonRes({ success: true, totpEnabled: false });
   }
 
   // 1. BOOTSTRAP: Carga completa del panel
@@ -5759,6 +5891,114 @@ async function writeDriverSecurity(driverId: string, agency: any, next: any, sup
   await supabase
     .from('delivery_agencies')
     .update({ working_hours: { ...wh, driver_security: map } })
+    .eq('id', agency.id);
+}
+
+// ==============================================================================
+// TOTP RFC 6238 (GOOGLE AUTHENTICATOR / AUTHY) PARA RECUPERAR PIN SIN SOPORTE
+// Implementación nativa Web Crypto HMAC-SHA1 (cero dependencias externas)
+// ==============================================================================
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function generateBase32Secret(byteLen = 20): string {
+  const bytes = new Uint8Array(byteLen);
+  crypto.getRandomValues(bytes);
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (let i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function decodeBase32(input: string): Uint8Array {
+  const clean = String(input || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function computeTotpCode(secretBase32: string, counter: number): Promise<string> {
+  const keyBytes = decodeBase32(secretBase32);
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
+  const msg = new Uint8Array(8);
+  let c = Math.floor(counter);
+  for (let i = 7; i >= 0; i--) {
+    msg[i] = c & 0xff;
+    c = Math.floor(c / 256);
+  }
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, msg));
+  const offset = sig[sig.length - 1] & 0x0f;
+  const bin =
+    ((sig[offset] & 0x7f) << 24) |
+    ((sig[offset + 1] & 0xff) << 16) |
+    ((sig[offset + 2] & 0xff) << 8) |
+    (sig[offset + 3] & 0xff);
+  return String(bin % 1_000_000).padStart(6, '0');
+}
+
+async function verifyTotpCode(secretBase32: string, rawCode: string, windowSteps = 1): Promise<boolean> {
+  const code = String(rawCode || '').replace(/\D/g, '').trim();
+  if (!secretBase32 || code.length !== 6) return false;
+  const counterNow = Math.floor(Date.now() / 30000);
+  let matched = false;
+  for (let w = -windowSteps; w <= windowSteps; w++) {
+    const expected = await computeTotpCode(secretBase32, counterNow + w);
+    if (timingSafeEqualStr(expected, code)) matched = true;
+  }
+  return matched;
+}
+
+function readDriverTotp(driverId: string, agency: any): any {
+  const map = agency?.working_hours?.driver_totp;
+  if (map && typeof map === 'object' && map[driverId]) {
+    return map[driverId];
+  }
+  return null;
+}
+
+async function writeDriverTotp(driverId: string, agency: any, next: any, supabase: any): Promise<void> {
+  if (!agency?.id) return;
+  const { data: freshAg } = await supabase
+    .from('delivery_agencies')
+    .select('working_hours')
+    .eq('id', agency.id)
+    .maybeSingle();
+  const wh = (freshAg?.working_hours && typeof freshAg.working_hours === 'object') ? freshAg.working_hours : {};
+  const map = (wh.driver_totp && typeof wh.driver_totp === 'object') ? { ...wh.driver_totp } : {};
+  map[driverId] = {
+    ...next,
+    updated_at: new Date().toISOString()
+  };
+  await supabase
+    .from('delivery_agencies')
+    .update({ working_hours: { ...wh, driver_totp: map } })
     .eq('id', agency.id);
 }
 

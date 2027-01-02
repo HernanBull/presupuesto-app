@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Lock, Fingerprint, Delete, ShieldCheck, Loader2, MonitorSmartphone, HelpCircle, CheckCircle2 } from 'lucide-react';
+import { Lock, Fingerprint, Delete, ShieldCheck, Loader2, MonitorSmartphone, HelpCircle, CheckCircle2, KeyRound, ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const DESKTOP_PLATFORMS = new Set(['tdesktop', 'macos', 'web', 'weba', 'webk', 'unigram']);
@@ -104,6 +104,10 @@ export default function DriverPinGate({
   const [errorMsg, setErrorMsg] = useState('');
   const [shake, setShake] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpNewPin, setTotpNewPin] = useState('');
+  const [totpConfirmPin, setTotpConfirmPin] = useState('');
+  const [totpNewLen, setTotpNewLen] = useState(4);
   const [nowMs, setNowMs] = useState(Date.now());
   const autoBioTriedRef = useRef(false);
 
@@ -273,6 +277,39 @@ export default function DriverPinGate({
     }
   };
 
+  const handleRecoverWithTotp = async (e) => {
+    e.preventDefault();
+    const cleanCode = totpCode.replace(/\D/g, '').trim();
+    if (cleanCode.length !== 6) {
+      setErrorMsg('Ingresa los 6 dígitos de Google Authenticator.');
+      return;
+    }
+    if (totpNewPin.length !== totpNewLen || !/^\d+$/.test(totpNewPin)) {
+      setErrorMsg(`El nuevo PIN debe tener ${totpNewLen} dígitos.`);
+      return;
+    }
+    if (totpNewPin !== totpConfirmPin) {
+      setErrorMsg('Los nuevos PIN no coinciden.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await invokeRaw('recover_pin_totp', {
+        code: cleanCode,
+        newPin: totpNewPin
+      });
+      try { tg?.HapticFeedback?.notificationOccurred('success'); } catch {}
+      toast.success('PIN restablecido con Google Authenticator.');
+      onUnlocked(res.sessionToken, { bioEnabled: Boolean(authInfo?.bioEnabled), pinLength: res.pinLength || totpNewLen });
+    } catch (err) {
+      setErrorMsg(err.message || 'Código inválido o expirado.');
+      if (onRefreshAuth) onRefreshAuth();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const formatCountdown = (s) => {
     const m = Math.floor(s / 60);
     const sec = s % 60;
@@ -318,6 +355,111 @@ export default function DriverPinGate({
             Ahora no, usar solo mi PIN
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // Pantalla de recuperación de PIN con Google Authenticator (TOTP 6 dígitos)
+  if (step === 'recover_totp') {
+    return (
+      <div className={`min-h-screen flex flex-col items-center justify-center p-5 ${bg} font-sans`}>
+        <form onSubmit={handleRecoverWithTotp} className={`w-full max-w-sm border rounded-3xl p-6 space-y-4 ${card}`}>
+          <button
+            type="button"
+            onClick={() => { setStep('unlock'); setErrorMsg(''); setTotpCode(''); setTotpNewPin(''); setTotpConfirmPin(''); }}
+            className={`inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer ${muted}`}
+          >
+            <ArrowLeft size={14} /> Volver al PIN
+          </button>
+
+          <div className="text-center space-y-1.5">
+            <div className="w-14 h-14 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-500 flex items-center justify-center mx-auto">
+              <KeyRound size={28} />
+            </div>
+            <h1 className="font-black text-lg">Recuperar con Authenticator</h1>
+            <p className={`text-xs leading-relaxed ${muted}`}>
+              Abre <b>Google Authenticator</b>, ingresa el código de 6 dígitos y elige tu nuevo PIN.
+            </p>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <label className="block">
+              <span className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${muted}`}>
+                Código de Google Authenticator (6 dígitos)
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                required
+                placeholder="000000"
+                value={totpCode}
+                onChange={e => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                className={`w-full px-3 py-3 rounded-xl border text-center font-mono text-xl font-black tracking-[0.45em] ${sub}`}
+              />
+            </label>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[10px] font-bold uppercase ${muted}`}>Nuevo PIN</span>
+              <div className={`inline-flex rounded-lg border p-0.5 gap-0.5 ${sub}`}>
+                {[4, 6].map(len => (
+                  <button
+                    key={len}
+                    type="button"
+                    onClick={() => { setTotpNewLen(len); setTotpNewPin(''); setTotpConfirmPin(''); }}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+                      totpNewLen === len ? 'bg-[#2F81F7] text-white' : muted
+                    }`}
+                  >
+                    {len} dígitos
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={totpNewLen}
+                required
+                placeholder={`Nuevo (${totpNewLen})`}
+                value={totpNewPin}
+                onChange={e => setTotpNewPin(e.target.value.replace(/\D/g, ''))}
+                className={`w-full px-3 py-2.5 rounded-xl border font-mono text-center tracking-[0.3em] ${sub}`}
+              />
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={totpNewLen}
+                required
+                placeholder="Confirmar"
+                value={totpConfirmPin}
+                onChange={e => setTotpConfirmPin(e.target.value.replace(/\D/g, ''))}
+                className={`w-full px-3 py-2.5 rounded-xl border font-mono text-center tracking-[0.3em] ${sub}`}
+              />
+            </div>
+          </div>
+
+          {errorMsg && (
+            <p className="text-xs font-bold text-orange-500 text-center">{errorMsg}</p>
+          )}
+          {lockSecsLeft > 0 && (
+            <p className="text-xs font-bold text-amber-500 text-center flex items-center justify-center gap-1.5">
+              <Lock size={13} /> Bloqueado · reintenta en {formatCountdown(lockSecsLeft)}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || lockSecsLeft > 0}
+            className="w-full py-3.5 rounded-2xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
+            <span>Restablecer PIN y Entrar</span>
+          </button>
+        </form>
       </div>
     );
   }
@@ -457,9 +599,21 @@ export default function DriverPinGate({
           </button>
         </div>
 
-        {/* Ayuda / Olvidé mi PIN */}
+        {/* Ayuda / Olvidé mi PIN (Google Authenticator + respaldo supervisor) */}
         {step === 'unlock' && (
-          <div className="text-center pt-1">
+          <div className="text-center pt-1 space-y-2">
+            {authInfo?.totpEnabled && (
+              <button
+                type="button"
+                disabled={busy || lockSecsLeft > 0}
+                onClick={() => { setErrorMsg(''); setStep('recover_totp'); }}
+                className="w-full py-2.5 px-3 rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+              >
+                <KeyRound size={14} />
+                <span>Recuperar con Google Authenticator</span>
+              </button>
+            )}
+
             {resetSent ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-500">
                 <CheckCircle2 size={13} /> Aviso enviado a tu supervisor
@@ -471,7 +625,7 @@ export default function DriverPinGate({
                 onClick={handleRequestReset}
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer hover:underline ${muted}`}
               >
-                <HelpCircle size={12} /> ¿Olvidaste tu PIN? Solicitar reseteo
+                <HelpCircle size={12} /> {authInfo?.totpEnabled ? 'O solicitar reseteo al supervisor' : '¿Olvidaste tu PIN? Solicitar reseteo'}
               </button>
             )}
           </div>

@@ -3,8 +3,9 @@ import {
   Bike, Calendar, User, MapPin, Phone, CheckCircle2,
   AlertTriangle, RefreshCw, Loader2, Copy, Check, Navigation,
   X, Send, ShieldAlert, Moon, Radio, Lock, Fingerprint, ShieldCheck,
-  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench, Package, Play, Square, Wallet
+  MessageSquare, ArrowLeft, Plus, Camera, BarChart3, Wrench, Package, Play, Square, Wallet, KeyRound
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import toast from 'react-hot-toast';
 import { supabase } from '../../../supabaseClient';
 import { getDisplayTicketCode } from '../services/agencyService';
@@ -109,6 +110,12 @@ export default function TelegramDriverMiniApp() {
   const [bioState, setBioState] = useState({ supported: false, bm: null });
   const [pinPanelOpen, setPinPanelOpen] = useState(false);
   const [pinForm, setPinForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
+  // Google Authenticator (TOTP) para recuperar el PIN
+  const [totpSetup, setTotpSetup] = useState(null); // { secret, otpauthUrl, label }
+  const [totpVerifyCode, setTotpVerifyCode] = useState('');
+  const [totpDisableOpen, setTotpDisableOpen] = useState(false);
+  const [totpDisableInput, setTotpDisableInput] = useState('');
+  const [totpCopied, setTotpCopied] = useState(false);
   const hiddenAtRef = useRef(0);
   const isDesktop = DESKTOP_PLATFORMS.has(String(tg?.platform || '').toLowerCase());
 
@@ -676,6 +683,62 @@ export default function TelegramDriverMiniApp() {
       toast.success('Perfil actualizado.');
     } catch (err) {
       toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartTotpSetup = async () => {
+    haptic('medium');
+    setBusy(true);
+    try {
+      const res = await invokeApi('totp_start_setup');
+      setTotpSetup({ secret: res.secret, otpauthUrl: res.otpauthUrl, label: res.label });
+      setTotpVerifyCode('');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo generar el código QR.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmTotpSetup = async (e) => {
+    e.preventDefault();
+    const clean = totpVerifyCode.replace(/\D/g, '').trim();
+    if (clean.length !== 6) {
+      toast.error('Ingresa el código de 6 dígitos de Google Authenticator.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await invokeApi('totp_confirm_setup', { code: clean });
+      setAuthInfo(prev => (prev ? { ...prev, totpEnabled: true } : prev));
+      setTotpSetup(null);
+      setTotpVerifyCode('');
+      toast.success('Google Authenticator activado para recuperar tu PIN.');
+    } catch (err) {
+      toast.error(err.message || 'Código inválido o expirado.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisableTotp = async (e) => {
+    e.preventDefault();
+    const val = totpDisableInput.replace(/\D/g, '').trim();
+    if (val.length !== 4 && val.length !== 6) {
+      toast.error('Ingresa tu PIN actual o el código de 6 dígitos.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await invokeApi('totp_disable', val.length === 6 ? { code: val, currentPin: val } : { currentPin: val });
+      setAuthInfo(prev => (prev ? { ...prev, totpEnabled: false } : prev));
+      setTotpDisableOpen(false);
+      setTotpDisableInput('');
+      toast.success('Google Authenticator desactivado.');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo desactivar.');
     } finally {
       setBusy(false);
     }
@@ -1704,6 +1767,130 @@ export default function TelegramDriverMiniApp() {
                     </div>
                   </form>
                 )}
+
+                {/* Recuperación de PIN con Google Authenticator */}
+                <div className={`border rounded-xl p-3 space-y-2.5 ${sub}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <KeyRound size={17} className={authInfo?.totpEnabled ? 'text-emerald-500' : 'text-blue-500'} />
+                      <div className="min-w-0">
+                        <p className="font-bold">Google Authenticator</p>
+                        <p className={`text-[10px] ${muted}`}>
+                          {authInfo?.totpEnabled
+                            ? 'Activo · úsalo si olvidas tu PIN'
+                            : 'Recupera tu PIN sin esperar al supervisor'}
+                        </p>
+                      </div>
+                    </div>
+                    {authInfo?.totpEnabled ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[10px] font-bold shrink-0">
+                        Activo
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {authInfo?.totpEnabled ? (
+                    !totpDisableOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => setTotpDisableOpen(true)}
+                        className={`w-full py-2 rounded-lg border text-[11px] font-bold cursor-pointer ${card} ${muted}`}
+                      >
+                        Desactivar Google Authenticator
+                      </button>
+                    ) : (
+                      <form onSubmit={handleDisableTotp} className="space-y-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          placeholder="PIN actual o código 6 dígitos"
+                          value={totpDisableInput}
+                          onChange={e => setTotpDisableInput(e.target.value.replace(/\D/g, ''))}
+                          className={`w-full px-3 py-2 rounded-xl border font-mono text-center tracking-[0.25em] ${input}`}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" onClick={() => { setTotpDisableOpen(false); setTotpDisableInput(''); }} className={`py-2 rounded-lg border font-bold text-[11px] cursor-pointer ${card}`}>
+                            Cancelar
+                          </button>
+                          <button type="submit" disabled={busy} className="py-2 rounded-lg bg-orange-600 text-white font-bold text-[11px] cursor-pointer disabled:opacity-50">
+                            Confirmar
+                          </button>
+                        </div>
+                      </form>
+                    )
+                  ) : totpSetup ? (
+                    <form onSubmit={handleConfirmTotpSetup} className="space-y-3">
+                      <p className={`text-[11px] leading-relaxed ${muted}`}>
+                        1. Escanea este QR en <b>Google Authenticator</b> (o copia la clave manual si estás en el mismo teléfono).
+                      </p>
+                      <div className="bg-white p-3 rounded-2xl w-fit mx-auto shadow-xs">
+                        <QRCodeSVG value={totpSetup.otpauthUrl} size={158} />
+                      </div>
+                      <div className={`border rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 ${card}`}>
+                        <code className="text-[11px] font-mono font-bold truncate tracking-wider">
+                          {totpSetup.secret}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              navigator.clipboard.writeText(totpSetup.secret);
+                              setTotpCopied(true);
+                              toast.success('Clave copiada');
+                              setTimeout(() => setTotpCopied(false), 1800);
+                            } catch {}
+                          }}
+                          className="px-2 py-1 rounded-lg bg-[#2F81F7] text-white text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          {totpCopied ? <Check size={11} /> : <Copy size={11} />}
+                          <span>{totpCopied ? 'Copiada' : 'Copiar'}</span>
+                        </button>
+                      </div>
+                      <label className="block">
+                        <span className={`block text-[10px] font-bold uppercase mb-1 ${muted}`}>
+                          2. Ingresa el código de 6 dígitos
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          placeholder="000000"
+                          value={totpVerifyCode}
+                          onChange={e => setTotpVerifyCode(e.target.value.replace(/\D/g, ''))}
+                          className={`w-full px-3 py-2.5 rounded-xl border font-mono text-center text-base font-black tracking-[0.4em] ${input}`}
+                        />
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setTotpSetup(null); setTotpVerifyCode(''); }}
+                          className={`py-2 rounded-xl border font-bold cursor-pointer ${card}`}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="py-2 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? 'Validando...' : 'Activar'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleStartTotpSetup}
+                      className="w-full py-2.5 rounded-xl bg-[#2F81F7] hover:bg-[#1F6FEB] text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      Configurar Google Authenticator
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
